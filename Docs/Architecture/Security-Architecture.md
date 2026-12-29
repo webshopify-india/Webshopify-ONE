@@ -1,0 +1,128 @@
+# Security Architecture
+
+Status: Draft v0 for G08 review · Owner: Founder (technical lead) · Last updated: 2026-12-29
+
+## 1. Objectives
+
+1. No organisation can ever see another organisation's data.
+2. A lost or stolen POS PC does not expose customer data or allow fraudulent bills.
+3. Money paths (payments, kadan, voids, discounts) are attributable to a person and a device and are tamper-evident.
+4. The platform meets the Digital Personal Data Protection Act 2023 and its Rules as they come into force (core obligations from May 2027, verified in the research log) from the first pilot.
+5. Security work is routine: automated checks in CI, reviews at every gate, a penetration test before each general availability.
+
+## 2. Threat model (summary)
+
+| Asset | Threat | Controls |
+| --- | --- | --- |
+| Tenant data in PostgreSQL | Cross-tenant access through an application bug or injection | Row-level security, parameterised queries only, isolation test suite, least-privilege roles |
+| POS local database | Theft of PC, cloned database, tampering with bills | Encrypted local database, device key in OS credential store, immutable documents with hash chain per terminal, duplicate-series detection |
+| Owner and staff accounts | Credential stuffing, OTP interception, session theft | Rate limits, OTP expiry and attempt limits, httpOnly secure cookies, optional TOTP for owners, device list and remote logout |
+| Cashier actions | Fake discounts, voids, cash skimming | Permission limits, manager PIN approvals, shift reconciliation, audit log, exception reports |
+| Payments | Spoofed webhooks, replayed confirmations, mismatched amounts | Signature verification, idempotent `webhook_event`, amount and reference matching, reconciliation against settlements |
+| Custom domains | Attaching a domain the customer does not own; takeover of abandoned hostnames | Cloudflare ownership verification, one hostname per organisation, prompt detachment |
+| Secrets | Leakage through repository, images or logs | Secret manager, no secrets in repository (scanned), log redaction |
+| Supply chain | Malicious or vulnerable dependencies | Lockfile, dependency audit and update automation, SBOM, pinned base images |
+| Backups | Leak of all tenants' data | Encryption at rest with separate keys, access logging, restore only through runbook |
+| Insider | Platform staff reading tenant data | Support access through break-glass with reason, time limit and audit; data minimisation in support tools |
+| Availability | Denial of service against the website edge or API | Cloudflare WAF and rate limits, per-tenant quotas, POS unaffected offline |
+
+A full STRIDE walk-through per module is produced in M03.
+
+## 3. Identity and authentication
+
+| Actor | Method |
+| --- | --- |
+| Owner, manager, accountant, staff (web) | Phone OTP (DLT-registered SMS sender) or email with password; optional TOTP; passwords hashed with Argon2id; sessions in httpOnly, Secure, SameSite cookies; refresh rotation; device list |
+| Cashier (POS) | Local PIN (6 digits, hashed, lockout after attempts) unlocks a registered terminal; the terminal holds the device credential |
+| Terminal | Asymmetric device key generated on the device at registration using a one-time code shown in the admin app; requests signed; key stored in the Windows credential store; revocable |
+| Shopper (online store) | Phone OTP; guest checkout allowed with order tracking by OTP |
+| Partner (R4) | Separate role with scoped access; actions logged with the partner identity |
+| Platform operators | SSO with hardware-backed MFA; break-glass access to tenant data requires a ticket reference and expires |
+
+## 4. Authorisation
+
+- Role-based permissions grouped by module and action, branch-scoped; evaluated in the service layer for every request.
+- Database RLS as the second line; platform operations run through explicitly marked code paths.
+- Monetary limits as permissions: maximum discount percent, void allowed, kadan limit override, price override.
+- Manager approvals at the POS are performed with the manager's PIN and recorded with both identities.
+
+## 5. Data protection
+
+| Data | Protection |
+| --- | --- |
+| In transit | TLS 1.2 or higher everywhere; HSTS; origin accepts Cloudflare only; internal services on a private network |
+| At rest (cloud) | Encrypted disks; column-level encryption for customer phone numbers, hotel guest identity documents and any government ID; keys in a KMS or secrets manager, rotated |
+| At rest (POS) | Encrypted SQLite database (cipher and performance decided in M03 after M01 measurements); encrypted local backups |
+| Backups | Encrypted with separate keys; tested restores; retention 30 days PITR plus monthly archives for the statutory period |
+| Logs and traces | No personal data beyond identifiers; redaction of phone numbers and tokens; retention 30 days |
+| Exports | Signed URLs with short expiry; download audit |
+
+## 6. Privacy and the DPDP Act
+
+| Obligation | Implementation |
+| --- | --- |
+| Lawful purpose and notice | Tamil and English privacy notice at signup and in the store checkout; notices explain purposes in plain words |
+| Consent records | `notifications.consent` records per subject, channel and purpose with source and timestamps; marketing messages require consent; transactional messages do not |
+| Data principal rights | Access, correction and erasure requests handled by the organisation through built-in tools (customer anonymisation preserving tax documents) and by Webshopify for platform-held data; response timelines per the Rules |
+| Breach notification | Rule 7: affected principals informed without delay; the Data Protection Board informed without delay and given a detailed report within 72 hours; the platform provides merchants a breach export and reports for platform-held data (`Compliance-Requirements.md` §2) |
+| Timeline | Rules 3, 5 to 16, 22 and 23 apply from 2027-05-13 (G.S.R. 846(E) of 2025-11-13); every control here is in place before the alpha pilot of August 2027 |
+| Logs | Rule 6 requires logs and personal data retained for one year unless another law requires otherwise; audit and access logs are retained for at least one year |
+| Children's data | Not knowingly collected; age not requested; no behavioural tracking of shoppers |
+| Processors | Hosting, SMS, WhatsApp, payment and email providers listed in the notice with purposes; data processing terms in contracts |
+| Retention | Tax documents for the statutory period; operational personal data deleted or anonymised after the published schedule |
+| Grievance | Named grievance officer and contact in the notice; ticketing with timelines |
+| Significant Data Fiduciary duties | Not expected at R1 scale; reviewed at each GA gate |
+
+Data map and records of processing are produced in M03 and maintained thereafter.
+
+## 7. Application security
+
+- OWASP ASVS level 2 as the R1 control baseline.
+- Input validation at the API boundary with schema validation; output encoding in SSR; CSRF protection for cookie sessions; CORS allow-list.
+- Idempotency keys on all document-creating endpoints; optimistic concurrency on reference data.
+- Security headers: CSP per application, frame-ancestors none, referrer policy, permissions policy.
+- File uploads: type and size validation, image re-encoding, malware scanning for documents.
+- Rate limiting per IP, per user and per organisation; OTP and login throttles; account lockout with notification.
+- Dependency management: lockfile, automated update pull requests, vulnerability audit in CI, SBOM published per release.
+- Static analysis, secret scanning and container image scanning in CI; builds fail on high findings.
+
+## 8. POS endpoint security
+
+- Signed installers and signed auto-updates with rollback. Microsoft Artifact Signing Public Trust is not available to organisations in India (verified 2026-11-20 documentation), so an OV code-signing certificate from a commercial CA with a FIPS token or cloud HSM is budgeted; Microsoft states EV certificates no longer bypass SmartScreen, so reputation is built with one consistent signing identity through the pilots (`Technology-Stack.md`).
+- Local database encryption; PIN lock after inactivity; screen lock on cashier change.
+- Tamper evidence: each bill records a hash of the previous bill on the same terminal; the cloud verifies the chain on sync and alerts on breaks.
+- Remote deactivation; remote log bundle upload with owner consent; no remote screen access without the owner's live approval.
+- The POS stores only the reference data the branch needs; customer phone numbers are encrypted at rest locally.
+
+## 9. Payments
+
+- No card data touches the platform; card payments use external terminals or gateway-hosted pages.
+- Gateway webhooks verified by signature, stored once (`webhook_event` unique by provider event id), processed idempotently.
+- Amount, currency and reference must match the bill or order before marking a payment verified.
+- Reconciliation job matches settlements to payments daily and raises exceptions.
+- Refunds require manager permission and are logged.
+
+## 10. Infrastructure
+
+- Hardened Ubuntu images; SSH keys only; automatic security updates; host firewall allowing Cloudflare and internal networks only.
+- Separate database roles for migrations, application and read-only reporting; no superuser use by applications.
+- Secrets in the provider's secret store or a secrets manager; injected at runtime; rotated on schedule and on incident.
+- Immutable, scanned container images; staging and production separated by network, credentials and keys.
+- Centralised logs and alerts; anomaly alerts for failed logins, RLS denials, webhook signature failures, sync rejections and duplicate series.
+
+## 11. Incident response
+
+- Severity levels, on-call rota from the beta onward, runbooks for data breach, payment incident, domain takeover and ransomware on a shop PC.
+- Communication templates in Tamil and English for affected owners.
+- Post-incident review within seven days recorded in `Docs/Project/DEVELOPMENT_LOG.md`.
+
+## 12. Assurance schedule
+
+| When | Activity |
+| --- | --- |
+| M03 | Threat model per module; data map; control baseline agreed (G08) |
+| M05 | Isolation suite in CI; secrets scanning; dependency audit |
+| M07 | POS security review: encryption, device keys, hash chain, update signing |
+| M11 | External penetration test of cloud and POS; DPDP readiness checklist (G11) |
+| Each GA | Re-test; review of processors and notices; attestations as decided in OD |
+| Quarterly | Access review, key rotation, restore drill, dependency update sweep |

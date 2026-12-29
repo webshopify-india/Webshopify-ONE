@@ -1,0 +1,802 @@
+{
+  "$schema": "./milestones.schema.json",
+  "project": {
+    "owner": "webshopify-india",
+    "repo": "Webshopify-ONE",
+    "projectNumber": 1,
+    "baselineRelease": "01012027",
+    "planningDate": "2026-12-29",
+    "capacityAssumption": "Founder as technical lead full time; two full-stack developers from 2027-04-01; part-time product designer March to April 2027 then as needed; one field onboarding and sales person from 2027-08-01. Smaller teams stretch every P1 to P4 duration roughly in proportion."
+  },
+  "phases": [
+    { "id": "P0", "name": "Discovery & Design", "start": "2027-01-01", "end": "2027-03-31", "confidence": "High" },
+    { "id": "P1", "name": "Retail (R1)", "start": "2027-04-01", "end": "2027-12-31", "confidence": "Medium" },
+    { "id": "P2", "name": "Restaurant (R2)", "start": "2028-01-03", "end": "2028-06-30", "confidence": "Medium" },
+    { "id": "P3", "name": "Hotel & People (R3)", "start": "2028-06-01", "end": "2028-12-31", "confidence": "Low" },
+    { "id": "P4", "name": "Complete (R4)", "start": "2029-01-02", "end": "2029-12-31", "confidence": "Low" }
+  ],
+  "releases": [
+    { "label": "01012027", "name": "Foundation", "train": "R0", "channel": "docs", "date": "2027-01-01", "scope": "Verified research pack, product vision and scope, architecture baseline, roadmap, governance. No application code." },
+    { "label": "01042027", "name": "Design Freeze", "train": "R0", "channel": "docs", "date": "2027-04-01", "scope": "Approved PRD, feature registry, acceptance criteria, architecture, database design, UI/UX master. Gate G10 passed." },
+    { "label": "01082027", "name": "Retail Alpha", "train": "R1", "channel": "alpha", "date": "2027-08-01", "scope": "Offline Windows POS with GST billing, inventory, labels, basic kadan ledger, owner dashboard. Two to three alpha shops." },
+    { "label": "01112027", "name": "Retail Beta", "train": "R1", "channel": "beta", "date": "2027-11-01", "scope": "Adds One Sites, One Store, finance and GST reports, full ledgers, onboarding automation. Ten to fifteen beta shops." },
+    { "label": "01012028", "name": "Webshopify One Retail", "train": "R1", "channel": "stable", "date": "2028-01-01", "window": "2028-01-01 to 2028-03-01", "scope": "General availability for maligai kadai, departmental stores and specialty retail: single-counter POS, inventory, purchases, kadan, finance, website, online store, owner PWA." },
+    { "label": "01072028", "name": "Webshopify One Restaurant", "train": "R2", "channel": "stable", "date": "2028-07-01", "window": "2028-07-01 to 2028-09-01", "scope": "Restaurant POS, tables, KOT, KDS, recipes, QR ordering, online food orders, aggregator integration through a partner." },
+    { "label": "01012029", "name": "Webshopify One Hotel", "train": "R3", "channel": "stable", "date": "2029-01-01", "window": "2029-01-01 to 2029-03-01", "scope": "Hotel PMS with direct booking, HRMS and payroll, owner and inventory mobile apps." },
+    { "label": "01012030", "name": "Webshopify One Complete", "train": "R4", "channel": "stable", "date": "2030-01-01", "window": "2030-01-01 to 2030-03-01", "scope": "CRM and marketing automation, OTA and aggregator partner integrations, AI assistant, enterprise and franchise features, public API." }
+  ],
+  "milestones": [
+    {
+      "id": "M00",
+      "title": "Product Discovery & Market Validation",
+      "phase": "P0",
+      "start": "2027-01-01",
+      "target": "2027-02-28",
+      "release": "01012027",
+      "status": "IN PROGRESS",
+      "priority": "P0",
+      "size": "L",
+      "confidence": "High",
+      "summary": "Replace assumptions with evidence: verified market and competitor research, fifty customer interviews across Chennai, Virudhunagar and nearby towns, five signed pilot letters of intent, and validated pricing and support-cost assumptions.",
+      "deliverables": [
+        "Research pack v1 published under Docs/Research (market, competitors, compliance, hardware, technology, verification log)",
+        "Customer-Interview-Plan executed: 15 maligai kadai, 10 departmental stores, 10 restaurants and cafes, 5 hotels and lodges, 5 other retailers, 5 service businesses",
+        "Customer-Interview-Report with current software, annual spend, daily bill volume, outage frequency, hardware owned, website interest and willingness to pay",
+        "Five signed pilot letters of intent (two to three for alpha, the rest for beta)",
+        "Pricing-Strategy v2 with support-cost model and the price points customers accepted",
+        "Owner decisions OD-001 to OD-012 recorded"
+      ],
+      "exit": [
+        "G01 Competitor feature and pricing audit complete",
+        "G02 Fifty customer interviews complete and reported",
+        "G03 At least five pilot businesses signed",
+        "G04 Subscription pricing and support costs validated"
+      ],
+      "docs": ["Docs/Research/", "Docs/Business/Pricing-Strategy.md", "Docs/Research/Customer-Interview-Plan.md"]
+    },
+    {
+      "id": "M01",
+      "title": "Technology Feasibility & Hardware Benchmarks",
+      "phase": "P0",
+      "start": "2027-01-05",
+      "target": "2027-02-15",
+      "release": null,
+      "status": "READY",
+      "priority": "P0",
+      "size": "M",
+      "confidence": "High",
+      "summary": "Prove the risky technical assumptions before design is frozen: desktop runtime choice, thermal printing in Tamil, barcode and weighing-scale input, offline storage and sync, and performance on a low-end Windows PC.",
+      "deliverables": [
+        "Same Angular POS prototype packaged with Electron and with Tauri; benchmark report covering cold start, memory, barcode-to-bill latency, silent receipt printing, installer size",
+        "Tamil and English receipt printing proven on at least two ESC/POS printers using raster fallback where needed",
+        "Weighing scale serial read, barcode scanner HID input, label printer output and cash drawer kick demonstrated",
+        "Offline SQLite write path and sync spike with idempotent server processing demonstrated",
+        "Hardware-Compatibility matrix v1 and Technology-Benchmark report",
+        "ADR-002 Desktop runtime decision recorded with measurements"
+      ],
+      "exit": [
+        "G06 Windows POS and hardware feasibility validated"
+      ],
+      "docs": ["Docs/Research/Technology-Benchmark-Plan.md", "Docs/Research/Hardware-Compatibility.md", "Docs/Architecture/Decisions/ADR-002-desktop-runtime.md"]
+    },
+    {
+      "id": "M02",
+      "title": "PRD & Feature Registry",
+      "phase": "P0",
+      "start": "2027-02-01",
+      "target": "2027-03-10",
+      "release": null,
+      "status": "BACKLOG",
+      "priority": "P0",
+      "size": "L",
+      "confidence": "High",
+      "summary": "Turn interview evidence into a frozen R1 scope: product requirements, a numbered feature registry mapped to releases, and acceptance criteria for every R1 feature.",
+      "deliverables": [
+        "PRD v1 approved",
+        "Feature-Registry with F-IDs, module, release train and priority for every feature",
+        "Acceptance-Criteria v1 for every R1 feature",
+        "Product-Scope with explicit out-of-scope list for R1",
+        "Edition definitions (Lite, Retail, Restaurant, Hotel) approved"
+      ],
+      "exit": [
+        "G05 Product vision and industry editions approved",
+        "Every R1 feature has at least one acceptance criterion"
+      ],
+      "docs": ["Docs/Product/PRD.md", "Docs/Product/Feature-Registry.md", "Docs/Product/Acceptance-Criteria.md", "Docs/Product/Product-Scope.md"]
+    },
+    {
+      "id": "M03",
+      "title": "System Architecture, Data & Security Design",
+      "phase": "P0",
+      "start": "2027-02-15",
+      "target": "2027-03-20",
+      "release": null,
+      "status": "BACKLOG",
+      "priority": "P0",
+      "size": "L",
+      "confidence": "High",
+      "summary": "Approve the technical design that production code will follow: modular monolith boundaries, multi-tenant isolation, offline sync protocol, database schema v1, custom-domain routing, security and DPDP controls, environments and backups.",
+      "deliverables": [
+        "System-Architecture, Multi-Tenant-Architecture, Offline-Sync-Architecture, Database-Design (ERD v1), Custom-Domain-Architecture, Security-Architecture approved",
+        "Threat model and DPDP data map",
+        "Environment plan (dev, staging, production), backup and disaster-recovery plan with recovery objectives",
+        "ADR-001 to ADR-010 recorded",
+        "Chartered accountant review of invoice formats, bill of supply, HSN handling and GST report design"
+      ],
+      "exit": [
+        "G07 Offline billing and synchronisation design approved",
+        "G08 GST, privacy and industry compliance validated"
+      ],
+      "docs": ["Docs/Architecture/"]
+    },
+    {
+      "id": "M04",
+      "title": "UI/UX & Design System",
+      "phase": "P0",
+      "start": "2027-03-01",
+      "target": "2027-03-31",
+      "release": "01042027",
+      "status": "BACKLOG",
+      "priority": "P0",
+      "size": "L",
+      "confidence": "High",
+      "summary": "Design the product people will touch: design tokens and components for Tamil and English, POS screens built for keyboard speed, the admin dashboard, onboarding, three website templates and the owner dashboard, tested with real shop owners.",
+      "deliverables": [
+        "Design tokens and component library specification (typography that renders Tamil well, colour, spacing, density for POS)",
+        "POS screens: billing, payments, hold and resume, returns, shift open and close, offline state",
+        "Admin dashboard, inventory, purchases, customers and kadan, reports",
+        "Onboarding flow: signup, business setup, product import, printer setup wizard, domain connect",
+        "Three website templates: grocery, general retail, restaurant placeholder",
+        "Owner dashboard (responsive, installable as PWA)",
+        "Usability test with five shop owners and the findings log",
+        "FigCraft master design file under Docs/Design"
+      ],
+      "exit": [
+        "G09 Complete feature registry and UI/UX approved",
+        "G10 Founder approval to begin production development"
+      ],
+      "docs": ["Docs/Design/"]
+    },
+    {
+      "id": "M05",
+      "title": "Platform Core",
+      "phase": "P1",
+      "start": "2027-04-01",
+      "target": "2027-05-15",
+      "release": null,
+      "status": "BACKLOG",
+      "priority": "P0",
+      "size": "L",
+      "confidence": "Medium",
+      "summary": "Build the foundation every module depends on: monorepo and CI/CD, environments, multi-tenant data model with row-level isolation, authentication and device registration, roles, audit log, entitlements and subscription skeleton, Tamil and English localisation, observability and backups.",
+      "deliverables": [
+        "Nx monorepo with pnpm, lint, typecheck, tests and production builds in CI; staging and production environments on India-region hosting",
+        "Tenancy model: organisation, branch, terminal; PostgreSQL row-level security enforced for every tenant table",
+        "Authentication: phone OTP and email, password policy, session and device registration, cashier PIN model",
+        "Roles and permissions: owner, manager, cashier, accountant; branch-scoped access",
+        "Audit log for every write on money, stock and settings",
+        "Module entitlements and subscription skeleton (plan, trial, grace period)",
+        "Localisation framework with Tamil and English resource files",
+        "Observability baseline: structured logs, traces, error tracking, uptime checks; automated encrypted backups with restore test"
+      ],
+      "exit": [
+        "Tenant isolation test suite passes (no cross-tenant read or write in any API)",
+        "Core API tests and security baseline checklist pass in CI",
+        "Backup restore drill recorded in TEST_LOG"
+      ],
+      "docs": ["Docs/Architecture/Multi-Tenant-Architecture.md", "Docs/Architecture/Security-Architecture.md", "Docs/Plan/Development-Plan.md"]
+    },
+    {
+      "id": "M06",
+      "title": "Catalog, Inventory & Labels",
+      "phase": "P1",
+      "start": "2027-05-01",
+      "target": "2027-06-15",
+      "release": null,
+      "status": "BACKLOG",
+      "priority": "P0",
+      "size": "L",
+      "confidence": "Medium",
+      "summary": "Products the way a shop thinks about them: loose and packed goods, units and conversions, variants, manufacturer and in-store barcodes, batches and expiry, a stock ledger that explains every change, labels that meet packaged-commodity rules, and basic purchasing.",
+      "deliverables": [
+        "Products, categories, variants (size, colour), units and conversions (kg, g, litre, piece), HSN and tax mapping",
+        "Barcodes: EAN/UPC scan, internal Code 128 and QR generation with in-store prefix convention, weight-embedded barcodes",
+        "Batches and expiry, stock ledger, adjustments with reasons, low-stock alerts, stock count",
+        "CSV and Excel import with validation; sample catalogues for grocery and general retail",
+        "Label designer and printing (TSPL and ZPL through Windows drivers) including Legal Metrology packaged-commodity fields for in-house packs",
+        "Suppliers, purchase bills, goods receipt, purchase returns, supplier dues (basic)",
+        "Branch transfer (Retail plan)"
+      ],
+      "exit": [
+        "All AC-INV and AC-PURCHASE criteria tagged R1 pass",
+        "Import of 10,000 SKUs completes within the target recorded in Acceptance-Criteria",
+        "Printed labels scan correctly on two scanner models"
+      ],
+      "docs": ["Docs/Product/Feature-Registry.md", "Docs/Research/Retail-Business-Requirements.md"]
+    },
+    {
+      "id": "M07",
+      "title": "Offline Windows POS, GST Billing & Alpha Pilot",
+      "phase": "P1",
+      "start": "2027-05-15",
+      "target": "2027-08-31",
+      "release": "01082027",
+      "status": "BACKLOG",
+      "priority": "P0",
+      "size": "XL",
+      "confidence": "Medium",
+      "summary": "The product's most critical application: a keyboard-first Windows POS that bills in under a second, prints Tamil and English receipts, issues GST-compliant invoices and bills of supply, records kadan, handles cash shifts, keeps working for a week without internet and syncs without losing or duplicating a bill. Ends with two to three shops using it daily.",
+      "deliverables": [
+        "POS desktop app on the runtime chosen in ADR-002, with silent install, auto-update channel and crash recovery",
+        "Local SQLite store, outbox-based sync engine, idempotent server processing, per-terminal invoice series compliant with CGST Rule 46",
+        "Billing: barcode-first entry, quick keys, quantity and weight entry, item and bill discounts, hold and resume, returns and exchanges, split payments",
+        "GST: tax invoice and bill of supply, HSN, CGST/SGST/IGST, tax-inclusive pricing, configurable and versioned tax rates",
+        "Receipts: 58 mm and 80 mm thermal in Tamil and English (raster fallback), A4 PDF invoice, WhatsApp share link",
+        "Payments: cash, UPI static and dynamic QR with gateway confirmation, card (external terminal), kadan (credit) with customer ledger entry",
+        "Shift open and close, cash reconciliation, cashier PIN, manager approvals, audit trail",
+        "Weighing scale input for loose items; customer display output (optional)",
+        "Alpha pilot in two to three shops for at least three weeks with daily usage, feedback log and fixes"
+      ],
+      "exit": [
+        "Performance targets met on the reference low-end PC and recorded in TEST_LOG",
+        "Seven-day offline endurance test passed; zero committed-bill loss in crash and power-cut tests; zero duplicate bills in sync retry tests",
+        "Alpha shops produce at least 95 percent of their daily bills through the POS for three consecutive weeks",
+        "All AC-POS criteria tagged R1 pass"
+      ],
+      "docs": ["Docs/Architecture/Offline-Sync-Architecture.md", "Docs/Product/Acceptance-Criteria.md"]
+    },
+    {
+      "id": "M08",
+      "title": "Website Builder, Hosting & Custom Domains",
+      "phase": "P1",
+      "start": "2027-08-01",
+      "target": "2027-09-30",
+      "release": null,
+      "status": "BACKLOG",
+      "priority": "P0",
+      "size": "L",
+      "confidence": "Medium",
+      "summary": "Every subscriber gets a fast, search-friendly website on a platform subdomain or their own domain, published from the same product data, with no separate hosting.",
+      "deliverables": [
+        "One Sites schema-based block editor with three templates, pages, blog, contact and WhatsApp enquiry blocks",
+        "Server-side rendered tenant websites with image optimisation, sitemap, robots, meta and structured data",
+        "Platform subdomain per business; custom domain connection through Cloudflare for SaaS with DNS verification and automatic SSL",
+        "Tenant-aware website router and cache strategy",
+        "Guided domain-connect flow in Tamil and English with registrar instructions",
+        "Form spam protection and enquiry inbox"
+      ],
+      "exit": [
+        "Five pilot shops have published websites, at least two on their own domains",
+        "Template pages score at least 90 for performance and SEO in Lighthouse on mobile",
+        "A shop owner completes domain connection in under ten minutes with the guide, observed in a usability session"
+      ],
+      "docs": ["Docs/Architecture/Custom-Domain-Architecture.md"]
+    },
+    {
+      "id": "M09",
+      "title": "Online Store & Stock Coordination",
+      "phase": "P1",
+      "start": "2027-09-15",
+      "target": "2027-10-31",
+      "release": null,
+      "status": "BACKLOG",
+      "priority": "P0",
+      "size": "L",
+      "confidence": "Medium",
+      "summary": "Turn the website into a store that sells from the same stock as the counter: catalogue sync, cart and checkout, pickup and local delivery, online payment with webhook confirmation, and availability rules that stop overselling while terminals are offline.",
+      "deliverables": [
+        "Catalogue sync from inventory with per-item online visibility and pricing",
+        "Cart, checkout, customer accounts (phone OTP), pickup and local delivery options, cash on delivery",
+        "Payment gateway integration for UPI and cards with idempotent webhook confirmation and refunds",
+        "Order management in admin and POS; order status notifications",
+        "Stock availability rules: safety stock, reservations, stale-data protection, offline terminal allocation",
+        "Delivery slots and service area (basic)"
+      ],
+      "exit": [
+        "End-to-end order, payment, fulfilment and stock update verified for pickup and delivery",
+        "Webhook idempotency and failure tests pass",
+        "Oversell scenarios in Acceptance-Criteria produce the specified outcome"
+      ],
+      "docs": ["Docs/Architecture/Offline-Sync-Architecture.md", "Docs/Product/Acceptance-Criteria.md"]
+    },
+    {
+      "id": "M10",
+      "title": "Finance, GST Reports, Purchases & Ledgers",
+      "phase": "P1",
+      "start": "2027-10-01",
+      "target": "2027-11-15",
+      "release": null,
+      "status": "BACKLOG",
+      "priority": "P0",
+      "size": "L",
+      "confidence": "Medium",
+      "summary": "Give the owner and their accountant the numbers they need without a second product: day book, registers, GST summaries ready for filing software, full customer and supplier ledgers with reminders, expenses, cash and bank, and exports.",
+      "deliverables": [
+        "Day book, sales register, purchase register, credit and debit notes",
+        "GST reports: GSTR-1 tables (B2B, B2CS, HSN summary) and GSTR-3B summary as Excel and JSON exports; e-invoice generation through a GSP for customers above the threshold (R1.x if no pilot needs it)",
+        "Customer ledger (kadan) with statements and reminder messages; supplier ledger with dues and payments",
+        "Expenses with categories, cash and bank accounts, simple profit and loss",
+        "Tally-compatible and Excel exports; accountant role with read-only access",
+        "Chartered accountant validation of report output against sample data"
+      ],
+      "exit": [
+        "GSTR-1 export reconciles with sample invoices, confirmed by a chartered accountant and recorded in TEST_LOG",
+        "All AC-FIN criteria tagged R1 pass"
+      ],
+      "docs": ["Docs/Research/Compliance-Requirements.md"]
+    },
+    {
+      "id": "M11",
+      "title": "Retail Beta Pilot & Production Hardening",
+      "phase": "P1",
+      "start": "2027-11-01",
+      "target": "2027-12-31",
+      "release": "01112027",
+      "status": "BACKLOG",
+      "priority": "P0",
+      "size": "XL",
+      "confidence": "Medium",
+      "summary": "Run ten to fifteen shops on the full retail product, automate onboarding so the entry price can be profitable, add support tooling and subscription billing, pass a security review and DPDP readiness check, and reach general availability.",
+      "deliverables": [
+        "Beta pilot with ten to fifteen shops across at least two towns",
+        "Self-serve signup, guided setup, product import, printer setup wizard, remote onboarding session flow",
+        "Support tooling: remote diagnostics, log upload, device health, in-app help in Tamil and English, help videos",
+        "Subscription billing and invoicing for the platform itself, trial and grace handling, GST invoices to subscribers",
+        "Security review and penetration test with fixes; DPDP readiness: privacy notice, consent records, grievance process, retention rules",
+        "Backup and disaster-recovery drill, capacity test, on-call runbook",
+        "Final R1 pricing recorded in Owner-Decision-Register"
+      ],
+      "exit": [
+        "G11 R1 general availability approval",
+        "At least ten shops active for thirty consecutive days with zero open P1 bugs",
+        "Support hours per shop per month within the model in Pricing-Strategy",
+        "Release 01012028 published to the stable channel"
+      ],
+      "docs": ["Docs/Plan/Release-Plan.md", "Docs/Business/Go-To-Market-Strategy.md"]
+    },
+    {
+      "id": "M12",
+      "title": "Restaurant POS, Tables, KOT, KDS & Recipes",
+      "phase": "P2",
+      "start": "2028-01-03",
+      "target": "2028-03-31",
+      "release": null,
+      "status": "BACKLOG",
+      "priority": "P1",
+      "size": "XL",
+      "confidence": "Medium",
+      "summary": "A restaurant order lifecycle on the same platform: dine-in, takeaway, parcel and delivery orders, table and floor management, captain ordering, kitchen tickets and display, recipe-based stock consumption and split billing.",
+      "deliverables": [
+        "Restaurant POS mode with order types, table map, merges and transfers, course and modifier support",
+        "Captain app (Android tablet) for table-side ordering",
+        "KOT printing to kitchen stations including impact printers; Kitchen Display System on web, Android and Windows",
+        "Recipe management: ingredients, yields, food costing, automatic raw-material consumption",
+        "Split bills, service charge, GST for restaurants, FSSAI number on receipts",
+        "Restaurant reports: food cost, popular dishes, table turnover"
+      ],
+      "exit": [
+        "All AC-RESTO criteria tagged R2 pass",
+        "Two pilot restaurants run full service for two weeks with KOT and KDS"
+      ],
+      "docs": ["Docs/Research/Restaurant-Requirements.md"]
+    },
+    {
+      "id": "M13",
+      "title": "QR Ordering, Online Food Orders & Aggregator Integration",
+      "phase": "P2",
+      "start": "2028-03-01",
+      "target": "2028-06-30",
+      "release": "01072028",
+      "status": "BACKLOG",
+      "priority": "P1",
+      "size": "L",
+      "confidence": "Medium",
+      "summary": "Let guests order from a table QR code and from the restaurant's own website, and bring aggregator orders into the same kitchen flow through a certified integration partner.",
+      "deliverables": [
+        "Table QR menu and ordering with payment",
+        "Online food ordering on One Sites with pickup and delivery",
+        "Aggregator order ingestion through an integration partner (eligibility recorded in Research)",
+        "Menu sync, stock-out handling and order status back to channels",
+        "Restaurant beta pilot and R2 general availability"
+      ],
+      "exit": [
+        "G12 R2 general availability approval",
+        "Release 01072028 published to the stable channel"
+      ],
+      "docs": ["Docs/Research/Restaurant-Requirements.md", "Docs/Plan/Release-Plan.md"]
+    },
+    {
+      "id": "M14",
+      "title": "Hotel PMS & Direct Booking",
+      "phase": "P3",
+      "start": "2028-06-01",
+      "target": "2028-09-30",
+      "release": null,
+      "status": "BACKLOG",
+      "priority": "P1",
+      "size": "XL",
+      "confidence": "Low",
+      "summary": "Property management for small hotels, lodges and homestays: front desk, rooms and rates, reservations, housekeeping, guest records with secure ID handling, restaurant charges to rooms, and direct booking on the property's own website.",
+      "deliverables": [
+        "Front desk: check-in, check-out, walk-ins, room moves, folio and settlement",
+        "Rooms and room types, availability calendar, seasonal rates and tariffs",
+        "Reservations with advances; booking engine on One Sites",
+        "Guest records with ID capture, retention rules and Form C export for foreign guests",
+        "Housekeeping status and maintenance; restaurant charges posted to rooms",
+        "Reports: occupancy, ADR, RevPAR, revenue by source"
+      ],
+      "exit": [
+        "All AC-HOTEL criteria tagged R3 pass",
+        "One pilot property runs front desk for one month"
+      ],
+      "docs": ["Docs/Research/Hotel-PMS-Requirements.md"]
+    },
+    {
+      "id": "M15",
+      "title": "HRMS, Employee Portal & Payroll",
+      "phase": "P3",
+      "start": "2028-08-01",
+      "target": "2028-10-31",
+      "release": null,
+      "status": "BACKLOG",
+      "priority": "P1",
+      "size": "L",
+      "confidence": "Low",
+      "summary": "Attendance, leave, shifts and payslips for shop, restaurant and hotel staff, with statutory calculations validated by a professional before they are marketed as compliant.",
+      "deliverables": [
+        "Employees, roles, shifts, attendance (POS login, mobile check-in), leave",
+        "Salary structures, payslips, advances and deductions; EPF, ESI and professional tax calculations validated by a payroll professional",
+        "Employee portal (web and mobile)",
+        "Commission rules for sales staff (salons and specialty retail)"
+      ],
+      "exit": [
+        "Payroll outputs validated by a payroll professional and recorded in TEST_LOG",
+        "All AC-PEOPLE criteria tagged R3 pass"
+      ],
+      "docs": ["Docs/Research/Compliance-Requirements.md"]
+    },
+    {
+      "id": "M16",
+      "title": "Owner & Inventory Mobile Apps",
+      "phase": "P3",
+      "start": "2028-09-01",
+      "target": "2028-11-30",
+      "release": "01012029",
+      "status": "BACKLOG",
+      "priority": "P1",
+      "size": "L",
+      "confidence": "Low",
+      "summary": "Native wrappers for the owner dashboard and an inventory scanner app for stock counts, goods receipt and label printing from a phone; R3 general availability.",
+      "deliverables": [
+        "Owner app (Android, iOS) from the PWA with push notifications",
+        "Inventory scanner app: stock count, goods receipt, price check, label requests",
+        "Employee app from the employee portal",
+        "Store listings and release pipeline for mobile apps",
+        "R3 general availability"
+      ],
+      "exit": [
+        "G13 R3 general availability approval",
+        "Release 01012029 published to the stable channel"
+      ],
+      "docs": ["Docs/Plan/Release-Plan.md"]
+    },
+    {
+      "id": "M17",
+      "title": "CRM, Marketing & Loyalty Automation",
+      "phase": "P4",
+      "start": "2029-01-02",
+      "target": "2029-03-31",
+      "release": null,
+      "status": "BACKLOG",
+      "priority": "P2",
+      "size": "L",
+      "confidence": "Low",
+      "summary": "Help businesses bring customers back: segments, offers, loyalty points, WhatsApp campaigns through the Business Platform with consent and cost controls.",
+      "deliverables": [
+        "Customer segments and purchase-behaviour filters",
+        "Offers and coupon engine usable at POS and online",
+        "Loyalty points and redemption",
+        "WhatsApp Business Platform messaging through a partner with template management, consent records and per-message cost visibility",
+        "Campaign analytics"
+      ],
+      "exit": [
+        "All AC-CRM and AC-MKT criteria tagged R4 pass"
+      ],
+      "docs": ["Docs/Product/Feature-Registry.md"]
+    },
+    {
+      "id": "M18",
+      "title": "Aggregator & OTA Partner Integrations",
+      "phase": "P4",
+      "start": "2029-02-01",
+      "target": "2029-04-30",
+      "release": null,
+      "status": "BACKLOG",
+      "priority": "P2",
+      "size": "M",
+      "confidence": "Low",
+      "summary": "Deepen channel integrations where partner access has been secured: food aggregators, hotel OTAs through a channel manager, ONDC seller network, Google business and product listings.",
+      "deliverables": [
+        "Channel manager connection for hotel OTAs (partner recorded in Research)",
+        "Food aggregator integration expanded to menu and promotions",
+        "ONDC seller participation through a technology service provider, if validated",
+        "Google Business Profile and Merchant Center listings sync"
+      ],
+      "exit": [
+        "Each integration has a signed partner agreement or documented API access before build starts",
+        "Integration acceptance criteria pass in a live sandbox"
+      ],
+      "docs": ["Docs/Research/Competitor-Analysis.md"]
+    },
+    {
+      "id": "M19",
+      "title": "AI Business Assistant",
+      "phase": "P4",
+      "start": "2029-04-01",
+      "target": "2029-06-30",
+      "release": null,
+      "status": "BACKLOG",
+      "priority": "P2",
+      "size": "L",
+      "confidence": "Low",
+      "summary": "An assistant that answers business questions from the owner's own data in Tamil and English, drafts reorder suggestions and catches anomalies, built on a provider-independent gateway with strict tenant isolation.",
+      "deliverables": [
+        "Provider-independent AI gateway with per-tenant data boundaries and cost limits",
+        "Natural-language questions over sales, stock and ledgers",
+        "Reorder suggestions, dead-stock and anomaly alerts",
+        "Assisted product catalogue creation from photos and invoices"
+      ],
+      "exit": [
+        "Evaluation set of owner questions answered within accuracy targets recorded in Acceptance-Criteria",
+        "No cross-tenant data exposure in red-team tests"
+      ],
+      "docs": ["Docs/Architecture/Security-Architecture.md"]
+    },
+    {
+      "id": "M20",
+      "title": "Enterprise, Franchise & Partner Ecosystem",
+      "phase": "P4",
+      "start": "2029-06-01",
+      "target": "2029-09-30",
+      "release": null,
+      "status": "BACKLOG",
+      "priority": "P2",
+      "size": "L",
+      "confidence": "Low",
+      "summary": "Multi-branch and franchise operations, a public API with webhooks, and the partner programme that lets service centres and accountants resell and support the product.",
+      "deliverables": [
+        "Central catalogue and pricing with branch overrides, inter-branch transfers, consolidated reporting",
+        "Franchise controls and royalty reports",
+        "One Connect public API and webhooks with keys, scopes and rate limits",
+        "Partner portal: referrals, commissions, support hand-off"
+      ],
+      "exit": [
+        "All AC-CONNECT criteria tagged R4 pass",
+        "Partner programme terms approved by the owner"
+      ],
+      "docs": ["Docs/Business/Go-To-Market-Strategy.md"]
+    },
+    {
+      "id": "M21",
+      "title": "Public Release, Compliance & Operational Scaling",
+      "phase": "P4",
+      "start": "2029-09-01",
+      "target": "2029-12-31",
+      "release": "01012030",
+      "status": "BACKLOG",
+      "priority": "P2",
+      "size": "L",
+      "confidence": "Low",
+      "summary": "Scale operations for open sign-up across India: compliance attestations, capacity and cost engineering, support operations, documentation and R4 general availability.",
+      "deliverables": [
+        "Security and privacy attestations appropriate to scale (scope decided in Owner-Decision-Register)",
+        "Capacity, cost and performance engineering for open sign-up",
+        "Support operations: tiers, SLAs, knowledge base in Tamil and English and other languages as decided",
+        "R4 general availability"
+      ],
+      "exit": [
+        "G14 R4 general availability approval",
+        "Release 01012030 published to the stable channel"
+      ],
+      "docs": ["Docs/Plan/Release-Plan.md"]
+    }
+  ],
+  "gates": [
+    {
+      "id": "G01",
+      "title": "Competitor feature and pricing audit complete",
+      "milestone": "M00",
+      "target": "2027-01-31",
+      "owner": "Founder",
+      "status": "READY",
+      "priority": "P0",
+      "criteria": [
+        "Docs/Research/Competitor-Analysis.md covers every competitor in the registry with published pricing verified on the vendor page and dated",
+        "Trial accounts or demos of at least four direct competitors completed and notes recorded",
+        "Differentiation hypothesis restated with evidence or revised"
+      ]
+    },
+    {
+      "id": "G02",
+      "title": "Fifty customer interviews complete",
+      "milestone": "M00",
+      "target": "2027-02-20",
+      "owner": "Founder",
+      "status": "BACKLOG",
+      "priority": "P0",
+      "criteria": [
+        "Fifty interviews recorded against the segment quotas in Customer-Interview-Plan",
+        "Customer-Interview-Report published with willingness-to-pay distribution and top five pains per segment",
+        "Interview consent recorded; no personal data in the public repository"
+      ]
+    },
+    {
+      "id": "G03",
+      "title": "At least five pilot businesses signed",
+      "milestone": "M00",
+      "target": "2027-02-28",
+      "owner": "Founder",
+      "status": "BACKLOG",
+      "priority": "P0",
+      "criteria": [
+        "Five letters of intent signed (at least three grocery or departmental stores)",
+        "Each pilot has named contact, hardware inventory and connectivity notes",
+        "Pilot terms (free period, support, data ownership) approved in Owner-Decision-Register"
+      ]
+    },
+    {
+      "id": "G04",
+      "title": "Subscription pricing and support costs validated",
+      "milestone": "M00",
+      "target": "2027-02-28",
+      "owner": "Founder",
+      "status": "BACKLOG",
+      "priority": "P0",
+      "criteria": [
+        "Pricing-Strategy v2 shows accepted price points per segment from interviews",
+        "Support-cost model with onboarding hours, monthly support hours and infrastructure cost per subscriber",
+        "Entry plan margin positive under the model or the plan is changed"
+      ]
+    },
+    {
+      "id": "G05",
+      "title": "Product vision and industry editions approved",
+      "milestone": "M02",
+      "target": "2027-03-10",
+      "owner": "Founder",
+      "status": "BACKLOG",
+      "priority": "P0",
+      "criteria": [
+        "Product-Vision and Product-Scope approved and recorded as OD entries",
+        "Edition names and module bundles fixed for R1 to R3",
+        "Out-of-scope list for R1 accepted"
+      ]
+    },
+    {
+      "id": "G06",
+      "title": "Windows POS and hardware feasibility validated",
+      "milestone": "M01",
+      "target": "2027-02-15",
+      "owner": "Founder",
+      "status": "READY",
+      "priority": "P0",
+      "criteria": [
+        "Benchmark report compares Electron and Tauri builds of the same POS prototype on the reference PC",
+        "Tamil and English receipts print on two printer models; scanner, scale, label printer and drawer work",
+        "ADR-002 recorded with the measurements that drove the decision"
+      ]
+    },
+    {
+      "id": "G07",
+      "title": "Offline billing and synchronisation design approved",
+      "milestone": "M03",
+      "target": "2027-03-20",
+      "owner": "Founder",
+      "status": "BACKLOG",
+      "priority": "P0",
+      "criteria": [
+        "Offline-Sync-Architecture covers identifiers, invoice numbering, idempotency, conflict rules, multi-counter allocation and recovery",
+        "Failure scenarios in the document each have a specified outcome and a test",
+        "Spike from M01 demonstrates the protocol end to end"
+      ]
+    },
+    {
+      "id": "G08",
+      "title": "GST, privacy and industry compliance validated",
+      "milestone": "M03",
+      "target": "2027-03-20",
+      "owner": "Founder with chartered accountant",
+      "status": "BACKLOG",
+      "priority": "P0",
+      "criteria": [
+        "Compliance-Requirements reviewed by a chartered accountant for GST invoice, bill of supply, HSN and report design",
+        "DPDP data map and consent model reviewed; retention rules set",
+        "Legal Metrology label fields and FSSAI receipt requirement implemented in the design"
+      ]
+    },
+    {
+      "id": "G09",
+      "title": "Complete feature registry and UI/UX approved",
+      "milestone": "M04",
+      "target": "2027-03-31",
+      "owner": "Founder",
+      "status": "BACKLOG",
+      "priority": "P0",
+      "criteria": [
+        "Feature-Registry frozen for R1 with acceptance criteria for every feature",
+        "Usability test with five shop owners completed; blocking findings fixed in the design",
+        "Design system and screens published under Docs/Design"
+      ]
+    },
+    {
+      "id": "G10",
+      "title": "Founder approval to begin production development",
+      "milestone": "M04",
+      "target": "2027-03-31",
+      "owner": "Founder",
+      "status": "BACKLOG",
+      "priority": "P0",
+      "criteria": [
+        "G01 to G09 passed with evidence linked from each gate issue",
+        "Team, budget and hosting decisions recorded in Owner-Decision-Register",
+        "Release 01042027 Design Freeze tagged"
+      ]
+    },
+    {
+      "id": "G11",
+      "title": "R1 Retail general availability approval",
+      "milestone": "M11",
+      "target": "2027-12-31",
+      "owner": "Founder",
+      "status": "BACKLOG",
+      "priority": "P0",
+      "criteria": [
+        "At least ten shops active for thirty consecutive days; zero open P1 bugs",
+        "Security review findings closed; DPDP readiness checklist complete",
+        "Support load per shop within the pricing model; final pricing approved"
+      ]
+    },
+    {
+      "id": "G12",
+      "title": "R2 Restaurant general availability approval",
+      "milestone": "M13",
+      "target": "2028-06-30",
+      "owner": "Founder",
+      "status": "BACKLOG",
+      "priority": "P1",
+      "criteria": [
+        "Two restaurants complete a beta month with KOT, KDS and QR ordering",
+        "Aggregator integration live through the partner for at least one restaurant",
+        "All AC-RESTO criteria tagged R2 pass"
+      ]
+    },
+    {
+      "id": "G13",
+      "title": "R3 Hotel general availability approval",
+      "milestone": "M16",
+      "target": "2028-11-30",
+      "owner": "Founder",
+      "status": "BACKLOG",
+      "priority": "P1",
+      "criteria": [
+        "One property completes a beta month on front desk and booking engine",
+        "Payroll outputs validated by a payroll professional",
+        "Mobile apps approved on the stores"
+      ]
+    },
+    {
+      "id": "G14",
+      "title": "R4 Complete general availability approval",
+      "milestone": "M21",
+      "target": "2029-12-31",
+      "owner": "Founder",
+      "status": "BACKLOG",
+      "priority": "P2",
+      "criteria": [
+        "Open sign-up capacity and cost targets met",
+        "Partner programme live with at least five partners",
+        "Attestations in scope achieved"
+      ]
+    }
+  ]
+}
