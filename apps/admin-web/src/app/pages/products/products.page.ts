@@ -121,7 +121,7 @@ interface ProductForm {
         <table class="ws-table">
           <thead>
             <tr>
-              <th scope="col">{{ t('products.name') }}</th>
+              <th scope="col">{{ t('products.item') }}</th>
               <th scope="col" class="hide-sm">{{ t('products.sku') }}</th>
               <th scope="col" class="hide-sm">{{ t('products.barcode') }}</th>
               <th scope="col">{{ t('products.unit') }}</th>

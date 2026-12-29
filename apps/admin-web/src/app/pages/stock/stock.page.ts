@@ -65,7 +65,7 @@ const REASONS: Reason[] = ['opening', 'adjustment', 'wastage', 'count'];
         <table class="ws-table">
           <thead>
             <tr>
-              <th scope="col">{{ t('products.name') }}</th>
+              <th scope="col">{{ t('products.item') }}</th>
               <th scope="col" class="hide-sm">{{ t('products.sku') }}</th>
               <th scope="col" class="is-numeric">{{ t('stock.onHand') }}</th>
               <th scope="col">{{ t('products.unit') }}</th>
@@ -94,7 +94,7 @@ const REASONS: Reason[] = ['opening', 'adjustment', 'wastage', 'count'];
                     <span class="ws-pill ws-pill--online">{{ t('stock.ok') }}</span>
                   }
                 </td>
-                <td class="is-numeric">
+                <td class="is-numeric actions">
                   @if (canAdjust()) {
                     <button type="button" class="ws-btn ws-btn--ghost" (click)="openAdjust(r)">{{ t('stock.adjust') }}</button>
                   }
@@ -143,6 +143,8 @@ const REASONS: Reason[] = ['opening', 'adjustment', 'wastage', 'count'];
     </div>
   `,
   styles: `
+    .actions { white-space: nowrap; }
+    @media (max-width: 760px) { .actions { white-space: normal; } }
     .on-hand { font-weight: 600; }
     .on-hand--negative { color: var(--red-600); }
     .detail td { background: var(--surface-2); }
