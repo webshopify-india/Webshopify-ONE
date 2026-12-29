@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="ta">
+<head>
+<meta charset="utf-8">
+<title>One POS — billing counter</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Tamil:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f8fafc}
+a{color:#0d6e7f}a:hover{color:#084c58}
+button{font:inherit;cursor:pointer}
+input{font:inherit}
+.num{font-variant-numeric:tabular-nums}
+.kbd{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:12px;line-height:16px;font-weight:600;color:#475569;background:#eef2f6;border-radius:6px;padding:2px 6px}
+.qk:hover{background:#cfe8ec}
+.row:hover{background:#f8fafc}
+.pay:focus-visible,.qk:focus-visible,.act:focus-visible,.key:focus-visible{outline:2px solid #0d6e7f;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 768px; display: flex; flex-direction: column; background: #f8fafc; color: #0f172a; font-family: Inter, 'Noto Sans Tamil', system-ui, sans-serif; font-size: 16px; line-height: 24px">
+
+  <!-- Top bar -->
+  <header style="display: flex; align-items: center; gap: 16px; height: 56px; padding: 0 16px; background: #ffffff; border-bottom: 1px solid #e2e8f0; flex-wrap: wrap">
+    <div style="display: flex; align-items: baseline; gap: 8px; min-width: 240px">
+      <span style="font-weight: 700; font-size: 16px; color: #0d6e7f">Webshopify One</span>
+      <span style="font-size: 14px; line-height: 20px; color: #475569">{{t.shop}}</span>
+    </div>
+    <label style="flex: 999 1 320px; min-width: 0; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#475569" stroke-width="1.5" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">{{t.search}}</span>
+      <input type="text" placeholder="{{t.search}}" style="flex: 1; min-width: 0; border: 0; background: transparent; outline: none; color: #0f172a; font-size: 16px">
+      <span class="kbd">F1</span>
+    </label>
+    <div style="display: flex; align-items: center; gap: 12px">
+      <sc-if value="{{offline}}" hint-placeholder-val="{{ true }}">
+        <span style="display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; background: #fff7e6; color: #b45309; font-size: 13px; line-height: 18px; font-weight: 600"><span style="width: 8px; height: 8px; border-radius: 50%; background: #b45309"></span>{{t.offline}} · {{pending}} {{t.pending}}</span>
+      </sc-if>
+      <sc-if value="{{online}}" hint-placeholder-val="{{ false }}">
+        <span style="display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; background: #ecfdf3; color: #15803d; font-size: 13px; line-height: 18px; font-weight: 600"><span style="width: 8px; height: 8px; border-radius: 50%; background: #15803d"></span>{{t.online}}</span>
+      </sc-if>
+      <button type="button" class="act" onClick="{{toggleLang}}" style="height: 36px; padding: 0 12px; border: 1px solid #e2e8f0; border-radius: 6px; background: #ffffff; color: #0f172a; font-size: 14px; font-weight: 600">{{t.langToggle}}</button>
+      <span style="font-size: 14px; line-height: 20px; color: #475569">{{t.cashier}} · Counter 2</span>
+    </div>
+  </header>
+
+  <!-- Work area -->
+  <div style="display: flex; flex-wrap: wrap; gap: 16px; padding: 16px; flex: 1">
+
+    <!-- Bill -->
+    <section style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap">
+        <div style="display: flex; align-items: baseline; gap: 12px">
+          <h1 style="margin: 0; font-size: 18px; line-height: 26px; font-weight: 600">{{docTitle}}</h1>
+          <span class="num" style="font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 18px; color: #475569">{{docNumber}}</span>
+        </div>
+        <span style="font-size: 13px; line-height: 18px; color: #475569">{{t.date}} · {{lineCount}} {{t.items}}</span>
+      </div>
+
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; overflow: clip; flex: 1">
+        <table style="width: 100%; border-collapse: separate; border-spacing: 0">
+          <thead>
+            <tr style="background: #f8fafc; color: #475569; font-size: 13px; line-height: 18px; font-weight: 600">
+              <th scope="col" style="width: 6%; text-align: left; padding: 10px 12px; border-bottom: 1px solid #e2e8f0">#</th>
+              <th scope="col" style="width: 46%; text-align: left; padding: 10px 12px; border-bottom: 1px solid #e2e8f0">{{t.item}}</th>
+              <th scope="col" style="width: 14%; text-align: right; padding: 10px 12px; border-bottom: 1px solid #e2e8f0">{{t.qty}}</th>
+              <th scope="col" style="width: 16%; text-align: right; padding: 10px 12px; border-bottom: 1px solid #e2e8f0">{{t.rate}}</th>
+              <th scope="col" style="width: 18%; text-align: right; padding: 10px 12px; border-bottom: 1px solid #e2e8f0">{{t.amount}}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <sc-for list="{{lines}}" as="line" hint-placeholder-count="4">
+              <tr class="row" onClick="{{line.select}}" style="background: {{line.bg}}; cursor: pointer">
+                <td class="num" style="padding: 11px 12px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 14px">{{line.n}}</td>
+                <td style="padding: 11px 12px; border-bottom: 1px solid #e2e8f0">
+                  <div style="font-size: 18px; line-height: 26px; font-weight: 500">{{line.name}}</div>
+                  <div style="font-size: 13px; line-height: 18px; color: #475569">{{line.sub}}</div>
+                </td>
+                <td class="num" style="padding: 11px 12px; border-bottom: 1px solid #e2e8f0; text-align: right; font-size: 18px; line-height: 26px">{{line.qty}}</td>
+                <td class="num" style="padding: 11px 12px; border-bottom: 1px solid #e2e8f0; text-align: right; font-size: 16px; color: #475569">{{line.rateText}}</td>
+                <td class="num" style="padding: 11px 12px; border-bottom: 1px solid #e2e8f0; text-align: right; font-size: 18px; line-height: 26px; font-weight: 600">{{line.amountText}}</td>
+              </tr>
+            </sc-for>
+          </tbody>
+        </table>
+      </div>
+
+      <div style="display: flex; gap: 8px; flex-wrap: wrap">
+        <button type="button" class="act" onClick="{{minus}}" style="height: 44px; padding: 0 14px; border: 1px solid #cbd5e1; border-radius: 10px; background: #ffffff; color: #0f172a; font-weight: 600; display: inline-flex; align-items: center; gap: 8px">− 1 <span class="kbd">F2</span></button>
+        <button type="button" class="act" onClick="{{plus}}" style="height: 44px; padding: 0 14px; border: 1px solid #cbd5e1; border-radius: 10px; background: #ffffff; color: #0f172a; font-weight: 600; display: inline-flex; align-items: center; gap: 8px">+ 1</button>
+        <button type="button" class="act" onClick="{{removeLine}}" style="height: 44px; padding: 0 14px; border: 1px solid #cbd5e1; border-radius: 10px; background: #ffffff; color: #d6283a; font-weight: 600; display: inline-flex; align-items: center; gap: 8px">{{t.remove}} <span class="kbd">Del</span></button>
+        <span style="flex: 1"></span>
+        <button type="button" class="act" style="height: 44px; padding: 0 14px; border: 1px solid #cbd5e1; border-radius: 10px; background: #ffffff; color: #0f172a; font-weight: 600; display: inline-flex; align-items: center; gap: 8px">{{t.discount}} <span class="kbd">F3</span></button>
+        <button type="button" class="act" onClick="{{hold}}" style="height: 44px; padding: 0 14px; border: 1px solid #cbd5e1; border-radius: 10px; background: #ffffff; color: #0f172a; font-weight: 600; display: inline-flex; align-items: center; gap: 8px">{{t.hold}} <span class="kbd">F4</span></button>
+        <button type="button" class="act" style="height: 44px; padding: 0 14px; border: 1px solid #cbd5e1; border-radius: 10px; background: #ffffff; color: #0f172a; font-weight: 600; display: inline-flex; align-items: center; gap: 8px">{{t.customer}} <span class="kbd">F5</span></button>
+      </div>
+
+      <!-- Quick keys -->
+      <div>
+        <div style="display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px">
+          <h2 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: #475569">{{t.quickKeys}}</h2>
+          <span style="font-size: 13px; line-height: 18px; color: #64748b">{{t.quickHint}}</span>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px">
+          <sc-for list="{{keys}}" as="k" hint-placeholder-count="12">
+            <button type="button" class="qk" onClick="{{k.add}}" style="height: 88px; padding: 10px 12px; border: 0; border-radius: 10px; background: #e6f3f5; color: #063a43; text-align: left; display: flex; flex-direction: column; justify-content: space-between">
+              <span style="font-size: 15px; line-height: 20px; font-weight: 600">{{k.name}}</span>
+              <span class="num" style="font-size: 14px; line-height: 20px; color: #084c58">{{k.priceText}}</span>
+            </button>
+          </sc-for>
+        </div>
+      </div>
+    </section>
+
+    <!-- Payment panel -->
+    <aside style="flex: 1 1 360px; max-width: 420px; display: flex; flex-direction: column; gap: 12px">
+      <div style="background: #0c111d; color: #ffffff; border-radius: 14px; padding: 24px; display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; justify-content: space-between; font-size: 14px; line-height: 20px; color: #a3b0bd"><span>{{t.subtotal}}</span><span class="num">{{subtotalText}}</span></div>
+        <div style="display: flex; justify-content: space-between; font-size: 14px; line-height: 20px; color: #a3b0bd"><span>CGST + SGST</span><span class="num">{{taxText}}</span></div>
+        <div style="display: flex; justify-content: space-between; font-size: 14px; line-height: 20px; color: #a3b0bd"><span>{{t.roundOff}}</span><span class="num">{{roundText}}</span></div>
+        <div style="border-top: 1px solid #17253a; padding-top: 12px; display: flex; justify-content: space-between; align-items: baseline">
+          <span style="font-size: 16px; line-height: 24px; color: #e6edf3">{{t.total}}</span>
+          <span class="num" style="font-size: 48px; line-height: 56px; font-weight: 700; letter-spacing: -0.01em">{{totalText}}</span>
+        </div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px">
+        <sc-for list="{{modes}}" as="m" hint-placeholder-count="4">
+          <button type="button" class="pay" onClick="{{m.pick}}" style="height: 56px; border: 1px solid {{m.border}}; border-radius: 10px; background: {{m.bg}}; color: {{m.fg}}; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px">
+            <span style="font-size: 14px; line-height: 20px">{{m.label}}</span>
+            <span class="kbd" style="background: transparent; color: inherit; opacity: 0.8">{{m.key}}</span>
+          </button>
+        </sc-for>
+      </div>
+
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
+        <label style="display: flex; flex-direction: column; gap: 4px">
+          <span style="font-size: 13px; line-height: 18px; color: #475569; font-weight: 500">{{t.tendered}}</span>
+          <input class="num" type="text" inputmode="decimal" value="{{tendered}}" onChange="{{onTendered}}" style="height: 44px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 6px; text-align: right; font-size: 22px; font-weight: 600; color: #0f172a; background: #ffffff">
+        </label>
+        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px">
+          <sc-for list="{{pad}}" as="p" hint-placeholder-count="12">
+            <button type="button" class="key" onClick="{{p.press}}" style="height: 48px; border: 0; border-radius: 10px; background: #eef2f6; color: #0f172a; font-size: 18px; font-weight: 600">{{p.label}}</button>
+          </sc-for>
+        </div>
+        <div style="display: flex; justify-content: space-between; font-size: 14px; line-height: 20px; color: #475569"><span>{{t.change}}</span><span class="num" style="font-weight: 600; color: #0f172a">{{changeText}}</span></div>
+      </div>
+
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px">
+        <div>
+          <div style="font-weight: 600">{{t.customerName}}</div>
+          <div style="font-size: 13px; line-height: 18px; color: #475569">98xxx xx210 · {{t.kadanBalance}} <span class="num" style="color: #b45309; font-weight: 600">₹1,240</span></div>
+        </div>
+        <span style="font-size: 13px; line-height: 18px; color: #475569">{{t.limit}} ₹5,000</span>
+      </div>
+
+      <button type="button" class="act" onClick="{{complete}}" style="height: 56px; border: 0; border-radius: 10px; background: #0d6e7f; color: #ffffff; font-size: 18px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 12px">{{completeLabel}} <span class="kbd" style="background: #084c58; color: #ffffff">F10</span></button>
+      <sc-if value="{{done}}" hint-placeholder-val="{{ false }}">
+        <div style="padding: 12px; border-radius: 10px; background: #ecfdf3; color: #15803d; font-size: 14px; line-height: 20px; font-weight: 600">{{t.doneMsg}}</div>
+      </sc-if>
+    </aside>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"offline":{"editor":"boolean","default":true,"section":"State"},"pendingCount":{"editor":"int","default":12,"min":0,"max":999,"section":"State"},"startLang":{"editor":"enum","default":"ta","options":["ta","en"],"section":"State"},"$preview":{"width":1366,"height":768}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.catalog = [
+      { id: 'rice', ta: 'பொன்னி அரிசி 1 kg', en: 'Ponni rice 1 kg', rate: 58, tax: 0 },
+      { id: 'sugar', ta: 'சர்க்கரை 1 kg', en: 'Sugar 1 kg', rate: 44, tax: 5 },
+      { id: 'dal', ta: 'துவரம் பருப்பு 1 kg', en: 'Toor dal 1 kg', rate: 128, tax: 0 },
+      { id: 'oil', ta: 'சூரியகாந்தி எண்ணெய் 1 L', en: 'Sunflower oil 1 L', rate: 142, tax: 5 },
+      { id: 'milk', ta: 'பால் 500 ml', en: 'Milk 500 ml', rate: 28, tax: 0 },
+      { id: 'egg', ta: 'முட்டை', en: 'Egg', rate: 6.5, tax: 0 },
+      { id: 'atta', ta: 'கோதுமை மாவு 1 kg', en: 'Wheat flour 1 kg', rate: 52, tax: 5 },
+      { id: 'salt', ta: 'உப்பு 1 kg', en: 'Salt 1 kg', rate: 22, tax: 0 },
+      { id: 'tea', ta: 'தேயிலை 250 g', en: 'Tea 250 g', rate: 95, tax: 5 },
+      { id: 'soap', ta: 'குளியல் சோப்பு', en: 'Bath soap', rate: 38, tax: 18 },
+      { id: 'chilli', ta: 'மிளகாய் தூள் 200 g', en: 'Chilli powder 200 g', rate: 64, tax: 5 },
+      { id: 'onion', ta: 'வெங்காயம் 1 kg', en: 'Onion 1 kg', rate: 34, tax: 0 }
+    ];
+    this.state = {
+      lang: props.startLang ?? 'ta',
+      mode: 'cash',
+      tendered: '',
+      selected: 'oil',
+      done: false,
+      lines: [
+        { id: 'rice', qty: 2 },
+        { id: 'sugar', qty: 1 },
+        { id: 'oil', qty: 1 },
+        { id: 'egg', qty: 12 }
+      ]
+    };
+  }
+  money(v) {
+    const neg = v < 0; v = Math.abs(v);
+    const [i, d] = v.toFixed(2).split('.');
+    let s = i.length > 3 ? i.slice(-3) : i;
+    let rest = i.length > 3 ? i.slice(0, -3) : '';
+    while (rest.length > 2) { s = rest.slice(-2) + ',' + s; rest = rest.slice(0, -2); }
+    if (rest) s = rest + ',' + s;
+    return (neg ? '−₹' : '₹') + s + '.' + d;
+  }
+  renderVals() {
+    const ta = this.state.lang === 'ta';
+    const t = ta ? {
+      shop: 'ஸ்ரீ முருகன் ஸ்டோர்ஸ் · விருதுநகர்', search: 'பார்கோடு ஸ்கேன் / பொருள் தேடு', offline: 'ஆஃப்லைன்', pending: 'நிலுவை', online: 'ஆன்லைன்',
+      langToggle: 'EN', cashier: 'கவிதா', date: '29 டிச 2026', items: 'பொருட்கள்', item: 'பொருள்', qty: 'அளவு', rate: 'விலை', amount: 'தொகை',
+      remove: 'நீக்கு', discount: 'தள்ளுபடி', hold: 'நிறுத்தி வை', customer: 'வாடிக்கையாளர்', quickKeys: 'விரைவு பொத்தான்கள்', quickHint: 'ஒரு தட்டலில் சேர்க்க',
+      subtotal: 'மொத்தம் (வரி இன்றி)', roundOff: 'ரவுண்ட் ஆஃப்', total: 'செலுத்த வேண்டிய தொகை', tendered: 'வாங்கிய பணம்', change: 'மீதி',
+      customerName: 'லட்சுமி அம்மா', kadanBalance: 'கடன் நிலுவை', limit: 'வரம்பு', doneMsg: 'பில் சேமிக்கப்பட்டது · ரசீது அச்சிடப்படுகிறது · ஆஃப்லைன் வரிசையில் சேர்க்கப்பட்டது',
+      complete: 'அச்சிட்டு முடி', cash: 'ரொக்கம்', upi: 'UPI', card: 'கார்டு', kadan: 'கடன்', inv: 'வரி இன்வாய்ஸ்', icb: 'இன்வாய்ஸ்-கம்-பில் ஆஃப் சப்ளை', bos: 'பில் ஆஃப் சப்ளை'
+    } : {
+      shop: 'Sri Murugan Stores · Virudhunagar', search: 'Scan barcode or search item', offline: 'Offline', pending: 'pending', online: 'Online',
+      langToggle: 'தமிழ்', cashier: 'Kavitha', date: '29 Dec 2026', items: 'items', item: 'Item', qty: 'Qty', rate: 'Rate', amount: 'Amount',
+      remove: 'Remove', discount: 'Discount', hold: 'Hold', customer: 'Customer', quickKeys: 'Quick keys', quickHint: 'Tap to add one',
+      subtotal: 'Subtotal (before tax)', roundOff: 'Round off', total: 'Amount due', tendered: 'Cash tendered', change: 'Change',
+      customerName: 'Lakshmi Amma', kadanBalance: 'kadan due', limit: 'Limit', doneMsg: 'Bill saved · receipt printing · queued for sync',
+      complete: 'Print and complete', cash: 'Cash', upi: 'UPI', card: 'Card', kadan: 'Kadan', inv: 'Tax invoice', icb: 'Invoice-cum-bill of supply', bos: 'Bill of supply'
+    };
+    const byId = Object.fromEntries(this.catalog.map(c => [c.id, c]));
+    let subtotal = 0, tax = 0, hasExempt = false, hasTaxable = false;
+    const lines = this.state.lines.map((l, i) => {
+      const c = byId[l.id]; const gross = c.rate * l.qty; const base = gross / (1 + c.tax / 100);
+      subtotal += base; tax += gross - base; if (c.tax === 0) hasExempt = true; else hasTaxable = true;
+      const selected = l.id === this.state.selected;
+      return {
+        n: i + 1, name: ta ? c.ta : c.en, sub: (ta ? c.en : c.ta) + (c.tax ? ' · GST ' + c.tax + '%' : (ta ? ' · வரி விலக்கு' : ' · exempt')),
+        qty: l.qty, rateText: this.money(c.rate), amountText: this.money(gross), bg: selected ? '#e6f3f5' : '#ffffff',
+        select: () => this.setState({ selected: l.id, done: false })
+      };
+    });
+    const grossTotal = subtotal + tax; const rounded = Math.round(grossTotal); const round = rounded - grossTotal;
+    const docType = hasExempt && hasTaxable ? 'icb' : (hasTaxable ? 'inv' : 'bos');
+    const prefix = { icb: 'M', inv: 'I', bos: 'B' }[docType];
+    const tendered = parseFloat(this.state.tendered) || 0; const change = tendered - rounded;
+    const modes = [
+      { id: 'cash', label: t.cash, key: 'F6' }, { id: 'upi', label: t.upi, key: 'F7' }, { id: 'card', label: t.card, key: 'F8' }, { id: 'kadan', label: t.kadan, key: 'F9' }
+    ].map(m => { const on = m.id === this.state.mode; return { ...m, bg: on ? '#0d6e7f' : '#ffffff', fg: on ? '#ffffff' : '#0f172a', border: on ? '#0d6e7f' : '#cbd5e1', pick: () => this.setState({ mode: m.id, done: false }) }; });
+    const press = (ch) => () => {
+      let v = this.state.tendered;
+      if (ch === 'C') v = ''; else if (ch === '⌫') v = v.slice(0, -1); else if (ch === '.' && v.includes('.')) return; else v = v + ch;
+      this.setState({ tendered: v, done: false });
+    };
+    const pad = ['7', '8', '9', 'C', '4', '5', '6', '⌫', '1', '2', '3', '.', '0', '00'].map(l => ({ label: l, press: press(l) }));
+    const adjust = (d) => this.setState({ lines: this.state.lines.map(l => l.id === this.state.selected ? { ...l, qty: Math.max(1, l.qty + d) } : l), done: false });
+    return {
+      t, offline: !!this.props.offline, online: !this.props.offline, pending: this.props.pendingCount ?? 12,
+      docTitle: t[docType], docNumber: prefix + 'VNR2/28/000418', lineCount: lines.length, lines,
+      subtotalText: this.money(subtotal), taxText: this.money(tax), roundText: this.money(round), totalText: this.money(rounded),
+      modes, pad, tendered: this.state.tendered, changeText: tendered > 0 ? this.money(change) : '—',
+      completeLabel: t.complete + ' · ' + this.money(rounded), done: this.state.done,
+      keys: this.catalog.map(c => ({ name: ta ? c.ta : c.en, priceText: this.money(c.rate), add: () => {
+        const found = this.state.lines.find(l => l.id === c.id);
+        const next = found ? this.state.lines.map(l => l.id === c.id ? { ...l, qty: l.qty + 1 } : l) : [...this.state.lines, { id: c.id, qty: 1 }];
+        this.setState({ lines: next, selected: c.id, done: false });
+      } })),
+      toggleLang: () => this.setState({ lang: ta ? 'en' : 'ta' }),
+      plus: () => adjust(1), minus: () => adjust(-1),
+      removeLine: () => this.setState({ lines: this.state.lines.filter(l => l.id !== this.state.selected), done: false }),
+      hold: () => this.setState({ lines: [], tendered: '', done: false }),
+      onTendered: (e) => this.setState({ tendered: e.target.value.replace(/[^0-9.]/g, ''), done: false }),
+      complete: () => this.setState({ done: true })
+    };
+  }
+}
+</script>
+</body>
+</html>

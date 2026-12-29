@@ -1,0 +1,61 @@
+{
+  "v": 3,
+  "assetGroups": {
+    "Other": {
+      "files": {},
+      "name": "Other",
+      "order": []
+    }
+  },
+  "blobs": {
+    "assets/logo-for-dark-backgrounds.png": {
+      "blob": "f32116eb098682d00fc8785f8b323d4a",
+      "name": "assets/logo-for-dark-backgrounds.png",
+      "sha256": "7c3a11520e52b3c90961f017abb8dec5d050031e53eaed21c914288dc8394705",
+      "size": 60208,
+      "type": "image/png"
+    },
+    "assets/logo-for-light-backgrounds.png": {
+      "blob": "6280394bd96d1d5f993d8b2be41ce467",
+      "name": "assets/logo-for-light-backgrounds.png",
+      "sha256": "f7855b41b75b31917b98e8915fd72fc67ac14c6bfb1aa070e6b752ebf2db7843",
+      "size": 60762,
+      "type": "image/png"
+    },
+    "assets/share-image-01.png": {
+      "blob": "851c3df3bbc67795c1a6a33178b8dd2e",
+      "name": "assets/share-image-01.png",
+      "sha256": "0fae6831772d577baf1b134ce6bf81759a8e109937174849774b5834012cf5a6",
+      "size": 159766,
+      "type": "image/png"
+    },
+    "assets/share-image.png": {
+      "blob": "851c3df3bbc67795c1a6a33178b8dd2e",
+      "name": "assets/share-image.png",
+      "sha256": "0fae6831772d577baf1b134ce6bf81759a8e109937174849774b5834012cf5a6",
+      "size": 159766,
+      "type": "image/png"
+    }
+  },
+  "createdOnFiles": {
+    "at": "2026-12-29T14:23:25.672Z",
+    "v": 1
+  },
+  "docs": {
+    "sections": []
+  },
+  "groups": [
+    "Other"
+  ],
+  "layout": "files",
+  "libraries": [],
+  "namespace": "WebshopifyOne",
+  "sections": {},
+  "title": "Webshopify One Design System",
+  "lastChange": {
+    "by": "Claude",
+    "at": "2026-12-29T14:40:00Z",
+    "via": "Claude Code",
+    "note": "Release 01012027: two-theme tokens from the Webshopify website values, brand book, cover. Logo and share images were added from the page. Component previews follow at Design Freeze."
+  }
+}

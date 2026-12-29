@@ -26,6 +26,7 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-29
 ## In progress
 
 - Pull request for release 01012027; wiki home page (WSO-001, WSO-004).
+- M00 interview and pilot kit written (`Docs/Research/Interview-Kit/`, WSO-017); interviews can start 5 January once OD-017 names towns and interviewers.
 
 ## Blocked or waiting on the owner
 

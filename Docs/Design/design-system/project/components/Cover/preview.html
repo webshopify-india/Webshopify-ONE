@@ -1,0 +1,58 @@
+<!-- @dsCard height=288 -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Webshopify One — cover</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; }
+  body { background: var(--surface); color: var(--ink); font-family: var(--font-sans, "Inter", system-ui, sans-serif); }
+  .cover { position: relative; width: 960px; height: 288px; overflow: hidden; }
+  .cover svg { position: absolute; inset: 0; width: 960px; height: 288px; display: block; }
+  .name { position: absolute; left: 48px; bottom: 56px; margin: 0; width: 440px; font-size: 72px; line-height: 0.95; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
+  .tag { position: absolute; left: 48px; bottom: 32px; margin: 0; width: 440px; font-size: 14px; line-height: 16px; color: var(--ink-muted); }
+  .b6 { fill: var(--brand-600); }
+  .b7 { fill: var(--brand-700); }
+  .tint { fill: var(--brand-50); }
+  .ink { fill: var(--ink); }
+  .amber { fill: var(--amber-600); }
+  .tile { rx: var(--radius-md); }
+</style>
+</head>
+<body>
+<div class="cover">
+  <!--
+    Derivation
+    blocks: ink slab 80×168 (2×space-10 wide, 2 tiles + space-2 tall); brand-700 bar 168×80 and brand-600 bar 168×80 (two tiles merged two-wide, like quick keys); brand-600 and brand-50 tiles 80×80 (2×space-10); one amber-600 tile 80×80 as the offline signal, kept small.
+    arrangement: a flush modular grid of 5 columns × 3 rows right of x=480 (x 496–928, y 16–272), pitch 88 = tile 80 + space-2 gap; the grid is the POS quick-key board.
+    pattern: "geometric, modular, dense UI → tiles cut by the radius tokens, some merged two-wide like the components" — the product's most recognisable surface is the quick-key grid at the counter, so the tiles are the pattern; no second pattern.
+    scales: tile side 80 = 2×space-10; gap space-2; corners radius-md; name 72px two lines (Webshopify / One) ≤ 440px; tagline 14px ink-muted.
+  -->
+  <svg viewBox="0 0 960 288" aria-hidden="true" focusable="false">
+    <!-- row 1 -->
+    <rect class="b6 tile" x="496" y="16" width="80" height="80"/>
+    <rect class="tint tile" x="584" y="16" width="80" height="80"/>
+    <rect class="ink tile" x="672" y="16" width="80" height="168"/>
+    <rect class="b7 tile" x="760" y="16" width="168" height="80"/>
+    <!-- row 2 -->
+    <rect class="b6 tile" x="496" y="104" width="168" height="80"/>
+    <rect class="tint tile" x="760" y="104" width="80" height="80"/>
+    <rect class="amber tile" x="848" y="104" width="80" height="80"/>
+    <!-- row 3 -->
+    <rect class="tint tile" x="496" y="192" width="80" height="80"/>
+    <rect class="b7 tile" x="584" y="192" width="80" height="80"/>
+    <rect class="b6 tile" x="672" y="192" width="80" height="80"/>
+    <rect class="b6 tile" x="760" y="192" width="80" height="80"/>
+    <rect class="tint tile" x="848" y="192" width="80" height="80"/>
+  </svg>
+  <h1 class="name">Webshopify<br>One</h1>
+  <p class="tag">One Business. One Platform. Complete Control.</p>
+</div>
+<script>
+  // No motion. The cover renders from tokens.css variables already loaded by the preview frame.
+</script>
+</body>
+</html>

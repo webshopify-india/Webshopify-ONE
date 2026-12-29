@@ -1,27 +1,37 @@
 # Design
 
-Status: Placeholder until M04 · Owner: Product designer with Founder · Last updated: 2026-12-29
+Status: In progress (M04 work started early on 2026-12-29) · Owner: Founder with product designer · Last updated: 2026-12-29
 
-This folder will hold the UI/UX sources and exports produced in M04 (2027-03-01 to 2027-03-31) and approved at G09.
+Design lives in two Claude artifacts (private to the owner until shared) with their source files mirrored in this folder, so the repository always holds the current tokens and screens.
 
-## Expected contents
+| Artifact | Link | Repository copy | State |
+| --- | --- | --- | --- |
+| Webshopify One Design System | https://claude.ai/artifact/KRQoQH5jEKqCxEWWPtkbu6 | `Docs/Design/design-system/project/` (`tokens.json`, `README.md` brand book, `components/Cover/preview.html`, index) | Release 01012027: two-theme tokens built from the website's brand values, brand book, logo assets (added on the artifact page), cover. Component previews follow at Design Freeze (01042027) |
+| One POS — Billing screen | https://claude.ai/artifact/KZcUMGXCxb3yM1CGTFTTNL | `Docs/Design/pos-canvas/project/` (`canvas.json`, `Main.dc.html`) | Interactive R1 concept: quick keys, bill lines, GST document title, dark total panel, payment modes, number pad, Tamil/English switch, offline pill. Design system installed |
 
-| Path | Content |
-| --- | --- |
-| `Webshopify-One-Master.figcraft` | Master design file: tokens, components, screens |
-| `Tokens/` | Design tokens exported as JSON (colour, typography including Tamil-capable fonts, spacing, density presets for POS) |
-| `POS/` | Billing, payments, hold and resume, returns, shift, offline state, settings; keyboard map |
-| `Admin/` | Dashboard, inventory, purchases, customers and kadan, reports, settings |
-| `Onboarding/` | Signup, business setup, product import, printer setup wizard, domain connect |
-| `Sites/` | Three website templates (grocery, general retail, restaurant placeholder) at mobile and desktop widths |
-| `Owner-App/` | Owner dashboard as installable PWA |
-| `Research/` | Usability test plan, consent template, anonymised findings from five shop owners |
+## How the two fit
 
-## Design principles (to be refined in M04)
+- The design system is the single source of colours, type, spacing and rules. Tokens: `brand-600` teal primary, `surface-dark` total panel, `amber-600` offline, `red-600` destructive only; type `Inter` + `Noto Sans Tamil` + `JetBrains Mono`; 4px grid; `radius-md` 10px; 44/56px targets.
+- Screens are built on the canvas from those tokens. Each screen is one artboard; working controls are marked interactive so they can be tried in Play.
+- Changes go to the artifact first (so the owner sees them), then the files are mirrored here in the same commit.
 
-1. Speed at the counter: keyboard first, every billing action reachable without the mouse, large hit targets for touch.
-2. Tamil and English are equals: typography chosen for Tamil legibility at small sizes; no truncation of Tamil strings.
-3. Offline is a normal state, shown calmly, never as an error.
-4. Numbers are the hero: totals, stock and kadan outstanding are readable from two metres.
-5. Progressive disclosure: a maligai kadai sees three things; a supermarket can open thirty.
-6. Accessibility: contrast, focus states, labels and reduced motion are requirements, not polish.
+## Planned artboards (M04 scope, `Docs/Plan/milestones.json`)
+
+| Area | Artboards | Status |
+| --- | --- | --- |
+| POS | Billing (done as concept), payment and change, hold and resume, returns, shift open and close, offline and attention queue, settings and printer test | 1 of 7 |
+| Admin | Dashboard, products and import, inventory and labels, purchases, customers and kadan, GST reports, settings and users | 0 of 7 |
+| Onboarding | Signup, business setup, product import, printer wizard, domain connect | 0 of 5 |
+| Sites | Grocery, general retail and restaurant templates at phone and desktop widths | 0 of 3 |
+| Owner PWA | Today, low stock, kadan, online orders | 0 of 4 |
+| Research | Usability test plan and findings (five shop owners) | Not started |
+
+## Principles (from the design system README)
+
+1. Speed at the counter: keyboard first, mouse optional.
+2. Tamil and English are equals: no truncation, no uppercase, taller line height.
+3. Numbers are the hero: tabular numerals, Indian grouping.
+4. Offline is normal: amber state, never red error.
+5. Progressive disclosure by density preset.
+6. Borders carry structure; shadows only for floating layers.
+7. Evidence, not decoration: no gradients or stock imagery in the UI (the logo's gradient is the one exception, used only as the mark).

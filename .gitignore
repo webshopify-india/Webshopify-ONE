@@ -27,3 +27,6 @@ node_modules/
 .env.*
 *.pem
 *.key
+
+# Filled interview captures, signed pilot letters and competitor-trial screenshots: personal and confidential, never published
+Docs/Research/Interview-Kit/private/
