@@ -9,22 +9,22 @@ const valid = {
   gstin: '33ABCDE1234F1Z5',
   stateCode: '33',
   ownerName: 'Kavitha',
-  ownerPhone: '98765 43210',
 };
 
 describe('parseBootstrapInput', () => {
-  it('accepts a registered Tamil Nadu shop and normalises the phone', () => {
+  it('accepts a registered Tamil Nadu shop', () => {
     const result = parseBootstrapInput(valid);
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.value.ownerPhone).toBe('9876543210');
       expect(result.value.defaultLanguage).toBe('ta');
+      expect(result.value.ownerName).toBe('Kavitha');
     }
   });
 
-  it('defaults to an unregistered business when no scheme is given', () => {
-    const result = parseBootstrapInput({ ...valid, gstScheme: undefined, gstin: undefined });
+  it('defaults to an unregistered business when no scheme is given and owner name is optional', () => {
+    const result = parseBootstrapInput({ legalName: 'A', tradeName: 'A' });
     expect(result.ok && result.value.gstScheme).toBe('unregistered');
+    expect(result.ok && result.value.ownerName).toBeUndefined();
   });
 
   it('requires a GSTIN for regular and composition schemes', () => {
@@ -39,14 +39,10 @@ describe('parseBootstrapInput', () => {
     if (!result.ok) expect(result.errors.map((e) => e.field)).toContain('stateCode');
   });
 
-  it('rejects a malformed GSTIN and a short phone', () => {
-    const result = parseBootstrapInput({ ...valid, gstin: '33ABC', ownerPhone: '12345' });
+  it('rejects a malformed GSTIN', () => {
+    const result = parseBootstrapInput({ ...valid, gstin: '33ABC' });
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      const fields = result.errors.map((e) => e.field);
-      expect(fields).toContain('gstin');
-      expect(fields).toContain('ownerPhone');
-    }
+    if (!result.ok) expect(result.errors.map((e) => e.field)).toContain('gstin');
   });
 });
 

@@ -126,3 +126,14 @@ Data map and records of processing are produced in M03 and maintained thereafter
 | M11 | External penetration test of cloud and POS; DPDP readiness checklist (G11) |
 | Each GA | Re-test; review of processors and notices; attestations as decided in OD |
 | Quarterly | Access review, key rotation, restore drill, dependency update sweep |
+
+## 13. Implemented so far (M05, WSO-020)
+
+| Control | Parameters in code |
+| --- | --- |
+| Phone OTP | Six digits; 10-minute expiry; five requests per hour per number; five verification attempts per challenge; stored as HMAC-SHA256 with `AUTH_SECRET`; single use. Development sender logs the code; `OTP_PROVIDER=console` is refused in production |
+| Sessions | 256-bit random tokens stored hashed; 30 days; HttpOnly, SameSite=Lax cookie (Secure in production) and bearer token for non-browser clients; revocation on logout; `last_seen_at` refreshed at most every five minutes |
+| Organisation selection | `x-org-id` must match an active membership; otherwise tenant routes answer 403; a single membership is selected by default |
+| Terminal registration | Eight-character code from an unambiguous alphabet, 15 minutes, single use, stored hashed; redeemed with the device public key; 365-day device token stored hashed; deactivation revokes it and keeps unsynced data recoverable |
+| Development headers | Honoured only when `TENANT_SOURCE=dev-headers` is set outside production; startup warning |
+| Pending | SMS delivery through a DLT-registered provider, e-mail sign-in, TOTP for owners, session listing and revocation, signed device requests (M07), column-level encryption of phone numbers |

@@ -1,7 +1,9 @@
 /**
  * Input for creating an organisation at signup (F-ADMIN-001, F-ADMIN-002).
- * Hand-written validation for the first slice; a schema library can replace it
- * once the contracts library carries the shared types.
+ * The owner is the signed-in person; `ownerName` fills in their name when it
+ * is still empty after OTP sign-in. Hand-written validation for the first
+ * slice; a schema library can replace it once the contracts library carries
+ * the shared types.
  */
 export type GstScheme = 'regular' | 'composition' | 'unregistered';
 
@@ -14,9 +16,7 @@ export interface BootstrapOrganisationInput {
   /** GST State code, two digits; 33 is Tamil Nadu. */
   stateCode: string;
   defaultLanguage: 'ta' | 'en';
-  ownerName: string;
-  /** Indian mobile number, ten digits, used for OTP sign-in later. */
-  ownerPhone: string;
+  ownerName?: string;
 }
 
 export type ParseResult =
@@ -25,7 +25,6 @@ export type ParseResult =
 
 const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 const STATE_CODE = /^[0-9]{2}$/;
-const PHONE = /^[6-9][0-9]{9}$/;
 
 function text(value: unknown, max: number): string | undefined {
   if (typeof value !== 'string') return undefined;
@@ -60,10 +59,8 @@ export function parseBootstrapInput(body: unknown): ParseResult {
   const defaultLanguage = (b['defaultLanguage'] ?? 'ta') as 'ta' | 'en';
   if (!['ta', 'en'].includes(defaultLanguage)) errors.push({ field: 'defaultLanguage', message: 'ta or en' });
 
-  const ownerName = text(b['ownerName'], 120);
-  if (!ownerName) errors.push({ field: 'ownerName', message: 'Required, up to 120 characters' });
-  const ownerPhone = typeof b['ownerPhone'] === 'string' ? b['ownerPhone'].replace(/[\s-]/g, '') : '';
-  if (!PHONE.test(ownerPhone)) errors.push({ field: 'ownerPhone', message: 'Ten-digit Indian mobile number' });
+  const ownerName = b['ownerName'] === undefined ? undefined : text(b['ownerName'], 120);
+  if (b['ownerName'] !== undefined && !ownerName) errors.push({ field: 'ownerName', message: 'Up to 120 characters' });
 
   if (errors.length > 0) return { ok: false, errors };
   return {
@@ -76,8 +73,7 @@ export function parseBootstrapInput(body: unknown): ParseResult {
       gstScheme,
       stateCode,
       defaultLanguage,
-      ownerName: ownerName as string,
-      ownerPhone,
+      ownerName,
     },
   };
 }

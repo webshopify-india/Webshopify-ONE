@@ -1,10 +1,12 @@
 import { Controller, Get, Inject, ServiceUnavailableException } from '@nestjs/common';
 import type { DbHandle } from '@webshopify-one/core';
+import { Public } from '../auth/public.decorator';
 import { DB } from '../db/db.module';
 
 /** Build version in CalVer (Docs/Plan/Release-Plan.md); set by CI, "dev" locally. */
 const APP_VERSION = process.env['APP_VERSION'] ?? 'dev';
 
+@Public()
 @Controller('health')
 export class HealthController {
   constructor(@Inject(DB) private readonly handle: DbHandle) {}

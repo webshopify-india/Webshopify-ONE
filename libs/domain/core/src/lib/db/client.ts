@@ -62,12 +62,18 @@ export async function withTenant<T>(db: Db, ctx: TenantContext, fn: (tx: Tx) => 
 }
 
 /**
- * Platform-level work with no tenant context (sign-in lookups, plan catalogue).
- * Tenant tables return no rows here because `app.org_id` is unset.
+ * Platform-level work with no organisation selected (sign-in lookups, plan
+ * catalogue, a person's own memberships across organisations). Tenant tables
+ * return no rows because `app.org_id` is unset, except where a policy grants
+ * the signed-in user access to their own rows through `app.user_id`
+ * (migration 0003: core.membership).
  */
-export async function withoutTenant<T>(db: Db, fn: (tx: Tx) => Promise<T>): Promise<T> {
+export async function withoutTenant<T>(db: Db, fn: (tx: Tx) => Promise<T>, actor: { userId?: string } = {}): Promise<T> {
+  if (actor.userId) assertUuid(actor.userId, 'userId');
   return db.transaction(async (tx) => {
     await tx.execute(sql`select set_config('app.org_id', '', true)`);
+    await tx.execute(sql`select set_config('app.user_id', ${actor.userId ?? ''}, true)`);
+    await tx.execute(sql`select set_config('app.terminal_id', '', true)`);
     return fn(tx);
   });
 }

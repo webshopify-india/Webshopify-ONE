@@ -200,6 +200,84 @@ export const setting = core.table(
   (t) => [index('setting_org_scope_key_idx').on(t.orgId, t.scope, t.scopeId, t.key)],
 );
 
+// ---------------------------------------------------------------------------
+// Authentication and devices (migration 0002_auth). Platform-level tables:
+// they are looked up before a tenant context exists (by token or code), so
+// they carry org_id for reference but no row-level security policy. Tokens
+// and codes are stored only as hashes.
+// ---------------------------------------------------------------------------
+
+/** A one-time passcode sent to a phone; expires, limited attempts, single use. */
+export const otpChallenge = core.table(
+  'otp_challenge',
+  {
+    id: id(),
+    phone: text('phone').notNull(),
+    codeHash: text('code_hash').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    consumedAt: timestamp('consumed_at', { withTimezone: true }),
+    requestIp: text('request_ip'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('otp_challenge_phone_created_idx').on(t.phone, t.createdAt)],
+);
+
+/** A signed-in user session; the client holds the token, the database its hash. */
+export const session = core.table(
+  'session',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => user.id),
+    tokenHash: text('token_hash').notNull().unique(),
+    userAgent: text('user_agent'),
+    ip: text('ip'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('session_user_idx').on(t.userId)],
+);
+
+/** A one-time code that lets a POS device claim a pending terminal. */
+export const terminalRegistration = core.table(
+  'terminal_registration',
+  {
+    id: id(),
+    orgId: uuid('org_id').notNull(),
+    terminalId: uuid('terminal_id')
+      .notNull()
+      .references(() => terminal.id),
+    codeHash: text('code_hash').notNull().unique(),
+    createdBy: uuid('created_by'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('terminal_registration_terminal_idx').on(t.terminalId)],
+);
+
+/** A registered device's long-lived credential (hash only); revoked on deactivation. */
+export const deviceSession = core.table(
+  'device_session',
+  {
+    id: id(),
+    orgId: uuid('org_id').notNull(),
+    terminalId: uuid('terminal_id')
+      .notNull()
+      .references(() => terminal.id),
+    tokenHash: text('token_hash').notNull().unique(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('device_session_terminal_idx').on(t.terminalId)],
+);
+
 export type Organisation = typeof organisation.$inferSelect;
 export type NewOrganisation = typeof organisation.$inferInsert;
 export type Branch = typeof branch.$inferSelect;

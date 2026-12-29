@@ -12,6 +12,16 @@ Entries are newest first. Record meaningful changes, decisions, deviations, bloc
 - OD-020 opened: make the repository private before business logic lands; the owner has admin rights, the session does not.
 - Tasks: WSO-019 (development start) opened in progress; WSO-005 and WSO-009 moved to backlog as not preconditions. `AGENTS.md` and `Docs/CONVENTIONS.md` now describe `apps/`, `libs/` and `infra/` as application code locations.
 
+## 2026-12-29 — M05 second slice: authentication, organisation selection, terminal registration (WSO-020)
+
+- Migrations `0002_auth` (otp_challenge, session, terminal_registration, device_session: platform-level tables looked up by hashed token or code before a tenant exists) and `0003_membership_self_policy` (a signed-in person may read their own memberships across organisations through `app.user_id`; writes still need the tenant context).
+- Sign-in: six-digit OTP, 10-minute expiry, five requests per hour per number, five attempts per challenge, HMAC-SHA256 hashed with `AUTH_SECRET`; the development sender writes the code to the log and returns it outside production; `OTP_PROVIDER=console` is refused in production. Sessions are 256-bit random tokens stored hashed, 30 days, delivered as an HttpOnly SameSite=Lax cookie (Secure in production) and in the body for non-browser clients; `/auth/me`, logout.
+- Organisation selection: `x-org-id` must be one of the caller's memberships (else the tenant routes answer 403); a single membership is selected by default. Signup now takes the owner from the session; `ownerName` only fills an empty name.
+- Terminals: owner or manager (`core.terminal.manage` through the new `PermissionsService`) creates a pending terminal and gets an eight-character one-time code (15 minutes, single use); the device redeems it with its public key and receives a 365-day device token; deactivation revokes device sessions and keeps unsynced data recoverable. Devices carry no role.
+- Dev headers are honoured only when `TENANT_SOURCE=dev-headers` is set outside production, with a startup warning.
+- Defect found by the end-to-end suite and fixed: setting the request principal with `AsyncLocalStorage.enterWith` inside the async guard did not reach route handlers; the onRequest hook now opens a mutable per-request store that the guard fills in place (ISS-015).
+- `fastify` added as a direct dependency for its types; `@fastify/cookie` registered.
+
 ## 2026-12-29 — M05 first slice: workspace, core schema with RLS, API bootstrap (WSO-019)
 
 - Branch `feat/wso-019-platform-core`. Nx 24.2.0 workspace in the classic layout (Nx's default "TypeScript solution" layout is not supported by the Angular generator; ISS-014), pnpm 10.33.2 (ISS-012), TypeScript 6.0.3, Node 22.24 locally (ISS-011). Projects: `api` (NestJS 12.8 on Fastify 5), `worker` (Node), `admin-web` and `sites-web` (Angular 22.3 SSR, esbuild, Vitest), `admin-web-e2e` (Playwright), libraries `contracts`, `tax` (shared) and `core` (domain). Module boundaries enforced by tags (`type:app`, `type:e2e`, `type:domain`, `type:shared`).

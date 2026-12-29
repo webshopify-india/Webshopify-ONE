@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import {
   auditLog,
   branch,
@@ -6,6 +6,7 @@ import {
   organisation,
   user,
   withTenant,
+  withoutTenant,
   type DbHandle,
   type TenantContext,
 } from '@webshopify-one/core';
@@ -19,19 +20,23 @@ export class OrganisationsService {
   constructor(@Inject(DB) private readonly handle: DbHandle) {}
 
   /**
-   * Create an organisation with its main branch and owner membership.
-   * The organisation id is generated here because row-level security needs
-   * the tenant context set before the first insert.
+   * Create an organisation with its main branch; the signed-in person becomes
+   * the owner. The organisation id is generated here because row-level
+   * security needs the tenant context set before the first insert.
    */
-  async bootstrap(input: BootstrapOrganisationInput) {
-    const orgId = randomUUID();
-    return withTenant(this.handle.db, { orgId }, async (tx) => {
-      const [owner] = await tx
-        .insert(user)
-        .values({ phone: input.ownerPhone, name: input.ownerName, preferredLanguage: input.defaultLanguage })
-        .onConflictDoUpdate({ target: user.phone, set: { name: input.ownerName } })
-        .returning();
+  async bootstrap(input: BootstrapOrganisationInput, ownerUserId: string) {
+    const owner = await withoutTenant(this.handle.db, async (tx) => {
+      const [person] = await tx.select().from(user).where(eq(user.id, ownerUserId));
+      if (!person) throw new UnauthorizedException('Sign in required');
+      if (input.ownerName && person.name !== input.ownerName) {
+        const [updated] = await tx.update(user).set({ name: input.ownerName, updatedAt: new Date() }).where(eq(user.id, person.id)).returning();
+        return updated;
+      }
+      return person;
+    });
 
+    const orgId = randomUUID();
+    return withTenant(this.handle.db, { orgId, userId: owner.id }, async (tx) => {
       const [org] = await tx
         .insert(organisation)
         .values({

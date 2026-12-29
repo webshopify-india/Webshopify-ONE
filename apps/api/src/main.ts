@@ -1,23 +1,21 @@
+import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { AppModule } from './app/app.module';
-import { tenantFromHeaders, tenantStorage } from './app/tenant/tenant-context';
+import { openRequestContext } from './app/tenant/tenant-context';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter({ trustProxy: true }));
   app.setGlobalPrefix('api/v1');
   await app.register(helmet);
+  await app.register(cookie);
   app.enableShutdownHooks();
 
-  // Tenant context per request. Until authentication lands (M05), development
-  // reads x-org-id / x-user-id / x-terminal-id headers; production ignores them.
-  const devHeaders =
-    process.env['TENANT_SOURCE'] === 'dev-headers' || (process.env['NODE_ENV'] ?? 'development') !== 'production';
-  const fastify = app.getHttpAdapter().getInstance();
-  fastify.addHook('onRequest', (request, _reply, done) => {
-    tenantStorage.enterWith(devHeaders ? tenantFromHeaders(request.headers as Record<string, unknown>) : {});
+  // Open the request-scoped principal store; the AuthGuard fills it per request.
+  app.getHttpAdapter().getInstance().addHook('onRequest', (_request, _reply, done) => {
+    openRequestContext();
     done();
   });
 
@@ -35,7 +33,7 @@ async function bootstrap() {
       // @nx/js isn't installed
     }
   }
-  Logger.log(`API listening on http://localhost:${port}/api/v1 (tenant source: ${devHeaders ? 'dev headers' : 'auth'})`);
+  Logger.log(`API listening on http://localhost:${port}/api/v1`);
 }
 
 bootstrap();

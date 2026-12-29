@@ -1,0 +1,163 @@
+/**
+ * API end-to-end suite against a migrated PostgreSQL (DATABASE_URL set):
+ * sign-in by OTP, organisation signup, organisation selection, terminal
+ * registration and device access, and cross-tenant refusal through the real
+ * HTTP layer (Fastify inject). Skipped when no database is configured.
+ */
+import cookie from '@fastify/cookie';
+import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
+import { Test } from '@nestjs/testing';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { openRequestContext } from './tenant/tenant-context';
+
+const hasDb = Boolean(process.env['DATABASE_URL']);
+
+describe.skipIf(!hasDb)('API end to end', () => {
+  let app: NestFastifyApplication;
+  const suffix = String(Date.now()).slice(-8);
+  const phoneA = `9${suffix}0`.slice(0, 10).padEnd(10, '1');
+  const phoneB = `8${suffix}0`.slice(0, 10).padEnd(10, '2');
+
+  type Json = Record<string, unknown>;
+  const call = async (method: 'GET' | 'POST', url: string, body?: unknown, headers: Record<string, string> = {}) => {
+    const response = await app.inject({ method, url: `/api/v1${url}`, payload: body as Json | undefined, headers });
+    const json: Json = response.body ? (JSON.parse(response.body) as Json) : {};
+    return { status: response.statusCode, json, headers: response.headers };
+  };
+
+  const signIn = async (phone: string) => {
+    const requested = await call('POST', '/auth/otp/request', { phone });
+    expect(requested.status).toBe(200);
+    const devCode = requested.json['devCode'] as string;
+    expect(devCode).toMatch(/^[0-9]{6}$/);
+    const verified = await call('POST', '/auth/otp/verify', { challengeId: requested.json['challengeId'], code: devCode });
+    expect(verified.status).toBe(200);
+    return { token: verified.json['token'] as string, cookie: String(verified.headers['set-cookie'] ?? '') };
+  };
+
+  beforeAll(async () => {
+    process.env['AUTH_SECRET'] = process.env['AUTH_SECRET'] || 'test-secret-not-for-production';
+    process.env['OTP_PROVIDER'] = 'console';
+    delete process.env['TENANT_SOURCE'];
+    const { AppModule } = await import('./app.module');
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
+    app.setGlobalPrefix('api/v1');
+    await app.register(cookie);
+    app.getHttpAdapter().getInstance().addHook('onRequest', (_request, _reply, done) => {
+      openRequestContext();
+      done();
+    });
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+  }, 60_000);
+
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  it('serves health without sign-in and refuses protected routes', async () => {
+    expect((await call('GET', '/health')).status).toBe(200);
+    expect((await call('GET', '/auth/me')).status).toBe(401);
+    expect((await call('GET', '/organisations/current')).status).toBe(401);
+    // Dev headers are ignored unless TENANT_SOURCE=dev-headers is set.
+    expect((await call('GET', '/organisations/current', undefined, { 'x-org-id': '00000000-0000-4000-8000-000000000000' })).status).toBe(401);
+  });
+
+  it('rejects a wrong code and limits attempts', async () => {
+    const requested = await call('POST', '/auth/otp/request', { phone: phoneA });
+    const devCode = requested.json['devCode'] as string;
+    const wrong = devCode === '000000' ? '111111' : '000000';
+    expect((await call('POST', '/auth/otp/verify', { challengeId: requested.json['challengeId'], code: wrong })).status).toBe(401);
+    expect((await call('POST', '/auth/otp/verify', { challengeId: requested.json['challengeId'], code: devCode })).status).toBe(200);
+    // A consumed challenge cannot be reused.
+    expect((await call('POST', '/auth/otp/verify', { challengeId: requested.json['challengeId'], code: devCode })).status).toBe(401);
+  });
+
+  it('signs up an organisation, selects it by default, and hides it from non-members', async () => {
+    const a = await signIn(phoneA);
+    expect(a.cookie).toContain('wso_session=');
+    const auth = { authorization: `Bearer ${a.token}` };
+
+    const me = await call('GET', '/auth/me', undefined, auth);
+    expect(me.status).toBe(200);
+    expect((me.json['memberships'] as unknown[]).length).toBe(0);
+    // No organisation yet: a tenant route refuses with 403, not 401.
+    expect((await call('GET', '/organisations/current', undefined, auth)).status).toBe(403);
+
+    const created = await call(
+      'POST',
+      '/organisations',
+      { legalName: 'Sri Murugan Stores', tradeName: 'Murugan Stores', tradeNameTa: 'ஸ்ரீ முருகன் ஸ்டோர்ஸ்', gstScheme: 'regular', gstin: '33ABCDE1234F1Z5', stateCode: '33', ownerName: 'Kavitha' },
+      auth,
+    );
+    expect(created.status).toBe(201);
+    const orgA = (created.json['organisation'] as Json)['id'] as string;
+    expect((created.json['owner'] as Json)['name']).toBe('Kavitha');
+
+    // Single membership: selected without a header.
+    const current = await call('GET', '/organisations/current', undefined, auth);
+    expect(current.status).toBe(200);
+    expect((current.json['organisation'] as Json)['id']).toBe(orgA);
+    expect(((current.json['branches'] as Json[])[0]['invoicePrefix'] as string)).toBe('MUR');
+
+    // A second person with their own organisation cannot select A.
+    const b = await signIn(phoneB);
+    const authB = { authorization: `Bearer ${b.token}` };
+    const createdB = await call('POST', '/organisations', { legalName: 'Lakshmi Traders', tradeName: 'Lakshmi Traders', gstScheme: 'unregistered' }, authB);
+    expect(createdB.status).toBe(201);
+    const crossTenant = await call('GET', '/organisations/current', undefined, { ...authB, 'x-org-id': orgA });
+    expect(crossTenant.status).toBe(403);
+
+    // Explicit selection of their own organisation works; cookie sign-in works too.
+    const orgB = (createdB.json['organisation'] as Json)['id'] as string;
+    expect((await call('GET', '/organisations/current', undefined, { ...authB, 'x-org-id': orgB })).status).toBe(200);
+    const viaCookie = await call('GET', '/auth/me', undefined, { cookie: b.cookie.split(';')[0] });
+    expect(viaCookie.status).toBe(200);
+    expect(viaCookie.json['selectedOrgId']).toBe(orgB);
+  });
+
+  it('registers a terminal with a one-time code, serves the device, and revokes it on deactivation', async () => {
+    const a = await signIn(phoneA);
+    const auth = { authorization: `Bearer ${a.token}` };
+    const current = await call('GET', '/organisations/current', undefined, auth);
+    const branchId = (current.json['branches'] as Json[])[0]['id'] as string;
+    const orgA = (current.json['organisation'] as Json)['id'] as string;
+
+    const created = await call('POST', '/terminals', { branchId, code: 'T1', name: 'Counter 1' }, auth);
+    expect(created.status).toBe(201);
+    const code = created.json['registrationCode'] as string;
+    expect(code).toMatch(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+    const terminalId = (created.json['terminal'] as Json)['id'] as string;
+
+    // Wrong code refused; right code (typed in lower case with spaces) accepted once.
+    expect((await call('POST', '/terminals/register', { code: 'AAAA-AAAA', devicePublicKey: 'pk' })).status).toBe(401);
+    const registered = await call('POST', '/terminals/register', { code: ` ${code.toLowerCase()} `, devicePublicKey: 'ed25519:test', appVersion: '2027.1.1-dev' });
+    expect(registered.status).toBe(200);
+    expect(registered.json['orgId']).toBe(orgA);
+    const deviceToken = registered.json['deviceToken'] as string;
+    expect((await call('POST', '/terminals/register', { code, devicePublicKey: 'pk' })).status).toBe(401);
+
+    // The device acts inside its organisation only.
+    const asDevice = await call('GET', '/organisations/current', undefined, { authorization: `Device ${deviceToken}` });
+    expect(asDevice.status).toBe(200);
+    expect((asDevice.json['organisation'] as Json)['id']).toBe(orgA);
+    // Devices have no role: creating terminals is refused.
+    expect((await call('POST', '/terminals', { branchId, code: 'T2', name: 'Counter 2' }, { authorization: `Device ${deviceToken}` })).status).toBe(403);
+
+    const listed = await call('GET', '/terminals', undefined, auth);
+    expect(listed.status).toBe(200);
+    expect((listed.json as unknown as Json[]).some((t) => t['id'] === terminalId && t['status'] === 'active')).toBe(true);
+
+    const deactivated = await call('POST', `/terminals/${terminalId}/deactivate`, { reason: 'PC replaced' }, auth);
+    expect(deactivated.status).toBe(200);
+    expect((await call('GET', '/organisations/current', undefined, { authorization: `Device ${deviceToken}` })).status).toBe(401);
+  });
+
+  it('logs out and the session stops working', async () => {
+    const a = await signIn(phoneA);
+    const auth = { authorization: `Bearer ${a.token}` };
+    expect((await call('POST', '/auth/logout', undefined, auth)).status).toBe(204);
+    expect((await call('GET', '/auth/me', undefined, auth)).status).toBe(401);
+  });
+});

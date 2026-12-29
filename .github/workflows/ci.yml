@@ -30,6 +30,8 @@ jobs:
     env:
       DATABASE_OWNER_URL: postgres://wso_owner:wso_owner_dev@127.0.0.1:5432/webshopify_one
       DATABASE_URL: postgres://wso_app:wso_app_dev@127.0.0.1:5432/webshopify_one
+      AUTH_SECRET: ci-only-secret-not-for-production
+      OTP_PROVIDER: console
       NX_DAEMON: 'false'
       CI: 'true'
     steps:
