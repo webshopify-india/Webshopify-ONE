@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Patch, Post, Req, Res } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { getPrincipal, requireUser } from '../tenant/tenant-context';
@@ -34,6 +34,7 @@ export class AuthController {
     const signedIn = await this.auth.verifyOtp(body?.['challengeId'], body?.['code'], {
       userAgent: request.headers['user-agent'],
       ip: request.ip,
+      preferredLanguage: body?.['preferredLanguage'],
     });
     reply.setCookie(SESSION_COOKIE, signedIn.token, {
       httpOnly: true,
@@ -59,5 +60,12 @@ export class AuthController {
     const principal = requireUser();
     const me = await this.auth.me(principal.userId);
     return { ...me, selectedOrgId: principal.orgId ?? null };
+  }
+
+  /** Update the signed-in person's own name or preferred language (ta or en). */
+  @Patch('me')
+  async updateMe(@Body() body: Record<string, unknown>) {
+    const principal = requireUser();
+    return this.auth.updateMe(principal.userId, body);
   }
 }

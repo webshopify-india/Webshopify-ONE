@@ -12,6 +12,11 @@ Entries are newest first. Record meaningful changes, decisions, deviations, bloc
 - OD-020 opened: make the repository private before business logic lands; the owner has admin rights, the session does not.
 - Tasks: WSO-019 (development start) opened in progress; WSO-005 and WSO-009 moved to backlog as not preconditions. `AGENTS.md` and `Docs/CONVENTIONS.md` now describe `apps/`, `libs/` and `infra/` as application code locations.
 
+## 2026-12-29 — Language equality in the admin (WSO-022 follow-up, owner direction)
+
+- Owner direction: do not centre the product on Tamil alone; Tamil and English are equals. The admin no longer defaults everyone to Tamil. Resolution order: the choice made on this device (toggle) → the account's preferred language → the browser's languages (Tamil if listed, English otherwise) → English. A toggle while signed in is saved on the account (`PATCH /auth/me`), so another device starts the same way; a new account starts in the language used at sign-up (`preferredLanguage` on OTP verification, never overriding an existing preference). Memberships now carry the shop's `defaultLanguage` for later customer-facing use.
+- Tests follow the same rule: unit tests cover browser-language detection, the device choice and the toggle; the API suite covers the sign-up language, the preference update, invalid languages and the no-override rule; the browser suite runs every scenario once per language with the browser locale set to `ta-IN` and `en-IN`, and checks that the account preference follows the toggle.
+
 ## 2026-12-29 — M05 fourth slice: admin web shell, localisation and the tokens pipeline (WSO-022)
 
 - Design tokens reach code through `scripts/design/build-tokens.mjs`, which compiles the design system's `tokens.json` into `libs/shared/ui/src/styles/tokens.css` (two themes, 25 colours, 16 type styles); `base.scss` adds the shared base styles (44px controls, borders not shadows, tabular numerals, Tamil line height, token focus ring, reduced motion).

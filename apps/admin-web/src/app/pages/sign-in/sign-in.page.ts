@@ -149,7 +149,8 @@ export class SignInPage {
     this.busy.set(true);
     this.error.set(null);
     try {
-      await this.api.post('/auth/otp/verify', { challengeId: this.challengeId, code: this.code() });
+      // A new account starts in the language the person is using right now.
+      await this.api.post('/auth/otp/verify', { challengeId: this.challengeId, code: this.code(), preferredLanguage: this.i18n.lang() });
       const signedIn = await this.session.load();
       if (!signedIn) throw new ApiError(401, 'not signed in');
       await this.router.navigateByUrl(this.session.memberships().length ? '/' : '/setup');

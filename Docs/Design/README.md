@@ -19,7 +19,7 @@ Design lives in two Claude artifacts (private to the owner until shared) with th
 
 - `node scripts/design/build-tokens.mjs` compiles `design-system/project/tokens.json` into `libs/shared/ui/src/styles/tokens.css`: CSS custom properties per theme (`:root`/`[data-theme="light"]`, `[data-theme="dark"]`), spacing, radius, size and font-family variables, and one class per type style. The generated file is committed; rerun the script after mirroring a new `tokens.json`.
 - `libs/shared/ui/src/styles/base.scss` holds the shared base styles built on those variables (reset, buttons, fields, cards, banners, pills, tables, focus ring, reduced motion). Applications import both from their global stylesheet.
-- The admin web shell (`apps/admin-web`) is the first application on the tokens: sign-in, shop setup, dashboard, billing counters, Tamil first with a runtime language toggle. Screens render in Chromium during the end-to-end suite; reference captures are kept in `Docs/Design/screens/admin/`.
+- The admin web shell (`apps/admin-web`) is the first application on the tokens: sign-in, shop setup, dashboard, billing counters. Tamil and English are equals: the first visit follows the browser's language, the toggle is one tap away on every screen, and the choice is kept on the device and the account. Screens render in Chromium during the end-to-end suite in both languages; reference captures are kept in `Docs/Design/screens/admin/` (`*-ta.png`, `*-en.png`).
 
 ## Planned artboards (M04 scope, `Docs/Plan/milestones.json`)
 

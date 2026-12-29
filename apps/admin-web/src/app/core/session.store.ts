@@ -1,5 +1,5 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
-import type { Lang } from '@webshopify-one/i18n';
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
+import { isLang, type Lang } from '@webshopify-one/i18n';
 import { ApiError, ApiService } from './api.service';
 import { I18nService } from './i18n.service';
 import { OrgContext } from './org-context';
@@ -18,6 +18,7 @@ export interface Membership {
   branchScope: string[];
   tradeName: string;
   tradeNameTa: string | null;
+  defaultLanguage?: Lang | string;
 }
 
 interface MeResponse {
@@ -42,10 +43,22 @@ export class SessionStore {
     return this.memberships().find((m) => m.orgId === id) ?? null;
   });
 
+  constructor() {
+    // The language chosen on this device becomes the account's preference, so another device starts the same way.
+    effect(() => {
+      const user = this.user();
+      const lang = this.i18n.lang();
+      if (!user || !this.i18n.chosen() || user.preferredLanguage === lang) return;
+      untracked(() => void this.savePreferredLanguage(lang));
+    });
+  }
+
   /** Load `/auth/me`; returns whether someone is signed in. Fixes the organisation selection if stale. */
   async load(): Promise<boolean> {
     try {
       const me = await this.api.get<MeResponse>('/auth/me');
+      // No choice on this device yet: start in the language the account prefers.
+      if (!this.i18n.chosen() && isLang(me.user.preferredLanguage)) this.i18n.set(me.user.preferredLanguage);
       this.user.set(me.user);
       this.memberships.set(me.memberships);
       const current = this.org.selectedOrgId();
@@ -78,6 +91,15 @@ export class SessionStore {
       await this.api.post('/auth/logout');
     } finally {
       this.clear();
+    }
+  }
+
+  private async savePreferredLanguage(lang: Lang): Promise<void> {
+    try {
+      const updated = await this.api.patch<SessionUser>('/auth/me', { preferredLanguage: lang });
+      this.user.update((u) => (u ? { ...u, preferredLanguage: updated.preferredLanguage } : u));
+    } catch {
+      // The device keeps its choice; the account catches up on the next change.
     }
   }
 

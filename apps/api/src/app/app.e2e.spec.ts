@@ -21,7 +21,7 @@ describe.skipIf(!hasDb)('API end to end', () => {
   const phoneB = `8${suffix}0`.slice(0, 10).padEnd(10, '2');
 
   type Json = Record<string, unknown>;
-  const call = async (method: 'GET' | 'POST', url: string, body?: unknown, headers: Record<string, string> = {}) => {
+  const call = async (method: 'GET' | 'POST' | 'PATCH', url: string, body?: unknown, headers: Record<string, string> = {}) => {
     const response = await app.inject({ method, url: `/api/v1${url}`, payload: body as Json | undefined, headers });
     const json: Json = response.body ? (JSON.parse(response.body) as Json) : {};
     return { status: response.statusCode, json, headers: response.headers };
@@ -182,5 +182,29 @@ describe.skipIf(!hasDb)('API end to end', () => {
     const auth = { authorization: `Bearer ${a.token}` };
     expect((await call('POST', '/auth/logout', undefined, auth)).status).toBe(204);
     expect((await call('GET', '/auth/me', undefined, auth)).status).toBe(401);
+  });
+
+  it('starts a new account in the sign-up language and keeps later changes; Tamil and English only', async () => {
+    const phoneC = `7${suffix}0`.slice(0, 10).padEnd(10, '3');
+    const requested = await call('POST', '/auth/otp/request', { phone: phoneC });
+    const verified = await call('POST', '/auth/otp/verify', { challengeId: requested.json['challengeId'], code: requested.json['devCode'], preferredLanguage: 'en' });
+    expect(verified.status).toBe(200);
+    const auth = { authorization: `Bearer ${verified.json['token']}` };
+    expect(((await call('GET', '/auth/me', undefined, auth)).json['user'] as Json)['preferredLanguage']).toBe('en');
+
+    const changed = await call('PATCH', '/auth/me', { preferredLanguage: 'ta' }, auth);
+    expect(changed.status).toBe(200);
+    expect(changed.json['preferredLanguage']).toBe('ta');
+    expect(((await call('GET', '/auth/me', undefined, auth)).json['user'] as Json)['preferredLanguage']).toBe('ta');
+
+    expect((await call('PATCH', '/auth/me', { preferredLanguage: 'fr' }, auth)).status).toBe(400);
+    expect((await call('PATCH', '/auth/me', {}, auth)).status).toBe(400);
+    expect((await call('PATCH', '/auth/me', { preferredLanguage: 'en' })).status).toBe(401);
+
+    // Signing in again with another language does not override the stored preference.
+    const again = await call('POST', '/auth/otp/request', { phone: phoneC });
+    const verifiedAgain = await call('POST', '/auth/otp/verify', { challengeId: again.json['challengeId'], code: again.json['devCode'], preferredLanguage: 'en' });
+    expect(verifiedAgain.status).toBe(200);
+    expect((verifiedAgain.json['user'] as Json)['preferredLanguage']).toBe('ta');
   });
 });

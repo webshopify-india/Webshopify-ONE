@@ -34,7 +34,7 @@ export interface SignedIn {
   token: string;
   expiresAt: Date;
   user: PublicUser;
-  memberships: Array<MembershipSummary & { tradeName: string; tradeNameTa: string | null }>;
+  memberships: Array<MembershipSummary & { tradeName: string; tradeNameTa: string | null; defaultLanguage: string }>;
 }
 
 /** Indian mobile number: digits only, optional +91 or leading 0 removed. */
@@ -49,6 +49,11 @@ export function normalisePhone(input: unknown): string {
 
 function publicUser(row: typeof user.$inferSelect): PublicUser {
   return { id: row.id, name: row.name, phone: row.phone, email: row.email, preferredLanguage: row.preferredLanguage };
+}
+
+/** Tamil and English are the product's two equal languages. */
+function isLanguage(value: unknown): value is 'ta' | 'en' {
+  return value === 'ta' || value === 'en';
 }
 
 @Injectable()
@@ -88,10 +93,16 @@ export class AuthService {
   }
 
   /** Step two: verify the code, create or find the person, open a session. */
-  async verifyOtp(challengeId: unknown, codeInput: unknown, meta: { userAgent?: string; ip?: string }): Promise<SignedIn> {
+  async verifyOtp(
+    challengeId: unknown,
+    codeInput: unknown,
+    meta: { userAgent?: string; ip?: string; preferredLanguage?: unknown },
+  ): Promise<SignedIn> {
     if (typeof challengeId !== 'string' || !UUID.test(challengeId)) throw new BadRequestException('challengeId is required');
     const code = typeof codeInput === 'string' ? codeInput.replace(/\s/g, '') : '';
     if (!/^[0-9]{6}$/.test(code)) throw new BadRequestException('code must be six digits');
+    // A new account starts in the language the person signed up in; an existing preference is never overridden here.
+    const preferredLanguage = isLanguage(meta.preferredLanguage) ? meta.preferredLanguage : undefined;
 
     return withoutTenant(this.handle.db, async (tx) => {
       const [challenge] = await tx.select().from(otpChallenge).where(eq(otpChallenge.id, challengeId));
@@ -110,7 +121,7 @@ export class AuthService {
 
       const [person] = await tx
         .insert(user)
-        .values({ phone: challenge.phone, name: '' })
+        .values({ phone: challenge.phone, name: '', ...(preferredLanguage ? { preferredLanguage } : {}) })
         .onConflictDoUpdate({ target: user.phone, set: { updatedAt: new Date() } })
         .returning();
 
@@ -135,6 +146,27 @@ export class AuthService {
     await withoutTenant(this.handle.db, (tx) =>
       tx.update(session).set({ revokedAt: new Date() }).where(and(eq(session.id, sessionId), isNull(session.revokedAt))),
     );
+  }
+
+  /** Update the signed-in person's own name or preferred language. */
+  async updateMe(userId: string, input: unknown): Promise<PublicUser> {
+    const b = (input ?? {}) as Record<string, unknown>;
+    const patch: Partial<typeof user.$inferInsert> = {};
+    if (b['preferredLanguage'] !== undefined) {
+      if (!isLanguage(b['preferredLanguage'])) throw new BadRequestException('preferredLanguage must be ta or en');
+      patch.preferredLanguage = b['preferredLanguage'];
+    }
+    if (b['name'] !== undefined) {
+      const name = typeof b['name'] === 'string' ? b['name'].trim() : '';
+      if (!name || name.length > 120) throw new BadRequestException('name must be 1 to 120 characters');
+      patch.name = name;
+    }
+    if (Object.keys(patch).length === 0) throw new BadRequestException('Nothing to update');
+    const [updated] = await withoutTenant(this.handle.db, (tx) =>
+      tx.update(user).set({ ...patch, updatedAt: new Date() }).where(eq(user.id, userId)).returning(),
+    );
+    if (!updated) throw new UnauthorizedException('Sign in required');
+    return publicUser(updated);
   }
 
   /** The signed-in person and the organisations they belong to. */
@@ -231,9 +263,12 @@ export class AuthService {
     const named = [];
     for (const m of memberships) {
       const [org] = await withTenant(this.handle.db, { orgId: m.orgId, userId }, (tx: Tx) =>
-        tx.select({ tradeName: organisation.tradeName, tradeNameTa: organisation.tradeNameTa }).from(organisation).where(eq(organisation.id, m.orgId)),
+        tx
+          .select({ tradeName: organisation.tradeName, tradeNameTa: organisation.tradeNameTa, defaultLanguage: organisation.defaultLanguage })
+          .from(organisation)
+          .where(eq(organisation.id, m.orgId)),
       );
-      named.push({ ...m, tradeName: org?.tradeName ?? '', tradeNameTa: org?.tradeNameTa ?? null });
+      named.push({ ...m, tradeName: org?.tradeName ?? '', tradeNameTa: org?.tradeNameTa ?? null, defaultLanguage: org?.defaultLanguage ?? 'ta' });
     }
     return named;
   }
