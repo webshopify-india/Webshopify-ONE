@@ -1,7 +1,6 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
-  auditLog,
   branch,
   deviceSession,
   terminal,
@@ -11,10 +10,12 @@ import {
   type DbHandle,
   type TenantContext,
 } from '@webshopify-one/core';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, count, eq, isNull, ne } from 'drizzle-orm';
 import { PermissionsService } from '../auth/permissions.service';
 import { TTL, hashSecret, newRegistrationCode, newToken, normaliseRegistrationCode } from '../auth/tokens';
 import { DB } from '../db/db.module';
+import { AuditService } from '../platform/audit.service';
+import { EntitlementsService } from '../platform/entitlements.service';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CODE = /^[A-Z0-9]{1,8}$/;
@@ -45,12 +46,14 @@ export class TerminalsService {
   constructor(
     @Inject(DB) private readonly handle: DbHandle,
     private readonly permissions: PermissionsService,
+    private readonly entitlements: EntitlementsService,
+    private readonly audit: AuditService,
     config: ConfigService,
   ) {
     this.secret = config.getOrThrow<string>('AUTH_SECRET');
   }
 
-  /** Owner or manager creates a pending terminal and receives its one-time registration code. */
+  /** Owner or manager creates a pending terminal (within the plan's limit) and receives its one-time registration code. */
   async create(ctx: TenantContext, input: CreateTerminalInput) {
     await this.permissions.require(ctx, 'core.terminal.manage');
     const code = newRegistrationCode();
@@ -58,6 +61,13 @@ export class TerminalsService {
     const created = await withTenant(this.handle.db, ctx, async (tx) => {
       const [b] = await tx.select({ id: branch.id }).from(branch).where(eq(branch.id, input.branchId));
       if (!b) throw new NotFoundException('Branch not found in this organisation');
+
+      const [{ n: activeCount }] = await tx
+        .select({ n: count() })
+        .from(terminal)
+        .where(and(eq(terminal.branchId, input.branchId), ne(terminal.status, 'deactivated')));
+      await this.entitlements.requireBelowLimit(tx, ctx, 'POS', 'terminals_per_branch', Number(activeCount));
+
       const [t] = await tx
         .insert(terminal)
         .values({ orgId: ctx.orgId, branchId: input.branchId, code: input.code, name: input.name })
@@ -69,9 +79,7 @@ export class TerminalsService {
         createdBy: ctx.userId,
         expiresAt,
       });
-      await tx.insert(auditLog).values({
-        orgId: ctx.orgId,
-        actorUserId: ctx.userId,
+      await this.audit.record(tx, ctx, {
         entity: 'terminal',
         entityId: t.id,
         action: 'create',
@@ -106,7 +114,8 @@ export class TerminalsService {
 
     const token = newToken();
     const expiresAt = new Date(Date.now() + TTL.deviceSessionMs);
-    return withTenant(this.handle.db, { orgId: registration.orgId, terminalId: registration.terminalId }, async (tx) => {
+    const ctx: TenantContext = { orgId: registration.orgId, terminalId: registration.terminalId };
+    return withTenant(this.handle.db, ctx, async (tx) => {
       const [t] = await tx
         .update(terminal)
         .set({ devicePublicKey, appVersion, status: 'active', updatedAt: new Date() })
@@ -115,9 +124,7 @@ export class TerminalsService {
       if (!t) throw new ForbiddenException('Terminal is not pending registration');
       await tx.update(terminalRegistration).set({ usedAt: new Date() }).where(eq(terminalRegistration.id, registration.id));
       await tx.insert(deviceSession).values({ orgId: registration.orgId, terminalId: t.id, tokenHash: hashSecret(this.secret, token), expiresAt });
-      await tx.insert(auditLog).values({
-        orgId: registration.orgId,
-        terminalId: t.id,
+      await this.audit.record(tx, ctx, {
         entity: 'terminal',
         entityId: t.id,
         action: 'register',
@@ -142,9 +149,7 @@ export class TerminalsService {
         .update(deviceSession)
         .set({ revokedAt: new Date() })
         .where(and(eq(deviceSession.terminalId, terminalId), isNull(deviceSession.revokedAt)));
-      await tx.insert(auditLog).values({
-        orgId: ctx.orgId,
-        actorUserId: ctx.userId,
+      await this.audit.record(tx, ctx, {
         entity: 'terminal',
         entityId: t.id,
         action: 'deactivate',

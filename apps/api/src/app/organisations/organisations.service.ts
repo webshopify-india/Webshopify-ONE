@@ -1,6 +1,5 @@
 import { Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import {
-  auditLog,
   branch,
   membership,
   organisation,
@@ -13,16 +12,22 @@ import {
 import { eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { DB } from '../db/db.module';
+import { AuditService } from '../platform/audit.service';
+import { EntitlementsService } from '../platform/entitlements.service';
 import { type BootstrapOrganisationInput, invoicePrefixFrom } from './bootstrap-input';
 
 @Injectable()
 export class OrganisationsService {
-  constructor(@Inject(DB) private readonly handle: DbHandle) {}
+  constructor(
+    @Inject(DB) private readonly handle: DbHandle,
+    private readonly audit: AuditService,
+    private readonly entitlements: EntitlementsService,
+  ) {}
 
   /**
-   * Create an organisation with its main branch; the signed-in person becomes
-   * the owner. The organisation id is generated here because row-level
-   * security needs the tenant context set before the first insert.
+   * Create an organisation with its main branch and trial entitlements; the
+   * signed-in person becomes the owner. The organisation id is generated here
+   * because row-level security needs the tenant context set before the first insert.
    */
   async bootstrap(input: BootstrapOrganisationInput, ownerUserId: string) {
     const owner = await withoutTenant(this.handle.db, async (tx) => {
@@ -36,7 +41,8 @@ export class OrganisationsService {
     });
 
     const orgId = randomUUID();
-    return withTenant(this.handle.db, { orgId, userId: owner.id }, async (tx) => {
+    const ctx: TenantContext = { orgId, userId: owner.id };
+    return withTenant(this.handle.db, ctx, async (tx) => {
       const [org] = await tx
         .insert(organisation)
         .values({
@@ -65,13 +71,12 @@ export class OrganisationsService {
         .returning();
 
       await tx.insert(membership).values({ orgId, userId: owner.id, role: 'owner' });
-      await tx.insert(auditLog).values({
-        orgId,
-        actorUserId: owner.id,
+      await this.entitlements.seedDefaults(tx, ctx);
+      await this.audit.record(tx, ctx, {
         entity: 'organisation',
         entityId: orgId,
         action: 'create',
-        after: { legalName: org.legalName, tradeName: org.tradeName, gstScheme: org.gstScheme },
+        after: { legalName: org.legalName, tradeName: org.tradeName, gstScheme: org.gstScheme, plan: 'trial' },
       });
 
       return {

@@ -38,7 +38,7 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-29
 
 ## Next steps
 
-1. M05: workspace, core schema with row-level security and the API bootstrap are done and verified locally (WSO-019); next are authentication and device registration (WSO-020) and permission and audit enforcement (WSO-021).
+1. M05 so far (all green locally and in CI): workspace and core schema with row-level security (WSO-019); OTP sign-in, sessions, organisation selection and terminal device registration (WSO-020); permissions, entitlements and audit (WSO-021). Next in M05: Tamil and English localisation framework, observability baseline, backups with a restore drill, and the admin web shell with sign-in (WSO-022 onwards).
 2. Owner decides OD-020 (make the repository private before business logic lands), OD-006 (team) and OD-008/OD-009 (hosting, gateway).
 3. Owner reviews pull request #38 and the pending OD entries; merge and tag `v01012027` on or after 2027-01-01.
 4. M01 benchmark from 2027-01-05 to confirm or reopen ADR-002; M06 catalogue and inventory from 2027-02-01.

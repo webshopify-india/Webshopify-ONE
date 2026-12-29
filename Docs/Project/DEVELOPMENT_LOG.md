@@ -12,6 +12,13 @@ Entries are newest first. Record meaningful changes, decisions, deviations, bloc
 - OD-020 opened: make the repository private before business logic lands; the owner has admin rights, the session does not.
 - Tasks: WSO-019 (development start) opened in progress; WSO-005 and WSO-009 moved to backlog as not preconditions. `AGENTS.md` and `Docs/CONVENTIONS.md` now describe `apps/`, `libs/` and `infra/` as application code locations.
 
+## 2026-12-29 — M05 third slice: permissions, entitlements and audit (WSO-021)
+
+- `PlatformModule` (global) adds `AuditService` (append-only rows written inside the same transaction as the change, with the acting tenant context) and `EntitlementsService` (effective-dated module and feature rows; trial defaults seeded at signup: 3 branches, 1 terminal per branch, 10 users, custom domain and online orders on; `requireEnabled` → 403, `requireBelowLimit` → 409).
+- Terminal creation counts non-deactivated terminals on the branch against `POS.terminals_per_branch`; the end-to-end suite proves the second counter is refused and allowed again after deactivation, and that organisation and terminal changes leave audit rows.
+- Permission matrix test (12 cases) documents the seeded role map; checks stay in the service layer next to row-level security rather than in a route decorator, so a misrouted controller cannot bypass them.
+- CI for the authentication push succeeded (run 52552198145).
+
 ## 2026-12-29 — M05 second slice: authentication, organisation selection, terminal registration (WSO-020)
 
 - Migrations `0002_auth` (otp_challenge, session, terminal_registration, device_session: platform-level tables looked up by hashed token or code before a tenant exists) and `0003_membership_self_policy` (a signed-in person may read their own memberships across organisations through `app.user_id`; writes still need the tenant context).

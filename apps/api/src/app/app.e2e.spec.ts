@@ -7,6 +7,8 @@
 import cookie from '@fastify/cookie';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
+import { auditLog, createDb, withTenant } from '@webshopify-one/core';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openRequestContext } from './tenant/tenant-context';
 
@@ -149,9 +151,30 @@ describe.skipIf(!hasDb)('API end to end', () => {
     expect(listed.status).toBe(200);
     expect((listed.json as unknown as Json[]).some((t) => t['id'] === terminalId && t['status'] === 'active')).toBe(true);
 
+    // Trial plan: one counter per branch until an add-on raises the limit.
+    const overLimit = await call('POST', '/terminals', { branchId, code: 'T2', name: 'Counter 2' }, auth);
+    expect(overLimit.status).toBe(409);
+
     const deactivated = await call('POST', `/terminals/${terminalId}/deactivate`, { reason: 'PC replaced' }, auth);
     expect(deactivated.status).toBe(200);
     expect((await call('GET', '/organisations/current', undefined, { authorization: `Device ${deviceToken}` })).status).toBe(401);
+
+    // A deactivated terminal no longer counts towards the limit.
+    expect((await call('POST', '/terminals', { branchId, code: 'T2', name: 'Counter 2' }, auth)).status).toBe(201);
+
+    // Every change left an audit row inside the organisation.
+    const handle = createDb(process.env['DATABASE_URL'] as string, { max: 1 });
+    try {
+      const rows = await withTenant(handle.db, { orgId: orgA }, (tx) =>
+        tx.select({ entity: auditLog.entity, action: auditLog.action }).from(auditLog).where(eq(auditLog.orgId, orgA)),
+      );
+      const keys = rows.map((r) => `${r.entity}:${r.action}`);
+      for (const expected of ['organisation:create', 'terminal:create', 'terminal:register', 'terminal:deactivate']) {
+        expect(keys).toContain(expected);
+      }
+    } finally {
+      await handle.close();
+    }
   });
 
   it('logs out and the session stops working', async () => {
