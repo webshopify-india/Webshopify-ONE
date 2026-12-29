@@ -35,7 +35,7 @@ interface ProductForm {
         </div>
         @if (manages()) {
           <div class="ws-row">
-            <a class="ws-btn ws-btn--secondary" routerLink="/products/import">{{ t('products.import') }}</a>
+            <a class="ws-btn ws-btn--secondary" routerLink="/app/products/import">{{ t('products.import') }}</a>
             <button type="button" class="ws-btn ws-btn--primary" (click)="startNew()" [disabled]="editing() === 'new'">{{ t('products.add') }}</button>
           </div>
         }
@@ -292,6 +292,7 @@ export class ProductsPage implements OnInit {
 
   private messageFor(error: unknown): string {
     if (error instanceof ApiError) {
+      if (error.code === 'ACCOUNT_READ_ONLY') return this.t('account.readOnlyAction');
       if (error.code === 'BARCODE_IN_USE') return this.t('products.error.barcodeInUse', { sku: String(error.details['sku'] ?? '') });
       if (error.status === 0) return this.t('errors.network');
       if (error.status === 403) return this.t('errors.forbidden');

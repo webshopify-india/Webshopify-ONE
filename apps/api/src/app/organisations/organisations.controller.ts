@@ -1,4 +1,5 @@
 import { BadRequestException, Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
+import { AllowWhenReadOnly } from '../subscriptions/allow-read-only.decorator';
 import { requireTenant, requireUser } from '../tenant/tenant-context';
 import { parseBootstrapInput } from './bootstrap-input';
 import { OrganisationsService } from './organisations.service';
@@ -7,7 +8,8 @@ import { OrganisationsService } from './organisations.service';
 export class OrganisationsController {
   constructor(private readonly organisations: OrganisationsService) {}
 
-  /** Signup: the signed-in person creates an organisation and becomes its owner. */
+  /** Signup: the signed-in person creates an organisation and becomes its owner. Not a change to the organisation they may already be in. */
+  @AllowWhenReadOnly()
   @Post()
   @HttpCode(201)
   async create(@Body() body: unknown) {

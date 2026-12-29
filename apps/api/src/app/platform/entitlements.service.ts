@@ -4,41 +4,13 @@ import { and, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
 
 /**
  * Plan entitlements (F-ADMIN-006, Multi-Tenant-Architecture §5): module and
- * feature switches with numeric limits and effective dates. New organisations
- * are seeded with the trial defaults below; add-ons and plan changes insert
- * newer rows with later effective_from, so limits are always resolved by date.
+ * feature switches with numeric limits and effective dates. The rows are
+ * written when a subscription starts or changes, copied from the plan's own
+ * limits (SubscriptionsService, ADR-012); this service only reads them, so a
+ * limit is always resolved by date and no plan has its own code path.
  */
-export interface EntitlementDefault {
-  module: string;
-  feature: string;
-  limitValue?: number;
-  enabled?: boolean;
-}
-
-/** Trial defaults: Retail-level limits (Docs/Product/Product-Scope.md §3). Prices and plans are hypotheses until G04. */
-export const TRIAL_DEFAULTS: EntitlementDefault[] = [
-  { module: 'ADMIN', feature: 'branches', limitValue: 3 },
-  { module: 'POS', feature: 'terminals_per_branch', limitValue: 1 },
-  { module: 'ADMIN', feature: 'users', limitValue: 10 },
-  { module: 'SITES', feature: 'custom_domain', enabled: true },
-  { module: 'STORE', feature: 'online_orders', enabled: true },
-];
-
 @Injectable()
 export class EntitlementsService {
-  /** Insert the trial defaults for a new organisation (inside its creation transaction). */
-  async seedDefaults(tx: Tx, ctx: TenantContext): Promise<void> {
-    await tx.insert(entitlement).values(
-      TRIAL_DEFAULTS.map((d) => ({
-        orgId: ctx.orgId,
-        module: d.module,
-        feature: d.feature,
-        limitValue: d.limitValue,
-        enabled: d.enabled ?? true,
-      })),
-    );
-  }
-
   /** The row in force now for a module feature, or undefined when none exists. */
   async current(tx: Tx, ctx: TenantContext, module: string, feature: string) {
     const [row] = await tx

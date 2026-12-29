@@ -1,43 +1,125 @@
 import { expect, test, type Page } from '@playwright/test';
-import { LANGS, adminDictionaries, translate, type Lang } from '@webshopify-one/i18n';
-import { mkdirSync } from 'node:fs';
+import { LANGS, adminDictionaries, entryDictionaries, translate, type Lang } from '@webshopify-one/i18n';
+import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import pg from 'pg';
 
-/** The bilingual sample catalogue served by the admin and used by the import scenario (specs compile as CommonJS, hence __dirname). */
-const samplePath = path.resolve(__dirname, '../../admin-web/public/samples/catalogue-sample.csv');
+/**
+ * The product's home at one.webshopify.in, once per language (ADR-011, ADR-012):
+ * a visitor reads the introduction, starts a 5-day demo, signs in by OTP, sets
+ * up the shop, registers a billing counter, adds people, products and stock;
+ * the demo ends and the shop is read-only until a paid plan is chosen.
+ *
+ * Runs against the real API and database (see playwright.config.mts) with fresh
+ * phone numbers per language and run, so repeated runs never collide. The
+ * scenarios share one database and one plan catalogue, so the file runs in
+ * order in one worker.
+ */
+test.describe.configure({ mode: 'default' });
+
+const workspaceRoot = path.resolve(__dirname, '../../..'); // specs compile as CommonJS, hence __dirname
+/** The bilingual sample catalogue served by the admin and used by the import scenario. */
+const samplePath = path.resolve(workspaceRoot, 'apps/admin-web/public/samples/catalogue-sample.csv');
 /**
  * The API allows five OTP requests per number per hour, so scenarios that only
- * need the owner signed in reuse the browser state saved by the second scenario
+ * need the owner signed in reuse the browser state saved by an earlier scenario
  * instead of requesting a new code.
  */
-const stateDir = path.resolve(__dirname, '../../../dist/.playwright/apps/admin-web-e2e/state');
+const stateDir = path.resolve(workspaceRoot, 'dist/.playwright/apps/admin-web-e2e/state');
 mkdirSync(stateDir, { recursive: true });
 
-/**
- * The owner's first day in the admin, once per language: the browser's locale
- * picks the language, the owner signs in by OTP, sets up the shop, registers a
- * billing counter, meets the plan limit, deactivates, signs out. Runs against
- * the real API and database (see playwright.config.mts) with a fresh phone
- * number per language and run, so repeated runs never collide.
- */
+const SITE = 'https://one.webshopify.in';
+const FIXTURE_SOURCE = 'test fixture, not a real price';
 const shop = { ta: 'முருகன் மளிகை', en: 'Murugan Stores' } as const;
 const owner = { ta: 'கவிதா', en: 'Kavitha' } as const;
+const languageName = { ta: 'தமிழ்', en: 'English' } as const;
+const demoPlanName = { ta: 'ஐந்து நாள் டெமோ', en: 'Five-day demo' } as const;
+const testPlanName = { ta: 'சோதனை ரீடெய்ல்', en: 'Test Retail' } as const;
 const stamp = Date.now();
+
+/**
+ * The owner connection moves a demo's dates and publishes a test plan. It comes
+ * from the job environment in CI and from .env locally; only this one value is
+ * read, so nothing else in .env reaches the servers this run starts.
+ */
+function ownerConnection(): string | undefined {
+  const fromEnvironment = process.env['DATABASE_OWNER_URL'];
+  if (fromEnvironment) return fromEnvironment;
+  try {
+    const name = 'DATABASE_OWNER_URL=';
+    const line = readFileSync(path.join(workspaceRoot, '.env'), 'utf8')
+      .split('\n')
+      .find((l) => l.startsWith(name));
+    return line?.slice(name.length).trim().replace(/^"(.*)"$/, '$1') || undefined;
+  } catch {
+    return undefined;
+  }
+}
+const ownerUrl = ownerConnection();
+
+async function asOwner<T>(run: (db: pg.Client) => Promise<T>): Promise<T> {
+  expect(ownerUrl, 'DATABASE_OWNER_URL is needed: set it in .env or in the job environment').toBeTruthy();
+  const db = new pg.Client({ connectionString: ownerUrl });
+  await db.connect();
+  try {
+    return await run(db);
+  } finally {
+    await db.end();
+  }
+}
+
+async function expectPath(page: Page, pathname: string): Promise<void> {
+  await expect.poll(() => new URL(page.url()).pathname).toBe(pathname);
+}
+
+/** Prerendered pages are complete before JavaScript runs; wait until Angular has taken them over before clicking. */
+async function hydrated(page: Page): Promise<void> {
+  await expect(page.locator('[ngh]')).toHaveCount(0);
+}
+
+/** Nothing may scroll sideways; a failure names the widest elements. */
+async function expectNoSidewaysScroll(page: Page): Promise<void> {
+  const overflow = await page.evaluate(() => {
+    const limit = document.documentElement.clientWidth;
+    const culprits = Array.from(document.querySelectorAll<HTMLElement>('body *'))
+      .filter((el) => el.getBoundingClientRect().right > limit + 1)
+      .slice(0, 8)
+      .map((el) => `${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]}→${Math.round(el.getBoundingClientRect().right)}px`);
+    return { pixels: document.documentElement.scrollWidth - limit, culprits };
+  });
+  expect(overflow.pixels, `overflowing: ${overflow.culprits.join(', ')}`).toBeLessThanOrEqual(0);
+}
+
+test.beforeAll(async () => {
+  // A run that was interrupted can leave its test plan published; the public pages would then show it.
+  await asOwner((db) =>
+    db.query(`UPDATE core.plan SET status = 'retired' WHERE kind = 'paid' AND status = 'published' AND code IN (SELECT plan_code FROM core.plan_price WHERE source = $1)`, [FIXTURE_SOURCE]),
+  );
+});
 
 for (const lang of LANGS) {
   const other: Lang = lang === 'ta' ? 'en' : 'ta';
   const locale = lang === 'ta' ? 'ta-IN' : 'en-IN';
+  /** One address per language: English at the root, Tamil under /ta. */
+  const home = lang === 'ta' ? '/ta' : '/';
+  const otherHome = lang === 'ta' ? '/' : '/ta';
+  const pricing = lang === 'ta' ? '/ta/pricing' : '/pricing';
   const t = (key: string, params?: Record<string, string | number>) => translate(adminDictionaries, lang, key, params);
   const tOther = (key: string) => translate(adminDictionaries, other, key);
+  const e = (key: string, params?: Record<string, string | number>) => translate(entryDictionaries, lang, key, params);
+  const eOther = (key: string) => translate(entryDictionaries, other, key);
   const shopName = (l: Lang) => (l === 'ta' ? shop.ta : shop.en);
-  const phone = `9${String(stamp + (lang === 'ta' ? 0 : 1)).slice(-9)}`;
-  const cashierPhone = `8${String(stamp + (lang === 'ta' ? 0 : 1)).slice(-9)}`;
-  const keyboardPhone = `7${String(stamp + (lang === 'ta' ? 0 : 1)).slice(-9)}`;
+  const suffix = String(stamp + (lang === 'ta' ? 0 : 1)).slice(-9);
+  const phone = `9${suffix}`;
+  const cashierPhone = `8${suffix}`;
+  const keyboardPhone = `7${suffix}`;
+  const setupPhone = `6${suffix}`;
   const cashierName = lang === 'ta' ? 'செல்வி' : 'Selvi';
   const ownerState = path.join(stateDir, `owner-${lang}.json`);
+  const testPlanCode = `E2E${suffix}${lang === 'ta' ? 'T' : 'E'}`;
 
-  async function signIn(page: Page, number: string = phone): Promise<void> {
-    await page.goto('/sign-in');
+  /** On the sign-in page: ask for a code, read it from the development sender, and verify. */
+  async function completeSignIn(page: Page, number: string = phone): Promise<void> {
     await page.getByLabel(t('signIn.phone'), { exact: true }).fill(number);
     await page.getByRole('button', { name: t('signIn.sendCode'), exact: true }).click();
     // Development sender: the API returns the code and the page shows it.
@@ -49,20 +131,150 @@ for (const lang of LANGS) {
     await page.getByRole('button', { name: t('signIn.verify'), exact: true }).click();
   }
 
-  test.describe(`admin in ${lang} (browser locale ${locale})`, () => {
+  async function signIn(page: Page, number: string = phone): Promise<void> {
+    await page.goto('/sign-in');
+    await completeSignIn(page, number);
+  }
+
+  test.describe(`one.webshopify.in in ${lang} (browser locale ${locale})`, () => {
     test.describe.configure({ mode: 'serial' });
     test.use({ locale });
 
-    test('a new owner signs in, sets up the shop and registers a counter', async ({ page }) => {
+    test('a visitor reads the introduction in their own language; the other language is one link away', async ({ page }) => {
+      // The root address follows the browser: a Tamil browser is taken to /ta.
       await page.goto('/');
-      await expect(page).toHaveURL(/\/sign-in$/);
+      await expectPath(page, home);
+      await hydrated(page);
       await expect(page.locator('html')).toHaveAttribute('lang', lang);
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('signIn.title'));
-      await page.screenshot({ path: test.info().outputPath(`01-sign-in-${lang}.png`) });
+      await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(e('entry.hero.title'));
+      await expect(page).toHaveTitle(e('entry.meta.title'));
+      await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', e('entry.meta.description'));
+      await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'index, follow');
+      await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', SITE + home);
+      await expect(page.locator(`link[rel="alternate"][hreflang="${other}-IN"]`)).toHaveAttribute('href', SITE + otherHome);
+      await expect(page.locator('link[rel="alternate"][hreflang="x-default"]')).toHaveAttribute('href', `${SITE}/`);
 
-      // Sign in: no shop yet, so setup comes first.
-      await signIn(page);
-      await expect(page).toHaveURL(/\/setup$/);
+      // Keyboard: the first stop skips the header and lands on the content.
+      await page.keyboard.press('Tab');
+      const skip = page.getByRole('link', { name: e('entry.nav.skip'), exact: true });
+      await expect(skip).toBeFocused();
+      await expect(skip).toBeInViewport();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('main')).toBeFocused();
+      await expectPath(page, home);
+
+      // What works today is told apart from what is still being built.
+      await expect(page.locator('.tiles .tile')).toHaveCount(6);
+      await expect(page.locator('.soon__item')).toHaveCount(4);
+      await expect(page.locator('.soon__item').first()).toContainText(e('entry.coming.badge'));
+      await expect(page.getByRole('banner').getByRole('link', { name: e('entry.nav.signIn'), exact: true })).toBeVisible();
+
+      // The page is complete without JavaScript: the server sends the words and the head tags.
+      const served = await (await page.request.get(home)).text();
+      expect(served).toMatch(new RegExp(`<html[^>]*lang="${lang}"`));
+      expect(served).toContain(e('entry.hero.title'));
+      expect(served).toContain(`<link rel="canonical" href="${SITE + home}"`);
+      await page.screenshot({ path: test.info().outputPath(`00-introduction-${lang}.png`), fullPage: true });
+
+      // Phone width: one column, nothing scrolls sideways.
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expectNoSidewaysScroll(page);
+      await page.screenshot({ path: test.info().outputPath(`00-introduction-mobile-${lang}.png`), fullPage: true });
+      await page.setViewportSize({ width: 1280, height: 800 });
+
+      // The other language is a link to its own address, and back.
+      const header = page.getByRole('banner');
+      await header.getByRole('link', { name: languageName[other], exact: true }).click();
+      await expectPath(page, otherHome);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(eOther('entry.hero.title'));
+      await expect(page.locator('html')).toHaveAttribute('lang', other);
+      await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', SITE + otherHome);
+      await header.getByRole('link', { name: languageName[lang], exact: true }).click();
+      await expectPath(page, home);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(e('entry.hero.title'));
+
+      // Plans: the demo is there; paid plans appear only when a price is in force, and the page says so.
+      await header.getByRole('link', { name: e('entry.nav.plans'), exact: true }).click();
+      await expectPath(page, pricing);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(e('entry.pricing.title'));
+      await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', SITE + pricing);
+      await expect(page.getByRole('heading', { level: 2, name: e('entry.pricing.demo.title'), exact: true })).toBeVisible();
+      await expect(page.getByText(e('entry.pricing.none'), { exact: true })).toBeVisible();
+      await expect(page.locator('.tiles .tile')).toHaveCount(1);
+      await page.screenshot({ path: test.info().outputPath(`00-plans-${lang}.png`), fullPage: true });
+
+      // Search engines get the public addresses and are kept out of the application.
+      const robots = await (await page.request.get('/robots.txt')).text();
+      expect(robots).toContain('Disallow: /app');
+      expect(robots).toContain(`Sitemap: ${SITE}/sitemap.xml`);
+      const sitemap = await (await page.request.get('/sitemap.xml')).text();
+      for (const address of ['/', '/ta', '/pricing', '/ta/pricing']) expect(sitemap).toContain(`<loc>${SITE}${address}</loc>`);
+    });
+
+    test('an address that does not exist says so, answers 404 and leads back home', async ({ page }) => {
+      const response = await page.goto('/no-such-page');
+      expect(response?.status()).toBe(404);
+      expect(response?.headers()['x-robots-tag']).toBe('noindex, nofollow');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(e('notFound.title'));
+      await expect(page.locator('html')).toHaveAttribute('lang', lang);
+      await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex, nofollow');
+      await page.getByRole('main').getByRole('link', { name: e('notFound.home'), exact: true }).click();
+      await expectPath(page, home);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(e('entry.hero.title'));
+
+      // The way in is served, but kept out of search results before any script runs.
+      const signIn = await page.goto('/sign-in');
+      expect(signIn?.status()).toBe(200);
+      expect(signIn?.headers()['x-robots-tag']).toBe('noindex, nofollow');
+      // A public page carries no such header.
+      const introduction = await page.goto(home);
+      expect(introduction?.status()).toBe(200);
+      expect(introduction?.headers()['x-robots-tag']).toBeUndefined();
+    });
+
+    test('the start page says so when new sign-ups are closed', async ({ page }) => {
+      // The switch is SIGNUP_MODE on the API; here the public offer is answered as the API answers when it is closed.
+      await page.route('**/api/v1/plans', (route) =>
+        route.fulfill({ json: { signupOpen: false, paymentsAvailable: false, demo: { code: 'DEMO', name: demoPlanName.en, nameTa: demoPlanName.ta, days: 5 }, plans: [] } }),
+      );
+      await page.goto('/start');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(e('start.title'));
+      await expect(page.getByText(e('start.closed'), { exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: e('start.demo.cta'), exact: true })).toBeDisabled();
+      await expect(page.getByRole('button', { name: e('start.paid.cta'), exact: true })).toBeDisabled();
+      await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex, nofollow');
+    });
+
+    test('a new owner starts a 5-day demo from the introduction, sets up the shop and registers a counter', async ({ page }) => {
+      await page.goto(home);
+      await hydrated(page);
+      await page.locator('.hero').getByRole('link', { name: e('entry.hero.cta'), exact: true }).click();
+
+      // Start: the demo's length comes from the plan catalogue; paid plans stay closed until a price is in force.
+      await expectPath(page, '/start');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(e('start.title'));
+      await expect(page.locator('html')).toHaveAttribute('lang', lang);
+      await expect(page.getByRole('heading', { level: 2, name: e('start.demo.title', { days: 5 }), exact: true })).toBeVisible();
+      await expect(page.getByText(e('start.paid.closed'), { exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: e('start.paid.cta'), exact: true })).toBeDisabled();
+      await page.screenshot({ path: test.info().outputPath(`01-start-${lang}.png`), fullPage: true });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expectNoSidewaysScroll(page);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.getByRole('button', { name: e('start.demo.cta'), exact: true }).click();
+
+      // Sign in by OTP, in the language the visitor was reading. Pages behind sign-in are not offered to search engines.
+      await expectPath(page, '/sign-in');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('signIn.title'));
+      await expect(page).toHaveTitle(`${t('signIn.title')} · Webshopify One`);
+      await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex, nofollow');
+      await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
+      await page.screenshot({ path: test.info().outputPath(`01-sign-in-${lang}.png`) });
+      await completeSignIn(page);
+
+      // No shop yet, so setup comes first.
+      await expectPath(page, '/setup');
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('setup.title'));
       await page.getByLabel(t('setup.ownerName'), { exact: true }).fill(owner[lang]);
       await page.getByLabel(t('setup.tradeNameTa'), { exact: true }).fill(shop.ta);
@@ -71,11 +283,16 @@ for (const lang of LANGS) {
       await page.screenshot({ path: test.info().outputPath(`02-setup-${lang}.png`), fullPage: true });
       await page.getByRole('button', { name: t('setup.create'), exact: true }).click();
 
-      // Dashboard in the same language, the shop selected automatically.
-      await expect(page).toHaveURL(/\/$/);
+      // The shop opens as a 5-day demo: dashboard in the same language, the shop selected, the days left on screen.
+      await expectPath(page, '/app');
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('dashboard.title'));
+      await expect(page).toHaveTitle(`${t('nav.dashboard')} · Webshopify One`);
+      await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex, nofollow');
       await expect(page.locator('.shell__orgname')).toHaveText(shopName(lang));
       await expect(page.getByText(t('dashboard.welcome', { name: owner[lang] }))).toBeVisible();
+      const notice = page.locator('.shell__notice');
+      await expect(notice).toContainText(t('account.demoLeftMany', { days: 5 }));
+      await expect(notice.getByRole('link', { name: t('account.seePlans'), exact: true })).toBeVisible();
       await page.screenshot({ path: test.info().outputPath(`03-dashboard-${lang}.png`), fullPage: true });
 
       // The toggle switches every string, the document language and the shop name; and back.
@@ -83,12 +300,14 @@ for (const lang of LANGS) {
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(tOther('dashboard.title'));
       await expect(page.locator('html')).toHaveAttribute('lang', other);
       await expect(page.locator('.shell__orgname')).toHaveText(shopName(other));
+      await expect(page).toHaveTitle(`${tOther('nav.dashboard')} · Webshopify One`);
       await page.getByRole('button', { name: tOther('common.language'), exact: true }).click();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('dashboard.title'));
 
       // Billing counters: create one and get a one-time registration code.
       await page.getByRole('link', { name: t('nav.terminals'), exact: true }).click();
-      await expect(page).toHaveURL(/\/terminals$/);
+      await expectPath(page, '/app/terminals');
+      await expect(page).toHaveTitle(`${t('nav.terminals')} · Webshopify One`);
       await expect(page.getByText(t('terminals.empty'), { exact: true })).toBeVisible();
 
       await page.getByRole('button', { name: t('terminals.add'), exact: true }).click();
@@ -114,7 +333,7 @@ for (const lang of LANGS) {
       await page.reload();
       await expect(page.getByRole('row').filter({ hasText: 'T1' })).toContainText(t('terminals.status.active'));
 
-      // Trial plan: a second counter on the same branch is refused with the plan message.
+      // Demo plan: a second counter on the same branch is refused with the plan message.
       await page.getByRole('button', { name: t('terminals.add'), exact: true }).click();
       await page.getByLabel(t('terminals.name'), { exact: true }).fill(`${t('nav.terminals')} 2`);
       await page.getByLabel(t('terminals.code'), { exact: true }).fill('T2');
@@ -138,31 +357,23 @@ for (const lang of LANGS) {
       await expect(page.locator('.code-card__label')).toContainText(`${t('nav.terminals')} 2`);
       await expect(page.getByRole('row').filter({ hasText: 'T2' })).toContainText(t('terminals.status.pending'));
 
-      // Phone width: nothing overflows horizontally (the failure names the widest elements).
+      // Phone width: nothing overflows horizontally.
       await page.setViewportSize({ width: 390, height: 844 });
       await expect(page.locator('.shell__nav')).toBeVisible();
-      const overflow = await page.evaluate(() => {
-        const limit = document.documentElement.clientWidth;
-        const culprits = Array.from(document.querySelectorAll<HTMLElement>('body *'))
-          .filter((el) => el.getBoundingClientRect().right > limit + 1)
-          .slice(0, 8)
-          .map((el) => `${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]}→${Math.round(el.getBoundingClientRect().right)}px`);
-        return { pixels: document.documentElement.scrollWidth - limit, culprits };
-      });
-      expect(overflow.pixels, `overflowing: ${overflow.culprits.join(', ')}`).toBeLessThanOrEqual(0);
+      await expectNoSidewaysScroll(page);
       await page.screenshot({ path: test.info().outputPath(`06-terminals-mobile-${lang}.png`), fullPage: true });
       await page.setViewportSize({ width: 1280, height: 800 });
 
-      // Sign out closes the session; protected pages go back to sign-in.
+      // Sign out closes the session; the application goes back to sign-in.
       await page.getByRole('button', { name: t('common.signOut'), exact: true }).click();
-      await expect(page).toHaveURL(/\/sign-in$/);
-      await page.goto('/terminals');
-      await expect(page).toHaveURL(/\/sign-in$/);
+      await expectPath(page, '/sign-in');
+      await page.goto('/app/terminals');
+      await expectPath(page, '/sign-in');
     });
 
     test('an existing owner lands on the dashboard; the language choice is kept on the account', async ({ page }) => {
       await signIn(page);
-      await expect(page).toHaveURL(/\/$/);
+      await expectPath(page, '/app');
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('dashboard.title'));
       await expect(page.locator('.shell__orgname')).toHaveText(shopName(lang));
       await expect(page.getByRole('combobox', { name: /கடை|Shop/ })).toHaveCount(0); // one shop: no switcher
@@ -175,6 +386,17 @@ for (const lang of LANGS) {
       await expect.poll(me).toBe(other);
       await page.getByRole('button', { name: tOther('common.language'), exact: true }).click();
       await expect.poll(me).toBe(lang);
+
+      // Signed in: the root address follows the language chosen on this device, and the introduction offers the way back to the shop.
+      await page.goto('/');
+      await expectPath(page, home);
+      await hydrated(page);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(e('entry.hero.title'));
+      await page.getByRole('banner').getByRole('link', { name: e('entry.nav.myShop'), exact: true }).click();
+      await expectPath(page, '/app');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('dashboard.title'));
+      expect(await me()).toBe(lang);
+
       // Keep this signed-in state for the scenarios below.
       await page.context().storageState({ path: ownerState });
     });
@@ -182,7 +404,7 @@ for (const lang of LANGS) {
     test('the owner adds a cashier with a counter PIN; the cashier sees only their part', async ({ page }) => {
       await signIn(page);
       await page.getByRole('link', { name: t('nav.users'), exact: true }).click();
-      await expect(page).toHaveURL(/\/users$/);
+      await expectPath(page, '/app/users');
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('users.title'));
       const ownerRow = page.getByRole('row').filter({ hasText: owner[lang] });
       await expect(ownerRow).toContainText(t('role.owner'));
@@ -208,123 +430,233 @@ for (const lang of LANGS) {
       await expect(cashierRow).toContainText(t('users.pinSet'));
       await page.screenshot({ path: test.info().outputPath(`07-people-${lang}.png`), fullPage: true });
 
-      // The cashier signs in: dashboard, no People, and /users sends them home.
+      // The cashier signs in: dashboard, no People, and the People address sends them home.
       await page.getByRole('button', { name: t('common.signOut'), exact: true }).click();
       await signIn(page, cashierPhone);
-      await expect(page).toHaveURL(/\/$/);
+      await expectPath(page, '/app');
       await expect(page.locator('.shell__orgname')).toHaveText(shopName(lang));
       await expect(page.getByRole('link', { name: t('nav.users'), exact: true })).toHaveCount(0);
-      await page.goto('/users');
-      await expect(page).toHaveURL(/\/$/);
+      await page.goto('/app/users');
+      await expectPath(page, '/app');
       await page.getByRole('button', { name: t('common.signOut'), exact: true }).click();
     });
 
     test.describe('with the owner signed in', () => {
-    test.use({ storageState: ownerState });
+      test.use({ storageState: ownerState });
 
-    test('the owner adds a product in both languages and imports the sample file', async ({ page }) => {
-      await page.goto('/');
-      await page.getByRole('link', { name: t('nav.products'), exact: true }).click();
-      await expect(page).toHaveURL(/\/products$/);
-      await expect(page.getByText(t('products.empty'), { exact: true })).toBeVisible();
+      test('the owner adds a product in both languages and imports the sample file', async ({ page }) => {
+        await page.goto('/app');
+        await page.getByRole('link', { name: t('nav.products'), exact: true }).click();
+        await expectPath(page, '/app/products');
+        await expect(page.getByText(t('products.empty'), { exact: true })).toBeVisible();
 
-      await page.getByRole('button', { name: t('products.add'), exact: true }).click();
-      await page.getByLabel(t('products.name'), { exact: true }).fill('Ponni Rice');
-      await page.getByLabel(t('products.nameTa'), { exact: true }).fill('பொன்னி அரிசி');
-      await page.getByLabel(t('products.unit'), { exact: true }).selectOption('KG');
-      await page.getByLabel(t('products.taxClass'), { exact: true }).selectOption('GST5');
-      await page.getByLabel(t('products.price'), { exact: true }).fill('62.50');
-      await page.getByLabel(t('products.mrp'), { exact: true }).fill('65');
-      await page.getByLabel(t('products.barcode'), { exact: true }).fill('8901030895470');
-      await page.getByLabel(t('products.loose'), { exact: true }).check();
-      await page.getByRole('button', { name: t('products.save'), exact: true }).click();
-      const rice = page.getByRole('row').filter({ hasText: 'பொன்னி அரிசி' });
-      await expect(rice).toContainText('Ponni Rice');
-      await expect(rice).toContainText('5%');
-      await expect(rice).toContainText('₹62.50');
+        await page.getByRole('button', { name: t('products.add'), exact: true }).click();
+        await page.getByLabel(t('products.name'), { exact: true }).fill('Ponni Rice');
+        await page.getByLabel(t('products.nameTa'), { exact: true }).fill('பொன்னி அரிசி');
+        await page.getByLabel(t('products.unit'), { exact: true }).selectOption('KG');
+        await page.getByLabel(t('products.taxClass'), { exact: true }).selectOption('GST5');
+        await page.getByLabel(t('products.price'), { exact: true }).fill('62.50');
+        await page.getByLabel(t('products.mrp'), { exact: true }).fill('65');
+        await page.getByLabel(t('products.barcode'), { exact: true }).fill('8901030895470');
+        await page.getByLabel(t('products.loose'), { exact: true }).check();
+        await page.getByRole('button', { name: t('products.save'), exact: true }).click();
+        const rice = page.getByRole('row').filter({ hasText: 'பொன்னி அரிசி' });
+        await expect(rice).toContainText('Ponni Rice');
+        await expect(rice).toContainText('5%');
+        await expect(rice).toContainText('₹62.50');
 
-      // Found by a Tamil prefix.
-      await page.getByLabel(t('products.search'), { exact: true }).fill('பொன்');
-      await expect(page.getByRole('row').filter({ hasText: 'Ponni Rice' })).toHaveCount(1);
-      await page.screenshot({ path: test.info().outputPath(`08-products-${lang}.png`), fullPage: true });
+        // Found by a Tamil prefix.
+        await page.getByLabel(t('products.search'), { exact: true }).fill('பொன்');
+        await expect(page.getByRole('row').filter({ hasText: 'Ponni Rice' })).toHaveCount(1);
+        await page.screenshot({ path: test.info().outputPath(`08-products-${lang}.png`), fullPage: true });
 
-      // The sample file: check, then import.
-      await page.getByRole('link', { name: t('products.import'), exact: true }).click();
-      await expect(page).toHaveURL(/\/products\/import$/);
-      await page.getByLabel(t('import.choose'), { exact: true }).setInputFiles(samplePath);
-      await expect(page.getByText(t('import.rows', { count: 8 }), { exact: true })).toBeVisible();
-      await page.getByRole('button', { name: t('import.check'), exact: true }).click();
-      await expect(page.getByText(t('import.ok', { count: 8 }), { exact: true })).toBeVisible();
-      await page.getByRole('button', { name: t('import.run'), exact: true }).click();
-      await expect(page.getByText(t('import.done', { created: 8, updated: 0 }), { exact: true })).toBeVisible();
-      await page.screenshot({ path: test.info().outputPath(`09-import-${lang}.png`), fullPage: true });
+        // The sample file: check, then import.
+        await page.getByRole('link', { name: t('products.import'), exact: true }).click();
+        await expectPath(page, '/app/products/import');
+        await page.getByLabel(t('import.choose'), { exact: true }).setInputFiles(samplePath);
+        await expect(page.getByText(t('import.rows', { count: 8 }), { exact: true })).toBeVisible();
+        await page.getByRole('button', { name: t('import.check'), exact: true }).click();
+        await expect(page.getByText(t('import.ok', { count: 8 }), { exact: true })).toBeVisible();
+        await page.getByRole('button', { name: t('import.run'), exact: true }).click();
+        await expect(page.getByText(t('import.done', { created: 8, updated: 0 }), { exact: true })).toBeVisible();
+        await page.screenshot({ path: test.info().outputPath(`09-import-${lang}.png`), fullPage: true });
 
-      // Imported items are searchable in Tamil too (the page's own back link, not the nav entry of the same name).
-      await page.getByRole('main').getByRole('link', { name: t('products.title'), exact: true }).click();
-      await page.getByLabel(t('products.search'), { exact: true }).fill('பருப்பு');
-      await expect(page.getByRole('row').filter({ hasText: 'Toor Dal' })).toHaveCount(1);
+        // Imported items are searchable in Tamil too (the page's own back link, not the nav entry of the same name).
+        await page.getByRole('main').getByRole('link', { name: t('products.title'), exact: true }).click();
+        await page.getByLabel(t('products.search'), { exact: true }).fill('பருப்பு');
+        await expect(page.getByRole('row').filter({ hasText: 'Toor Dal' })).toHaveCount(1);
+      });
+
+      test('the owner records opening stock, wastage and a count; low and negative stock are visible', async ({ page }) => {
+        await page.goto('/app');
+        await page.getByRole('link', { name: t('nav.stock'), exact: true }).click();
+        await expectPath(page, '/app/stock');
+
+        // The imported dal (reorder level 5, nothing on hand) is low.
+        const dal = page.getByRole('row').filter({ hasText: 'Toor Dal' }).first();
+        await expect(dal).toContainText(t('stock.low'));
+
+        // Opening stock 12 kg → OK.
+        await dal.getByRole('button', { name: t('stock.adjust'), exact: true }).click();
+        await page.getByLabel(t('stock.reason'), { exact: true }).selectOption('opening');
+        await page.getByLabel(t('stock.quantity'), { exact: true }).fill('12');
+        await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
+        await expect(dal.getByRole('cell', { name: '12', exact: true })).toBeVisible();
+        await expect(dal).toContainText(t('stock.ok'));
+
+        // Wastage 1.5 → 10.5; a count of 10 → 10.
+        await dal.getByRole('button', { name: t('stock.adjust'), exact: true }).click();
+        await page.getByLabel(t('stock.reason'), { exact: true }).selectOption('wastage');
+        await page.getByLabel(t('stock.quantity'), { exact: true }).fill('1.5');
+        await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
+        await expect(dal.getByRole('cell', { name: '10.5', exact: true })).toBeVisible();
+        await dal.getByRole('button', { name: t('stock.adjust'), exact: true }).click();
+        await page.getByLabel(t('stock.reason'), { exact: true }).selectOption('count');
+        await page.getByLabel(t('stock.quantity'), { exact: true }).fill('10');
+        await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
+        await expect(dal.getByRole('cell', { name: '10', exact: true })).toBeVisible();
+
+        // Blocking refuses a movement below zero; warning allows it and marks the item.
+        await page.getByLabel(t('stock.negativeMode'), { exact: true }).selectOption('block');
+        await dal.getByRole('button', { name: t('stock.adjust'), exact: true }).click();
+        await page.getByLabel(t('stock.reason'), { exact: true }).selectOption('wastage');
+        await page.getByLabel(t('stock.quantity'), { exact: true }).fill('100');
+        await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
+        await expect(page.getByText(t('stock.error.negative'), { exact: true })).toBeVisible();
+        await page.getByLabel(t('stock.negativeMode'), { exact: true }).selectOption('warn');
+        await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
+        await expect(dal).toContainText(t('stock.negative'));
+        await expect(dal.getByRole('cell', { name: '−90', exact: true })).toBeVisible();
+
+        // The ledger explains every change, newest first.
+        await dal.getByRole('button', { name: t('stock.history'), exact: true }).click();
+        const history = page.locator('table.history');
+        await expect(history.getByRole('row')).toHaveCount(5); // header + 4 movements
+        await expect(history).toContainText(t('stock.reason.opening'));
+        await expect(history).toContainText('+12');
+        await expect(history).toContainText('−100');
+        await page.screenshot({ path: test.info().outputPath(`10-stock-${lang}.png`), fullPage: true });
+
+        // The dashboard counts the items at or below their reorder level and the negative one.
+        await page.getByRole('link', { name: t('nav.dashboard'), exact: true }).click();
+        await expect(page.getByText(t('dashboard.lowStockCount', { count: 8 }), { exact: false })).toBeVisible();
+        await expect(page.getByText(t('dashboard.negativeCount', { count: 1 }), { exact: false })).toBeVisible();
+      });
+
+      test('when the demo ends the shop is read-only until a plan is chosen; a paid plan restores it', async ({ page }) => {
+        const session = (await (await page.request.get('/api/v1/auth/me')).json()) as { memberships: Array<{ orgId: string }> };
+        const orgId = session.memberships[0].orgId;
+        const offer = (await (await page.request.get('/api/v1/plans')).json()) as { paymentsAvailable: boolean };
+        expect(offer.paymentsAvailable, 'the API must run with PAYMENT_PROVIDER=test (playwright.config.mts starts it that way)').toBe(true);
+
+        await asOwner(async (db) => {
+          // The demo ended an hour ago. Nothing ran to end it: the dates say so.
+          await db.query(
+            `UPDATE core.subscription SET period_start = now() - interval '6 days', period_end = now() - interval '1 hour', access_until = now() - interval '1 hour' WHERE org_id = $1 AND status = 'active'`,
+            [orgId],
+          );
+          // A paid plan with a price in force: a fixture, retired at the end. Real plans and prices wait for OD-007.
+          await db.query(`INSERT INTO core.plan (code, kind, name, name_ta, status, grace_days, sort) VALUES ($1, 'paid', $2, $3, 'published', 3, 900)`, [testPlanCode, testPlanName.en, testPlanName.ta]);
+          await db.query(`INSERT INTO core.plan_entitlement (plan_code, module, feature, limit_value) VALUES ($1, 'ADMIN', 'branches', 5), ($1, 'POS', 'terminals_per_branch', 2), ($1, 'ADMIN', 'users', 25)`, [testPlanCode]);
+          await db.query(`INSERT INTO core.plan_price (plan_code, period, amount, effective_from, source) VALUES ($1, 'monthly', 499.00, current_date, $2)`, [testPlanCode, FIXTURE_SOURCE]);
+        });
+
+        try {
+          // The shop says the demo has ended; everything can still be read.
+          await page.goto('/app');
+          const notice = page.locator('.shell__notice');
+          await expect(notice).toHaveClass(/shell__notice--stop/);
+          await expect(notice).toContainText(t('account.demoEnded'));
+          await page.getByRole('link', { name: t('nav.products'), exact: true }).click();
+          await expect(page.getByRole('row').filter({ hasText: 'Ponni Rice' })).toHaveCount(1);
+
+          // A change is refused in plain words.
+          await page.getByRole('link', { name: t('nav.terminals'), exact: true }).click();
+          await page.getByRole('button', { name: t('terminals.add'), exact: true }).click();
+          await page.getByLabel(t('terminals.name'), { exact: true }).fill(`${t('nav.terminals')} 9`);
+          await page.getByLabel(t('terminals.code'), { exact: true }).fill('T9');
+          await page.getByRole('button', { name: t('common.create'), exact: true }).click();
+          await expect(page.locator('.ws-banner--error')).toHaveText(t('account.readOnlyAction'));
+          await page.screenshot({ path: test.info().outputPath(`11-read-only-${lang}.png`), fullPage: true });
+          await page.getByRole('button', { name: t('common.cancel'), exact: true }).click();
+
+          // From the notice to the plan page: the demo is over, the paid plan is on offer with its price.
+          await notice.getByRole('link', { name: t('account.seePlans'), exact: true }).click();
+          await expectPath(page, '/app/subscription');
+          await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('subscription.title'));
+          const current = page.locator('.current');
+          await expect(current).toContainText(demoPlanName[lang]);
+          await expect(current).toContainText(t('subscription.state.read_only'));
+          const planCard = page.getByRole('article').filter({ hasText: testPlanName[lang] });
+          await expect(planCard).toContainText('₹499');
+          await expect(planCard).toContainText(t('subscription.monthly'));
+          const choose = page.getByRole('button', { name: `${t('subscription.choose')}: ${testPlanName[lang]}, ${t('subscription.monthly')}`, exact: true });
+
+          // A payment that fails changes nothing.
+          await choose.click();
+          await expect(page.getByRole('heading', { name: t('subscription.test.title'), exact: true })).toBeVisible();
+          await page.getByRole('button', { name: t('subscription.test.fail'), exact: true }).click();
+          await expect(page.getByText(t('subscription.failed'), { exact: true })).toBeVisible();
+          await expect(current).toContainText(t('subscription.state.read_only'));
+
+          // A confirmed payment activates the plan: the notice goes, the plan is current.
+          await choose.click();
+          await expect(page.getByRole('heading', { name: t('subscription.test.title'), exact: true })).toBeVisible();
+          await page.screenshot({ path: test.info().outputPath(`12-test-payment-${lang}.png`), fullPage: true });
+          await page.getByRole('button', { name: t('subscription.test.succeed'), exact: true }).click();
+          await expect(page.getByText(t('subscription.activated'), { exact: true })).toBeVisible();
+          await expect(current).toContainText(testPlanName[lang]);
+          await expect(current).toContainText(t('subscription.state.full'));
+          await expect(notice).toHaveCount(0);
+          await page.screenshot({ path: test.info().outputPath(`13-plan-${lang}.png`), fullPage: true });
+
+          // Changes work again, within the paid plan's limits (two counters a branch).
+          await page.getByRole('link', { name: t('nav.terminals'), exact: true }).click();
+          await page.getByRole('button', { name: t('terminals.add'), exact: true }).click();
+          await page.getByLabel(t('terminals.name'), { exact: true }).fill(`${t('nav.terminals')} 9`);
+          await page.getByLabel(t('terminals.code'), { exact: true }).fill('T9');
+          await page.getByRole('button', { name: t('common.create'), exact: true }).click();
+          await expect(page.locator('.code-card__label')).toContainText(`${t('nav.terminals')} 9`);
+
+          // While the plan is on offer the public pages show it with its price; choosing it leads a signed-in owner to the plan page.
+          await page.goto(pricing);
+          await hydrated(page);
+          const tile = page.locator('.tiles .tile').filter({ hasText: testPlanName[lang] });
+          await expect(tile).toContainText('₹499');
+          await expect(tile).toContainText(e('entry.pricing.perMonth'));
+          await page.screenshot({ path: test.info().outputPath(`14-plans-with-price-${lang}.png`), fullPage: true });
+          await tile.getByRole('link', { name: e('entry.pricing.choose'), exact: true }).click();
+          await expectPath(page, '/start');
+          await page.getByRole('button', { name: e('start.paid.cta'), exact: true }).click();
+          await expectPath(page, '/app/subscription');
+        } finally {
+          await asOwner((db) => db.query(`UPDATE core.plan SET status = 'retired' WHERE code = $1`, [testPlanCode]));
+        }
+      });
     });
 
-    test('the owner records opening stock, wastage and a count; low and negative stock are visible', async ({ page }) => {
-      await page.goto('/');
-      await page.getByRole('link', { name: t('nav.stock'), exact: true }).click();
-      await expect(page).toHaveURL(/\/stock$/);
+    test('setup explains a demo that was already used, and closed sign-up', async ({ page }) => {
+      await signIn(page, setupPhone);
+      await expectPath(page, '/setup');
+      await page.getByLabel(t('setup.tradeName'), { exact: true }).fill(shop.en);
+      await page.getByLabel(t('setup.legalName'), { exact: true }).fill(shop.en);
 
-      // The imported dal (reorder level 5, nothing on hand) is low.
-      const dal = page.getByRole('row').filter({ hasText: 'Toor Dal' }).first();
-      await expect(dal).toContainText(t('stock.low'));
+      // The API's own refusals (covered in the API tests) are answered here to show the words the owner reads.
+      await page.route('**/api/v1/organisations', (route) => route.fulfill({ status: 409, json: { message: 'This mobile number has already used its demo', code: 'DEMO_ALREADY_USED' } }));
+      await page.getByRole('button', { name: t('setup.create'), exact: true }).click();
+      await expect(page.locator('.ws-banner--error')).toHaveText(t('setup.error.demoUsed'));
 
-      // Opening stock 12 kg → OK.
-      await dal.getByRole('button', { name: t('stock.adjust'), exact: true }).click();
-      await page.getByLabel(t('stock.reason'), { exact: true }).selectOption('opening');
-      await page.getByLabel(t('stock.quantity'), { exact: true }).fill('12');
-      await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
-      await expect(dal.getByRole('cell', { name: '12', exact: true })).toBeVisible();
-      await expect(dal).toContainText(t('stock.ok'));
-
-      // Wastage 1.5 → 10.5; a count of 10 → 10.
-      await dal.getByRole('button', { name: t('stock.adjust'), exact: true }).click();
-      await page.getByLabel(t('stock.reason'), { exact: true }).selectOption('wastage');
-      await page.getByLabel(t('stock.quantity'), { exact: true }).fill('1.5');
-      await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
-      await expect(dal.getByRole('cell', { name: '10.5', exact: true })).toBeVisible();
-      await dal.getByRole('button', { name: t('stock.adjust'), exact: true }).click();
-      await page.getByLabel(t('stock.reason'), { exact: true }).selectOption('count');
-      await page.getByLabel(t('stock.quantity'), { exact: true }).fill('10');
-      await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
-      await expect(dal.getByRole('cell', { name: '10', exact: true })).toBeVisible();
-
-      // Blocking refuses a movement below zero; warning allows it and marks the item.
-      await page.getByLabel(t('stock.negativeMode'), { exact: true }).selectOption('block');
-      await dal.getByRole('button', { name: t('stock.adjust'), exact: true }).click();
-      await page.getByLabel(t('stock.reason'), { exact: true }).selectOption('wastage');
-      await page.getByLabel(t('stock.quantity'), { exact: true }).fill('100');
-      await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
-      await expect(page.getByText(t('stock.error.negative'), { exact: true })).toBeVisible();
-      await page.getByLabel(t('stock.negativeMode'), { exact: true }).selectOption('warn');
-      await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
-      await expect(dal).toContainText(t('stock.negative'));
-      await expect(dal.getByRole('cell', { name: '−90', exact: true })).toBeVisible();
-
-      // The ledger explains every change, newest first.
-      await dal.getByRole('button', { name: t('stock.history'), exact: true }).click();
-      const history = page.locator('table.history');
-      await expect(history.getByRole('row')).toHaveCount(5); // header + 4 movements
-      await expect(history).toContainText(t('stock.reason.opening'));
-      await expect(history).toContainText('+12');
-      await expect(history).toContainText('−100');
-      await page.screenshot({ path: test.info().outputPath(`10-stock-${lang}.png`), fullPage: true });
-
-      // The dashboard counts the items at or below their reorder level and the negative one.
-      await page.getByRole('link', { name: t('nav.dashboard'), exact: true }).click();
-      await expect(page.getByText(t('dashboard.lowStockCount', { count: 8 }), { exact: false })).toBeVisible();
-      await expect(page.getByText(t('dashboard.negativeCount', { count: 1 }), { exact: false })).toBeVisible();
-    });
+      await page.unroute('**/api/v1/organisations');
+      await page.route('**/api/v1/organisations', (route) => route.fulfill({ status: 403, json: { message: 'New sign-ups are not open', code: 'SIGNUP_CLOSED' } }));
+      await page.getByRole('button', { name: t('setup.create'), exact: true }).click();
+      await expect(page.locator('.ws-banner--error')).toHaveText(t('setup.error.closed'));
     });
 
     test('sign-in works with the keyboard alone and shows a visible focus ring', async ({ page }) => {
       await page.goto('/sign-in');
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('signIn.title')); // rendered before the first key
+      await page.keyboard.press('Tab'); // the wordmark: a link back to the introduction
+      await expect(page.getByRole('link', { name: t('app.name'), exact: true })).toBeFocused();
       await page.keyboard.press('Tab'); // language toggle
       await expect(page.getByRole('button', { name: t('common.language'), exact: true })).toBeFocused();
       await page.keyboard.press('Tab'); // phone
@@ -332,7 +664,7 @@ for (const lang of LANGS) {
       await expect
         .poll(() => page.evaluate(() => getComputedStyle(document.activeElement as Element).outlineStyle))
         .toBe('solid');
-      await page.keyboard.type(keyboardPhone); // a fresh number: the owner's has used its hourly OTP budget
+      await page.keyboard.type(keyboardPhone); // a fresh number: the owner's has used part of its hourly OTP budget
       await page.keyboard.press('Tab'); // send code
       await expect(page.getByRole('button', { name: t('signIn.sendCode'), exact: true })).toBeFocused();
       await page.keyboard.press('Enter');

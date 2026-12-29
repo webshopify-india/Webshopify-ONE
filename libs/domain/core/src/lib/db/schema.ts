@@ -11,9 +11,11 @@
 import { sql } from 'drizzle-orm';
 import {
   boolean,
+  date,
   index,
   integer,
   jsonb,
+  numeric,
   pgSchema,
   primaryKey,
   text,
@@ -30,6 +32,11 @@ export const roleEnum = core.enum('role', ['owner', 'manager', 'cashier', 'accou
 export const terminalStatusEnum = core.enum('terminal_status', ['pending', 'active', 'deactivated']);
 export const releaseChannelEnum = core.enum('release_channel', ['alpha', 'beta', 'stable']);
 export const settingScopeEnum = core.enum('setting_scope', ['org', 'branch', 'terminal']);
+export const planKindEnum = core.enum('plan_kind', ['demo', 'paid']);
+export const planStatusEnum = core.enum('plan_status', ['draft', 'published', 'retired']);
+export const billingPeriodEnum = core.enum('billing_period', ['monthly', 'annual']);
+export const subscriptionStatusEnum = core.enum('subscription_status', ['active', 'converted', 'ended', 'cancelled']);
+export const paymentStatusEnum = core.enum('payment_status', ['created', 'succeeded', 'failed', 'expired']);
 
 const id = () => uuid('id').primaryKey().default(sql`uuidv7()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -110,6 +117,8 @@ export const user = core.table('user', {
   name: text('name').notNull(),
   preferredLanguage: text('preferred_language').notNull().default('ta'),
   status: text('status').notNull().default('active'),
+  /** One demo per person (ADR-012): set when the person's demo organisation is created. */
+  demoStartedAt: timestamp('demo_started_at', { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -165,6 +174,8 @@ export const entitlement = core.table(
     enabled: boolean('enabled').notNull().default(true),
     effectiveFrom: timestamp('effective_from', { withTimezone: true }).notNull().defaultNow(),
     effectiveTo: timestamp('effective_to', { withTimezone: true }),
+    /** The subscription that granted this row (ADR-012); NULL for rows written before 0007. */
+    subscriptionId: uuid('subscription_id'),
     createdAt: createdAt(),
   },
   (t) => [index('entitlement_org_module_idx').on(t.orgId, t.module)],
@@ -291,3 +302,104 @@ export type Branch = typeof branch.$inferSelect;
 export type Terminal = typeof terminal.$inferSelect;
 export type User = typeof user.$inferSelect;
 export type Membership = typeof membership.$inferSelect;
+
+// ---- accounts: plan catalogue, subscriptions, payment intents (ADR-012) --------
+
+/** A plan on offer. Platform data: read by every session, changed only by migration. */
+export const plan = core.table('plan', {
+  code: text('code').primaryKey(),
+  kind: planKindEnum('kind').notNull(),
+  name: text('name').notNull(),
+  nameTa: text('name_ta'),
+  status: planStatusEnum('status').notNull().default('draft'),
+  /** Length of a demo plan in days; null for paid plans. */
+  demoDays: integer('demo_days'),
+  /** Days of full access after a paid period ends. */
+  graceDays: integer('grace_days').notNull().default(0),
+  sort: integer('sort').notNull().default(0),
+  createdAt: createdAt(),
+});
+
+/** The limits a plan grants; copied to `entitlement` when a subscription starts. */
+export const planEntitlement = core.table(
+  'plan_entitlement',
+  {
+    planCode: text('plan_code')
+      .notNull()
+      .references(() => plan.code),
+    module: text('module').notNull(),
+    feature: text('feature').notNull(),
+    limitValue: integer('limit_value'),
+    enabled: boolean('enabled').notNull().default(true),
+  },
+  (t) => [primaryKey({ columns: [t.planCode, t.module, t.feature] })],
+);
+
+/** A plan's price for a billing period, with effective dates and the owner decision that approved it. */
+export const planPrice = core.table(
+  'plan_price',
+  {
+    id: id(),
+    planCode: text('plan_code')
+      .notNull()
+      .references(() => plan.code),
+    period: billingPeriodEnum('period').notNull(),
+    amount: numeric('amount', { precision: 12, scale: 2 }).notNull(),
+    currency: text('currency').notNull().default('INR'),
+    effectiveFrom: date('effective_from').notNull(),
+    effectiveTo: date('effective_to'),
+    source: text('source').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('plan_price_plan_period_idx').on(t.planCode, t.period, t.effectiveFrom)],
+);
+
+/** What an organisation has and until when; one active row per organisation. */
+export const subscription = core.table(
+  'subscription',
+  {
+    id: id(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organisation.id),
+    planCode: text('plan_code')
+      .notNull()
+      .references(() => plan.code),
+    kind: planKindEnum('kind').notNull(),
+    period: billingPeriodEnum('period'),
+    status: subscriptionStatusEnum('status').notNull().default('active'),
+    periodStart: timestamp('period_start', { withTimezone: true }).notNull().defaultNow(),
+    periodEnd: timestamp('period_end', { withTimezone: true }).notNull(),
+    /** Changes are allowed until this moment: the period end plus the plan's grace days. */
+    accessUntil: timestamp('access_until', { withTimezone: true }).notNull(),
+    paymentIntentId: uuid('payment_intent_id'),
+    createdBy: uuid('created_by').references(() => user.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('subscription_org_idx').on(t.orgId, t.createdAt)],
+);
+
+/** One attempt to pay for a plan; a confirmed intent activates the plan exactly once. */
+export const paymentIntent = core.table(
+  'payment_intent',
+  {
+    id: id(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organisation.id),
+    planCode: text('plan_code')
+      .notNull()
+      .references(() => plan.code),
+    period: billingPeriodEnum('period').notNull(),
+    amount: numeric('amount', { precision: 12, scale: 2 }).notNull(),
+    currency: text('currency').notNull().default('INR'),
+    provider: text('provider').notNull(),
+    providerRef: text('provider_ref'),
+    status: paymentStatusEnum('status').notNull().default('created'),
+    createdBy: uuid('created_by').references(() => user.id),
+    createdAt: createdAt(),
+    confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+  },
+  (t) => [index('payment_intent_org_idx').on(t.orgId, t.createdAt)],
+);

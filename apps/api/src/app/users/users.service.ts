@@ -14,6 +14,7 @@ import { PermissionsService } from '../auth/permissions.service';
 import { DB } from '../db/db.module';
 import { AuditService } from '../platform/audit.service';
 import { EntitlementsService } from '../platform/entitlements.service';
+import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import type { DeviceContext } from '../tenant/tenant-context';
 import { PIN_POLICY, generatePin, hashPin, pinRejection, verifyPin } from './pin';
 import { canManageRole, isRole, type Role } from './roles';
@@ -100,6 +101,7 @@ export class UsersService {
     private readonly permissions: PermissionsService,
     private readonly entitlements: EntitlementsService,
     private readonly audit: AuditService,
+    private readonly subscriptions: SubscriptionsService,
   ) {}
 
   /** Everyone with access to the organisation. Managers may look (core.user.view); owners see all. */
@@ -170,6 +172,9 @@ export class UsersService {
   async update(ctx: TenantContext, membershipId: string, patch: UpdateInput): Promise<PersonRow> {
     if (!UUID.test(membershipId)) throw new BadRequestException('membership id must be a UUID');
     await this.permissions.require(ctx, 'core.user.manage');
+    // A read-only account can still take access away (ADR-012): suspending a person is allowed, any other change is not.
+    const onlySuspends = patch.status === 'suspended' && patch.role === undefined && patch.branchScope === undefined;
+    if (!onlySuspends) await this.subscriptions.requireWrite(ctx);
     return withTenant(this.handle.db, ctx, async (tx) => {
       const actor = await this.actor(tx, ctx);
       const [target] = await tx.select().from(membership).where(and(eq(membership.id, membershipId), eq(membership.orgId, ctx.orgId)));

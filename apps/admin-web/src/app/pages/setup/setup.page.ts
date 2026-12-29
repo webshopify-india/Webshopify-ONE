@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { Router } from '@angular/router';
 import { ApiError, ApiService } from '../../core/api.service';
 import { I18nService } from '../../core/i18n.service';
+import { afterEntryUrl } from '../../core/intent';
 import { SessionStore } from '../../core/session.store';
 
 type GstScheme = 'regular' | 'composition' | 'unregistered';
@@ -137,16 +138,26 @@ export class SetupPage {
       });
       await this.session.load();
       this.session.select(created.organisation.id);
-      await this.router.navigateByUrl('/');
+      // A new shop starts as a demo; someone who asked for a paid plan goes on to choose it.
+      await this.router.navigateByUrl(afterEntryUrl());
     } catch (error) {
       if (error instanceof ApiError && error.errors.length) {
         this.fieldErrors.set(Object.fromEntries(error.errors.map((e) => [e.field, e.message])));
       } else {
-        this.error.set(error instanceof ApiError && error.status === 0 ? this.t('errors.network') : this.t('errors.generic'));
+        this.error.set(this.messageFor(error));
       }
     } finally {
       this.busy.set(false);
     }
+  }
+
+  private messageFor(error: unknown): string {
+    if (error instanceof ApiError) {
+      if (error.code === 'DEMO_ALREADY_USED') return this.t('setup.error.demoUsed');
+      if (error.code === 'SIGNUP_CLOSED') return this.t('setup.error.closed');
+      if (error.status === 0) return this.t('errors.network');
+    }
+    return this.t('errors.generic');
   }
 
   protected async signOut(): Promise<void> {

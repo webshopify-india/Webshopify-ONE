@@ -1,6 +1,6 @@
 # System Design: how Webshopify One works, end to end
 
-Status: Draft v1 for owner review · Owner: Founder (technical lead) · Last updated: 2026-12-30 · Decisions: OD-022, OD-023, ADR-011, ADR-012
+Status: Draft v1 for owner review; the entry site and accounts described here are built (WSO-028) · Owner: Founder (technical lead) · Last updated: 2026-12-30 · Decisions: OD-022, OD-023, ADR-011, ADR-012
 
 This is the map of the whole system: where a person arrives, how an account is created, what happens when a demo ends, how the billing counter and the shop's website connect, and where the data lives. Each part links to the document that holds its detail. Every part carries its state: **Built** (in the repository with tests), **In progress**, **Blocked** (waits for an owner decision) or **Planned** (with its milestone).
 
@@ -62,7 +62,7 @@ One sentence per box:
 
 | Part | What it does | State |
 | --- | --- | --- |
-| Entry site | Introduces the product in Tamil and English, shows the plans, starts an account | In progress (WSO-028) |
+| Entry site | Introduces the product in Tamil and English, shows the plans, starts an account | Built (WSO-028) |
 | Application | Where the owner, manager and accountant work: dashboard, counters, people, products, stock, subscription | Built for these areas (WSO-022 to WSO-026); billing, customers and reports follow |
 | API | Every rule and every piece of data goes through it | Built for the areas above |
 | Windows billing counter | Bills at the shop, with or without internet | Planned (M07); its registration and cashier PIN are built |
@@ -92,8 +92,18 @@ Addresses on `one.webshopify.in`:
 | `/app` | Dashboard | Yes | Not indexed |
 | `/app/terminals`, `/app/users`, `/app/products`, `/app/products/import`, `/app/stock`, `/app/subscription` | Counters, people, products, import, stock, plan and payment | Yes | Not indexed |
 | `/api/v1/…` | The API for the application, the billing counter and later the phone apps | By cookie or token | Not indexed |
+| Any other address | A page that says the address does not exist, with a way back home | No | Answered with HTTP 404; not indexed |
 
-Language: the public pages have one address per language, because a search engine needs an address to index. A first visit from a Tamil browser goes to `/ta`. Inside the application the language is the person's preference and follows them to any device (WSO-022).
+Language: the public pages have one address per language, because a search engine needs an address to index. The rules, in order:
+
+1. An address that names a language shows that language: `/ta` is always Tamil.
+2. The root address `/` follows the device: a language chosen earlier on this device, otherwise the browser's languages. A device that prefers Tamil is taken to `/ta`.
+3. The language link in the header goes to the other address and is remembered on the device, so `/` does not send the person back.
+4. Inside the application the language is the person's preference and follows them to any device (WSO-022). Reading a page in the other language does not change it; using a language control does.
+
+How search engines are kept out of everything that is not public: the four public pages are complete HTML with a canonical address and `hreflang` links; every other page is sent with the header `X-Robots-Tag: noindex, nofollow`, carries the same instruction in the page, and `robots.txt` keeps crawlers out of `/app`, `/setup` and `/api`. `sitemap.xml` lists the four public addresses with their language pairs.
+
+One known rough edge: rule 2 runs in the browser, so a Tamil browser opening `/` sees the English page for a moment before `/ta` appears. Deciding it at the gateway from the `Accept-Language` header removes that moment (launch checklist, item 13).
 
 ## 3. How a request travels
 
@@ -119,6 +129,8 @@ Who the API thinks is calling:
 | Payment gateway | Signature on the confirmation | The payment it confirms |
 
 Every database transaction carries the organisation's id, and PostgreSQL itself refuses rows of any other organisation (ADR-003). Detail: `Multi-Tenant-Architecture.md`, `Security-Architecture.md`.
+
+The web server answers only for host names it knows. `one.webshopify.in` is built in; any other name (a staging host, or `localhost` for a health check) is listed in the setting `NG_ALLOWED_HOSTS`. A request for any other host gets HTTP 400. The gateway must therefore pass the visitor's `Host` header through unchanged.
 
 ## 4. From visitor to a working shop: the 5-day demo
 
@@ -153,7 +165,7 @@ Rules:
 4. **The sign-in code** has six digits, lives ten minutes, allows five tries, and a number can ask for five codes an hour.
 5. **Sign-up can be closed** with one switch while existing accounts keep working (OD-025).
 
-State: In progress (WSO-028). Sign-in, shop setup and the limits are built (WSO-020 to WSO-022); the entry pages, the demo subscription and the days-left display are this task.
+State: Built (WSO-028), and exercised end to end in Tamil and in English by the browser suite: introduction, start page, sign-in, shop setup, a dashboard that shows "Demo: 5 days left". What a visitor reads on the introduction is limited to what the demo does today; everything else is listed separately as in development.
 
 ## 5. The life of an account
 
@@ -180,6 +192,8 @@ stateDiagram-v2
 | Export-only, Closed | Planned with OD-024 | | | |
 
 A renewal confirmed before a paid period ends simply moves the end date forward; the account stays in Paid.
+
+One exception to "no changes" in a read-only account: taking access away always works. The owner can deactivate a counter and suspend a person, so a lost counter PC or a departed employee can be cut off at any time. Giving access back is a change like any other.
 
 How the system knows: each organisation has one active **subscription** row with the date its period ends and the date until which changes are allowed. One small function turns that row and the clock into the state above; the API, the application and later the billing counter all use the same function, so they cannot disagree. Nothing has to run at midnight for a demo to end. Detail: ADR-012.
 
@@ -216,7 +230,7 @@ Rules:
 4. **The confirmation is applied once.** A repeated confirmation changes nothing.
 5. **Card and UPI details never reach our servers**; the owner pays on the gateway's page.
 
-State: the mechanism is in progress with a test provider that works only in development and CI (WSO-028). Real paid sign-up is **Blocked** (WSO-029) on two owner decisions: approved prices (OD-007) and the payment partner (OD-009). GST invoices to subscribers, renewals and reminders are planned for M11 (F-ADMIN-011).
+State: the mechanism is built and tested with a test provider that works only in development and CI and is refused in production (WSO-028): a failed payment changes nothing, a confirmed one activates the plan once and restores a read-only account. With no price in force and no provider configured, which is the state of production today, the pricing page, the start page and the plan page all say that paid plans are not open yet. Real paid sign-up is **Blocked** (WSO-029) on two owner decisions: approved prices (OD-007) and the payment partner (OD-009). GST invoices to subscribers, renewals and reminders are planned for M11 (F-ADMIN-011).
 
 ## 7. Signing in, roles and the counter
 
@@ -255,7 +269,7 @@ sequenceDiagram
 | Products | `/app/products` | Names in Tamil and English, unit, GST class by date, prices, barcode, search | Built |
 | Import | `/app/products/import` | Check a CSV, list errors by row, write all or nothing | Built |
 | Stock | `/app/stock` | A permanent history of every change, opening stock, wastage, counts, low stock | Built |
-| Plan and payment | `/app/subscription` | The plan, the days left, the plans on offer | In progress (WSO-028) |
+| Plan and payment | `/app/subscription` | The plan, its state and the days left; the plans on offer with their prices; choosing one | Built (WSO-028); real payment waits for WSO-029 |
 | Purchases, billing, customers and kadan, GST reports, website, online store | — | — | Planned (M06, M07, M08, M09, M10) |
 
 ## 9. The billing counter and sync (planned, M07)
@@ -299,14 +313,14 @@ flowchart TB
 | --- | --- |
 | Developer machine | Built: PostgreSQL and Valkey in Docker, the API and the web application run locally |
 | Continuous integration | Built: on every change, the checks, the browser suite in both languages and the backup drill run against a fresh database |
-| Staging and production | Waiting for the hosting decision (OD-008). Staging answers search engines with "do not index" |
+| Staging and production | Waiting for the hosting decision (OD-008). Staging answers search engines with "do not index" and names its host in `NG_ALLOWED_HOSTS`. The built web server was checked locally under the production host name: public pages 200, unknown addresses 404, other host names refused |
 
 ## 13. Built, blocked, next
 
 | Item | State | Needs |
 | --- | --- | --- |
 | Platform core, sign-in, people, catalogue, stock | Built | — |
-| Entry site, 5-day demo, account states | In progress (WSO-028) | — |
+| Entry site, 5-day demo, account states, plan page | Built (WSO-028) | — |
 | Paid sign-up with real money | Blocked (WSO-029) | Prices (OD-007), payment partner (OD-009) |
 | Public launch of `one.webshopify.in` | Blocked | Hosting and DNS (OD-008), SMS sender registration, legal texts (OD-026), opening date (OD-025), monitoring (OD-021) |
 | Customer website addresses | Blocked | The domain for customer websites (OD-011) |
@@ -327,3 +341,6 @@ flowchart TB
 | 9 | Error tracking and uptime alerts | Founder, then engineering | Waiting (OD-021) |
 | 10 | The feature list on the entry page matches what the release contains | Engineering at each release | Rule in force |
 | 11 | A link to the product from `www.webshopify.in` | Founder | After launch date |
+| 12 | Host names: the gateway passes `Host` through; staging and health-check names are set in `NG_ALLOWED_HOSTS` (production's is built in) | Engineering | With hosting (OD-008) |
+| 13 | The root address chooses the language at the gateway from `Accept-Language`, and addresses with a trailing slash go to the form without one | Engineering | With the gateway |
+| 14 | Brand assets for the entry site: favicon and the image shown when a link is shared | Founder | Needed; none is approved for publishing yet (OD-004) |

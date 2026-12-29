@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://one.webshopify.in/</loc>
+    <xhtml:link rel="alternate" hreflang="en-IN" href="https://one.webshopify.in/"/>
+    <xhtml:link rel="alternate" hreflang="ta-IN" href="https://one.webshopify.in/ta"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://one.webshopify.in/"/>
+  </url>
+  <url>
+    <loc>https://one.webshopify.in/ta</loc>
+    <xhtml:link rel="alternate" hreflang="en-IN" href="https://one.webshopify.in/"/>
+    <xhtml:link rel="alternate" hreflang="ta-IN" href="https://one.webshopify.in/ta"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://one.webshopify.in/"/>
+  </url>
+  <url>
+    <loc>https://one.webshopify.in/pricing</loc>
+    <xhtml:link rel="alternate" hreflang="en-IN" href="https://one.webshopify.in/pricing"/>
+    <xhtml:link rel="alternate" hreflang="ta-IN" href="https://one.webshopify.in/ta/pricing"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://one.webshopify.in/pricing"/>
+  </url>
+  <url>
+    <loc>https://one.webshopify.in/ta/pricing</loc>
+    <xhtml:link rel="alternate" hreflang="en-IN" href="https://one.webshopify.in/pricing"/>
+    <xhtml:link rel="alternate" hreflang="ta-IN" href="https://one.webshopify.in/ta/pricing"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://one.webshopify.in/pricing"/>
+  </url>
+</urlset>

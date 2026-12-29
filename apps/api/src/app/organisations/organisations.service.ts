@@ -1,19 +1,10 @@
 import { Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import {
-  branch,
-  membership,
-  organisation,
-  user,
-  withTenant,
-  withoutTenant,
-  type DbHandle,
-  type TenantContext,
-} from '@webshopify-one/core';
+import { branch, membership, organisation, user, withTenant, withoutTenant, type DbHandle, type TenantContext } from '@webshopify-one/core';
 import { eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { DB } from '../db/db.module';
 import { AuditService } from '../platform/audit.service';
-import { EntitlementsService } from '../platform/entitlements.service';
+import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { type BootstrapOrganisationInput, invoicePrefixFrom } from './bootstrap-input';
 
 @Injectable()
@@ -21,15 +12,18 @@ export class OrganisationsService {
   constructor(
     @Inject(DB) private readonly handle: DbHandle,
     private readonly audit: AuditService,
-    private readonly entitlements: EntitlementsService,
+    private readonly subscriptions: SubscriptionsService,
   ) {}
 
   /**
-   * Create an organisation with its main branch and trial entitlements; the
-   * signed-in person becomes the owner. The organisation id is generated here
-   * because row-level security needs the tenant context set before the first insert.
+   * Create an organisation with its main branch; the signed-in person becomes
+   * the owner and the organisation starts as a demo (ADR-012). The organisation
+   * id is generated here because row-level security needs the tenant context
+   * set before the first insert. If the person has already used their demo,
+   * the whole transaction rolls back.
    */
   async bootstrap(input: BootstrapOrganisationInput, ownerUserId: string) {
+    this.subscriptions.assertSignupOpen();
     const owner = await withoutTenant(this.handle.db, async (tx) => {
       const [person] = await tx.select().from(user).where(eq(user.id, ownerUserId));
       if (!person) throw new UnauthorizedException('Sign in required');
@@ -71,18 +65,19 @@ export class OrganisationsService {
         .returning();
 
       await tx.insert(membership).values({ orgId, userId: owner.id, role: 'owner' });
-      await this.entitlements.seedDefaults(tx, ctx);
+      const demo = await this.subscriptions.startDemo(tx, ctx, owner.id);
       await this.audit.record(tx, ctx, {
         entity: 'organisation',
         entityId: orgId,
         action: 'create',
-        after: { legalName: org.legalName, tradeName: org.tradeName, gstScheme: org.gstScheme, plan: 'trial' },
+        after: { legalName: org.legalName, tradeName: org.tradeName, gstScheme: org.gstScheme, plan: demo.planCode },
       });
 
       return {
         organisation: org,
         branch: main,
         owner: { id: owner.id, name: owner.name, phone: owner.phone },
+        subscription: { kind: 'demo' as const, planCode: demo.planCode, periodEnd: demo.periodEnd, daysLeft: demo.daysLeft },
       };
     });
   }

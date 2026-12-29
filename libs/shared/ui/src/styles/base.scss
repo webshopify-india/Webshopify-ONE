@@ -52,6 +52,27 @@ a {
   font-feature-settings: 'tnum' 1;
 }
 
+/* The first stop for the keyboard: hidden until it has focus, then on top of the page. */
+.skip-link {
+  position: absolute;
+  left: var(--space-2);
+  top: var(--space-2);
+  z-index: 10;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--brand-700);
+  font-weight: 600;
+  box-shadow: var(--shadow-2);
+  transform: translateY(-200%);
+}
+.skip-link:focus {
+  transform: none;
+}
+main:focus {
+  outline: none;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;

@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
 import { Public } from '../auth/public.decorator';
+import { AllowWhenReadOnly } from '../subscriptions/allow-read-only.decorator';
 import { requireTenant } from '../tenant/tenant-context';
 import { parseCreateTerminal, TerminalsService } from './terminals.service';
 
@@ -26,6 +27,8 @@ export class TerminalsController {
     return this.terminals.register(body);
   }
 
+  /** Takes access away, so it works in a read-only account too: a lost or stolen counter PC can always be cut off (ADR-012). */
+  @AllowWhenReadOnly()
   @Post(':id/deactivate')
   @HttpCode(200)
   deactivate(@Param('id') id: string, @Body() body: Record<string, unknown> | undefined) {

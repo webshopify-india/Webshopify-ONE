@@ -7,7 +7,14 @@ import { principalFromDevHeaders, setPrincipal } from '../tenant/tenant-context'
 import { AuthService } from './auth.service';
 import { IS_PUBLIC } from './public.decorator';
 
-export const SESSION_COOKIE = 'wso_session';
+/**
+ * The session cookie's name. In production the `__Host-` prefix makes browsers
+ * refuse any copy that carries a Domain attribute or lacks Secure, so no other
+ * site under the parent domain can plant or read it (ADR-011).
+ */
+export function sessionCookieName(production: boolean): string {
+  return production ? '__Host-wso_session' : 'wso_session';
+}
 
 /**
  * Global guard: resolves the principal for every request (session token,
@@ -17,6 +24,7 @@ export const SESSION_COOKIE = 'wso_session';
 @Injectable()
 export class AuthGuard implements CanActivate {
   private readonly devHeaders: boolean;
+  private readonly cookieName: string;
 
   constructor(
     private readonly auth: AuthService,
@@ -24,6 +32,7 @@ export class AuthGuard implements CanActivate {
     config: ConfigService,
   ) {
     this.devHeaders = config.get('TENANT_SOURCE') === 'dev-headers' && config.get('NODE_ENV') !== 'production';
+    this.cookieName = sessionCookieName(config.get('NODE_ENV') === 'production');
     this.auth.warnIfDevHeaders(this.devHeaders);
   }
 
@@ -33,7 +42,7 @@ export class AuthGuard implements CanActivate {
 
     let principal = await this.auth.resolve({
       authorization: headers['authorization'],
-      cookieToken: request.cookies?.[SESSION_COOKIE],
+      cookieToken: request.cookies?.[this.cookieName],
       orgHeader: headers['x-org-id'],
     });
     if (principal.kind === 'anonymous' && this.devHeaders) {

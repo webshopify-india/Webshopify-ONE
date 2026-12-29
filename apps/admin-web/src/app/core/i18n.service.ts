@@ -7,16 +7,20 @@ const KEY = 'wso.lang';
 /**
  * Runtime language. Tamil and English are equals: a first visit follows the
  * browser's languages (Tamil when any of them is Tamil, English otherwise).
- * A choice made with the toggle is kept on this device and, once signed in,
- * on the account (SessionStore), so another device starts the same way.
+ * A choice made with a language control is kept on this device and, once
+ * signed in, on the account (SessionStore), so another device starts the same
+ * way. Public pages have one address per language: they show theirs with
+ * `use()` and hand back to the device's choice with `leavePage()`.
  */
 @Injectable({ providedIn: 'root' })
 export class I18nService {
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly document = inject(DOCUMENT);
-  /** True once a language was chosen on this device (toggle, or an account preference applied). */
-  readonly chosen = signal(this.browser && isLang(localStorage.getItem(KEY)));
-  readonly lang = signal<Lang>(this.initial());
+  /** The language chosen on this device (a language control, or an account preference applied); null until one is. */
+  readonly choice = signal<Lang | null>(this.stored());
+  readonly chosen = computed(() => this.choice() !== null);
+  /** The language on screen now. */
+  readonly lang = signal<Lang>(this.preferred());
   readonly other = computed<Lang>(() => (this.lang() === 'ta' ? 'en' : 'ta'));
 
   constructor() {
@@ -27,16 +31,36 @@ export class I18nService {
     return translate(adminDictionaries, this.lang(), key, params);
   }
 
-  /** Use a language as an explicit choice, remembered on this device. */
-  set(lang: Lang): void {
+  /** Show a language now without making it the device's choice: a public page showing the language of its address. */
+  use(lang: Lang): void {
     this.lang.set(lang);
-    this.chosen.set(true);
-    if (this.browser) localStorage.setItem(KEY, lang);
     this.applyToDocument(lang);
+  }
+
+  /** Choose a language: shown now and remembered on this device. */
+  set(lang: Lang): void {
+    this.choice.set(lang);
+    if (this.browser) localStorage.setItem(KEY, lang);
+    this.use(lang);
   }
 
   toggle(): void {
     this.set(this.other());
+  }
+
+  /** Leaving a page that showed its own language: go back to the device's choice if there is one, otherwise keep reading as before. */
+  leavePage(): void {
+    const choice = this.choice();
+    if (choice && choice !== this.lang()) this.use(choice);
+  }
+
+  /** The language this device prefers: its choice, else the browser's; English when rendering on the server. */
+  preferred(): Lang {
+    const choice = this.choice();
+    if (choice) return choice;
+    if (!this.browser) return 'en';
+    const languages = navigator.languages?.length ? navigator.languages : [navigator.language];
+    return I18nService.fromBrowser(languages);
   }
 
   /** The language the browser asks for: Tamil if it is listed at all, English otherwise. */
@@ -44,12 +68,10 @@ export class I18nService {
     return languages.some((l) => /^ta(-|_|$)/i.test(l)) ? 'ta' : 'en';
   }
 
-  private initial(): Lang {
-    if (!this.browser) return 'en';
+  private stored(): Lang | null {
+    if (!this.browser) return null;
     const stored = localStorage.getItem(KEY);
-    if (isLang(stored)) return stored;
-    const languages = navigator.languages?.length ? navigator.languages : [navigator.language];
-    return I18nService.fromBrowser(languages);
+    return isLang(stored) ? stored : null;
   }
 
   private applyToDocument(lang: Lang): void {

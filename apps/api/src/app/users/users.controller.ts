@@ -1,4 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
+import { AllowWhenReadOnly } from '../subscriptions/allow-read-only.decorator';
 import { requireDevice, requireTenant } from '../tenant/tenant-context';
 import { parseInvite, parseUpdate, UsersService } from './users.service';
 
@@ -18,6 +19,8 @@ export class UsersController {
     return this.users.invite(requireTenant(), parseInvite(body));
   }
 
+  /** The service applies the read-only gate itself: suspending a person takes access away and always works; every other change needs a writable account. */
+  @AllowWhenReadOnly()
   @Patch(':id')
   update(@Param('id') id: string, @Body() body: unknown) {
     return this.users.update(requireTenant(), id, parseUpdate(body));
@@ -30,7 +33,8 @@ export class UsersController {
   }
 }
 
-/** Device side: a counter unlocks a staff identity with a PIN. */
+/** Device side: a counter unlocks a staff identity with a PIN. Identification, not a change, so it works in a read-only account too. */
+@AllowWhenReadOnly()
 @Controller('auth/pin')
 export class PinController {
   constructor(private readonly users: UsersService) {}

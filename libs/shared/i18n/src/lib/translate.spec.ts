@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { adminDictionaries } from './admin.dictionary';
+import { entryDictionaries } from './entry.dictionary';
 import { LANGS, formatInr, isLang, translate } from './translate';
 
 describe('translate', () => {
@@ -24,6 +25,29 @@ describe('translate', () => {
     expect(ta).toEqual(en);
     expect(LANGS).toEqual(['ta', 'en']);
     expect(isLang('ta') && isLang('en') && !isLang('hi')).toBe(true);
+  });
+});
+
+describe('entry dictionary', () => {
+  it('has every key in both languages and no empty string', () => {
+    expect(Object.keys(entryDictionaries.ta).sort()).toEqual(Object.keys(entryDictionaries.en).sort());
+    for (const lang of LANGS) {
+      for (const [key, value] of Object.entries(entryDictionaries[lang])) expect(value.trim().length, `${lang} ${key}`).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps the same placeholders in both languages', () => {
+    const placeholders = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort();
+    for (const dicts of [entryDictionaries, adminDictionaries]) {
+      for (const key of Object.keys(dicts.en)) expect(placeholders(dicts.ta[key]), key).toEqual(placeholders(dicts.en[key]));
+    }
+  });
+
+  it('names the demo length the same way everywhere it is written out', () => {
+    for (const key of ['entry.nav.start', 'entry.hero.cta', 'entry.how.title', 'entry.pricing.demo.title', 'entry.meta.description']) {
+      expect(entryDictionaries.en[key], key).toMatch(/5/);
+      expect(entryDictionaries.ta[key], key).toMatch(/5/);
+    }
   });
 });
 

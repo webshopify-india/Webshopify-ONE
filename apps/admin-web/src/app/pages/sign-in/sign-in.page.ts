@@ -1,8 +1,10 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { Router } from '@angular/router';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
 import { ApiError, ApiService } from '../../core/api.service';
 import { I18nService } from '../../core/i18n.service';
+import { afterEntryUrl } from '../../core/intent';
 import { SessionStore } from '../../core/session.store';
+import { publicPath } from '../../core/site';
 
 interface OtpRequested {
   challengeId: string;
@@ -13,12 +15,13 @@ interface OtpRequested {
 
 @Component({
   selector: 'ws-sign-in-page',
+  imports: [RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main class="auth">
       <section class="auth__panel">
         <header class="auth__brand">
-          <span class="auth__wordmark">{{ t('app.name') }}</span>
+          <a class="auth__wordmark" [routerLink]="homePath()">{{ t('app.name') }}</a>
           <button type="button" class="ws-btn ws-btn--ghost" (click)="i18n.toggle()" [attr.aria-label]="t('common.language')">
             {{ t('common.languageToggle') }}
           </button>
@@ -83,6 +86,7 @@ interface OtpRequested {
             <button type="button" class="ws-btn ws-btn--ghost" (click)="reset()">{{ t('signIn.changePhone') }}</button>
           </form>
         }
+        <p class="auth__new">{{ t('signIn.newHere') }} <a routerLink="/start">{{ t('signIn.createAccount') }}</a></p>
         <p class="auth__footer">{{ t('app.by') }}</p>
       </section>
     </main>
@@ -91,7 +95,8 @@ interface OtpRequested {
     .auth { min-height: 100vh; display: grid; place-items: center; padding: var(--space-6); background: var(--surface-2); }
     .auth__panel { width: min(440px, 100%); display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-8); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
     .auth__brand { display: flex; align-items: center; justify-content: space-between; }
-    .auth__wordmark { font-weight: 700; color: var(--brand-600); }
+    .auth__wordmark { font-weight: 700; color: var(--brand-600); text-decoration: none; }
+    .auth__new { font-size: 14px; line-height: 20px; color: var(--ink-muted); }
     .auth__title { font-size: 28px; line-height: 36px; font-weight: 600; }
     .auth__subtitle { color: var(--ink-muted); }
     .auth__code { font-size: 24px; letter-spacing: 0.3em; text-align: center; }
@@ -103,6 +108,8 @@ export class SignInPage {
   private readonly api = inject(ApiService);
   private readonly session = inject(SessionStore);
   private readonly router = inject(Router);
+  /** The introduction in the language on screen. */
+  protected readonly homePath = computed(() => publicPath('home', this.i18n.lang()));
 
   protected readonly step = signal<'phone' | 'code'>('phone');
   protected readonly phone = signal('');
@@ -153,7 +160,7 @@ export class SignInPage {
       await this.api.post('/auth/otp/verify', { challengeId: this.challengeId, code: this.code(), preferredLanguage: this.i18n.lang() });
       const signedIn = await this.session.load();
       if (!signedIn) throw new ApiError(401, 'not signed in');
-      await this.router.navigateByUrl(this.session.memberships().length ? '/' : '/setup');
+      await this.router.navigateByUrl(this.session.memberships().length ? afterEntryUrl() : '/setup');
     } catch (error) {
       this.error.set(this.messageFor(error, 'code'));
     } finally {

@@ -5,7 +5,9 @@ import { getReadyUrl, workspaceRoot } from '@nx/devkit';
 /**
  * Admin web end-to-end tests run against the real API and database:
  *  - the API from its built bundle (dist/apps/api/main.js, so `nx build api` first),
- *    configured through .env locally and job env in CI (console OTP sender);
+ *    configured through .env locally and job env in CI (console OTP sender), with the
+ *    development payment provider so a paid plan can be activated without a gateway
+ *    (the API refuses that provider when NODE_ENV is production);
  *  - the Angular dev server, whose proxy forwards /api to the API (apps/admin-web/proxy.conf.json).
  * Chromium only: the admin targets Chrome-class browsers and the POS ships in Electron.
  */
@@ -27,7 +29,7 @@ export default defineConfig({
       url: `http://127.0.0.1:${apiPort}/api/v1/health`,
       reuseExistingServer: true,
       cwd: workspaceRoot,
-      env: { PORT: String(apiPort) },
+      env: { PORT: String(apiPort), PAYMENT_PROVIDER: 'test' },
       timeout: 60_000,
     },
     {

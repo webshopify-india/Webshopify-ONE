@@ -33,7 +33,7 @@ import { SessionStore } from '../../core/session.store';
             @if (lowStock() !== null) {
               {{ t('dashboard.lowStockCount', { count: lowStock() ?? 0 }) }}
               @if (negative()) { · {{ t('dashboard.negativeCount', { count: negative() }) }} }
-              · <a routerLink="/stock">{{ t('dashboard.viewStock') }}</a>
+              · <a routerLink="/app/stock">{{ t('dashboard.viewStock') }}</a>
             } @else {
               {{ t('common.loading') }}
             }
@@ -54,14 +54,14 @@ import { SessionStore } from '../../core/session.store';
               <strong>{{ t('dashboard.step.terminal') }}</strong>
               <p class="ws-help">{{ t('dashboard.step.terminalHelp') }}</p>
             </div>
-            <a class="ws-btn ws-btn--primary" routerLink="/terminals">{{ t('dashboard.go') }}</a>
+            <a class="ws-btn ws-btn--primary" routerLink="/app/terminals">{{ t('dashboard.go') }}</a>
           </li>
           <li class="steps__item">
             <div>
               <strong>{{ t('dashboard.step.products') }}</strong>
               <p class="ws-help">{{ t('dashboard.step.productsHelp') }}</p>
             </div>
-            <a class="ws-btn ws-btn--primary" routerLink="/products/import">{{ t('dashboard.go') }}</a>
+            <a class="ws-btn ws-btn--primary" routerLink="/app/products/import">{{ t('dashboard.go') }}</a>
           </li>
           <li class="steps__item steps__item--soon">
             <strong>{{ t('dashboard.step.site') }}</strong>

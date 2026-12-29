@@ -1,8 +1,10 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { isLang, type Lang } from '@webshopify-one/i18n';
+import type { AccountView } from './account.types';
 import { ApiError, ApiService } from './api.service';
 import { I18nService } from './i18n.service';
 import { OrgContext } from './org-context';
+import { SessionHint } from './session-hint';
 
 export interface SessionUser {
   id: string;
@@ -27,12 +29,13 @@ interface MeResponse {
   selectedOrgId: string | null;
 }
 
-/** Signed-in state for the admin app: the person, their organisations and the selected one. */
+/** Signed-in state for the application: the person, their organisations, the selected one and its plan. */
 @Injectable({ providedIn: 'root' })
 export class SessionStore {
   private readonly api = inject(ApiService);
   private readonly org = inject(OrgContext);
   private readonly i18n = inject(I18nService);
+  private readonly hint = inject(SessionHint);
 
   readonly user = signal<SessionUser | null>(null);
   readonly memberships = signal<Membership[]>([]);
@@ -42,14 +45,16 @@ export class SessionStore {
     const id = this.selectedOrgId();
     return this.memberships().find((m) => m.orgId === id) ?? null;
   });
+  /** The selected organisation's plan and what the account may do right now (ADR-012). */
+  readonly account = signal<AccountView | null>(null);
 
   constructor() {
     // The language chosen on this device becomes the account's preference, so another device starts the same way.
     effect(() => {
       const user = this.user();
-      const lang = this.i18n.lang();
-      if (!user || !this.i18n.chosen() || user.preferredLanguage === lang) return;
-      untracked(() => void this.savePreferredLanguage(lang));
+      const choice = this.i18n.choice();
+      if (!user || !choice || user.preferredLanguage === choice) return;
+      untracked(() => void this.savePreferredLanguage(choice));
     });
   }
 
@@ -65,6 +70,8 @@ export class SessionStore {
       if (!current || !me.memberships.some((m) => m.orgId === current)) {
         this.org.select(me.memberships[0]?.orgId ?? null);
       }
+      this.hint.mark(true);
+      await this.refreshAccount();
       return true;
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
@@ -78,7 +85,22 @@ export class SessionStore {
   }
 
   select(orgId: string): void {
-    if (this.memberships().some((m) => m.orgId === orgId)) this.org.select(orgId);
+    if (!this.memberships().some((m) => m.orgId === orgId)) return;
+    this.org.select(orgId);
+    void this.refreshAccount();
+  }
+
+  /** Fetch the selected organisation's plan and state; called after loading, switching shops and paying. */
+  async refreshAccount(): Promise<void> {
+    if (!this.org.selectedOrgId()) {
+      this.account.set(null);
+      return;
+    }
+    try {
+      this.account.set(await this.api.get<AccountView>('/subscription'));
+    } catch {
+      this.account.set(null);
+    }
   }
 
   /** Display name of a membership in the current language. */
@@ -106,6 +128,8 @@ export class SessionStore {
   private clear(): void {
     this.user.set(null);
     this.memberships.set([]);
+    this.account.set(null);
     this.org.select(null);
+    this.hint.mark(false);
   }
 }

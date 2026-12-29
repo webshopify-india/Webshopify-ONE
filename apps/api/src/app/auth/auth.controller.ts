@@ -2,20 +2,25 @@ import { Body, Controller, Get, HttpCode, Patch, Post, Req, Res } from '@nestjs/
 import { ConfigService } from '@nestjs/config';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { getPrincipal, requireUser } from '../tenant/tenant-context';
-import { SESSION_COOKIE } from './auth.guard';
+import { AllowWhenReadOnly } from '../subscriptions/allow-read-only.decorator';
+import { sessionCookieName } from './auth.guard';
 import { AuthService } from './auth.service';
 import { Public } from './public.decorator';
 import { TTL } from './tokens';
 
+/** Signing in and out and a person's own profile work whatever state the account is in. */
+@AllowWhenReadOnly()
 @Controller('auth')
 export class AuthController {
   private readonly secureCookies: boolean;
+  private readonly cookieName: string;
 
   constructor(
     private readonly auth: AuthService,
     config: ConfigService,
   ) {
     this.secureCookies = config.get('NODE_ENV') === 'production';
+    this.cookieName = sessionCookieName(this.secureCookies);
   }
 
   /** Send a one-time code to a phone. Rate-limited per number. */
@@ -36,7 +41,7 @@ export class AuthController {
       ip: request.ip,
       preferredLanguage: body?.['preferredLanguage'],
     });
-    reply.setCookie(SESSION_COOKIE, signedIn.token, {
+    reply.setCookie(this.cookieName, signedIn.token, {
       httpOnly: true,
       sameSite: 'lax',
       secure: this.secureCookies,
@@ -51,7 +56,7 @@ export class AuthController {
   async logout(@Res({ passthrough: true }) reply: FastifyReply) {
     const principal = getPrincipal();
     if (principal.sessionId) await this.auth.logout(principal.sessionId);
-    reply.clearCookie(SESSION_COOKIE, { path: '/' });
+    reply.clearCookie(this.cookieName, { path: '/', httpOnly: true, sameSite: 'lax', secure: this.secureCookies });
   }
 
   /** The signed-in person, their organisations and the one selected for this request. */

@@ -22,7 +22,7 @@ const PREVIEW = 10;
       <section class="ws-card ws-stack">
         <div class="ws-row">
           <a class="ws-btn ws-btn--secondary" href="samples/catalogue-sample.csv" download>{{ t('import.sample') }}</a>
-          <a class="ws-btn ws-btn--ghost" routerLink="/products">{{ t('products.title') }}</a>
+          <a class="ws-btn ws-btn--ghost" routerLink="/app/products">{{ t('products.title') }}</a>
         </div>
         <p class="ws-help">{{ t('import.columns') }}</p>
         <div class="ws-field">
@@ -188,6 +188,7 @@ export class ImportPage implements OnInit {
 
   private messageFor(error: unknown): string {
     if (error instanceof ApiError) {
+      if (error.code === 'ACCOUNT_READ_ONLY') return this.t('account.readOnlyAction');
       if (error.status === 0) return this.t('errors.network');
       if (error.status === 403) return this.t('errors.forbidden');
       if (error.message) return error.message;

@@ -48,3 +48,16 @@ Rules that follow:
 - The application's addresses move under `/app` (for example `/app/stock`).
 - The corporate website (`www.webshopify.in`, a separate repository) links to the product's home; nothing else changes there.
 - Launch needs, outside this decision: the DNS record and hosting (OD-008), the SMS sender for sign-in codes, legal texts (OD-026), a share image approved for the brand, and the opening date for public sign-up (OD-025).
+
+## Implementation notes (WSO-028, 2026-12-30)
+
+Details settled while building. They refine the decision and do not change it.
+
+1. **Public pages are prerendered**, one file per language address (`/`, `/ta`, `/pricing`, `/ta/pricing`). Each carries its title, description, canonical address, the `hreflang` pair with `x-default` on the English address, and Open Graph tags; the home page also describes the site as `WebSite` structured data. Paid plans on the plans page are read from the API after the page loads, so no price is ever baked into a file.
+2. **Language.** An address that names a language always shows it. The root address follows the device: a language chosen earlier on the device, otherwise the browser's languages. A language is remembered only when a language control is used, never because a page was opened. This runs in the browser today (ISS-025); the gateway takes it over when hosting exists.
+3. **Everything that is not public is kept out of search results three ways**: the response header `X-Robots-Tag: noindex, nofollow`, the same instruction in the page, and `robots.txt` for `/app`, `/setup` and `/api`.
+4. **An address that does not exist is answered with HTTP 404** and a page that says so in the visitor's language. Old application addresses such as `/stock` are not redirected: nothing was released under them.
+5. **The web server answers only for host names it knows** (ISS-022). `one.webshopify.in` is built in; any other name is listed in `NG_ALLOWED_HOSTS`. The gateway passes the `Host` header through unchanged and forwards no proxy headers the web server needs to trust.
+6. **Page titles and the keyboard.** A route names a dictionary key as its title; pages behind sign-in get that title in the language on screen. Public pages and the application frame begin with a skip link whose address is the page's own, so it works before scripts load.
+7. **Size, measured on the production build**: the home page is 33 kB of HTML (6 kB compressed); the script for the first load is 359 kB (108 kB compressed), shared with the application. Splitting the public pages' script from the application's is possible later and is not needed for the pages to be read: they are complete without it.
+

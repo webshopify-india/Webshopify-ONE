@@ -291,6 +291,7 @@ export class StockPage implements OnInit {
 
   private messageFor(error: unknown): string {
     if (error instanceof ApiError) {
+      if (error.code === 'ACCOUNT_READ_ONLY') return this.t('account.readOnlyAction');
       if (error.code === 'NEGATIVE_STOCK') return this.t('stock.error.negative');
       if (error.code === 'ADJUSTMENT_DECIMALS') return Number(error.details['decimals']) === 0 ? this.t('stock.error.whole') : this.t('stock.error.decimals', { decimals: Number(error.details['decimals']) });
       if (error.code === 'ADJUSTMENT_ZERO') return this.t('stock.error.zero');

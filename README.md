@@ -8,7 +8,7 @@ Webshopify One is a proposed business operating system for Indian micro, small a
 
 ## The product's home
 
-`one.webshopify.in` is the product's home (OD-022): the introduction in Tamil and English, sign-in and the application all start there. A visitor can start a **5-day demo** or choose a paid plan (OD-023). The address is not live yet: hosting, the payment partner and prices are open owner decisions. How everything fits together, with diagrams: [`Docs/Architecture/System-Design.md`](Docs/Architecture/System-Design.md).
+`one.webshopify.in` is the product's home (OD-022): the introduction in Tamil and English, sign-in and the application all start there. A visitor can start a **5-day demo** or choose a paid plan (OD-023). The entry site, the 5-day demo and the plan page are built in this repository and tested in both languages (WSO-028). The address is not live yet: hosting, the payment partner and prices are open owner decisions, and until the last two are taken no paid plan can be bought. How everything fits together, with diagrams: [`Docs/Architecture/System-Design.md`](Docs/Architecture/System-Design.md).
 
 ## Releases
 

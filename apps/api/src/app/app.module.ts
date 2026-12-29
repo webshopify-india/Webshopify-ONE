@@ -9,6 +9,7 @@ import { ObservabilityModule } from './observability/observability.module';
 import { OrganisationsModule } from './organisations/organisations.module';
 import { PlatformModule } from './platform/platform.module';
 import { SettingsModule } from './settings/settings.module';
+import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { TerminalsModule } from './terminals/terminals.module';
 import { UsersModule } from './users/users.module';
 
@@ -19,6 +20,7 @@ import { UsersModule } from './users/users.module';
     DbModule,
     PlatformModule,
     AuthModule,
+    SubscriptionsModule,
     HealthModule,
     OrganisationsModule,
     TerminalsModule,

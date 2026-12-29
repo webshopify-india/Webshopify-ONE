@@ -25,6 +25,8 @@ node_modules/
 # Secrets are never committed
 .env
 .env.*
+# The example lists every setting with development placeholders only; it is tracked.
+!.env.example
 *.pem
 *.key
 

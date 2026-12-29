@@ -1,0 +1,8 @@
+# Webshopify One: the introduction and plans are public; the application is not.
+User-agent: *
+Disallow: /api/
+Disallow: /app
+Disallow: /setup
+Allow: /
+
+Sitemap: https://one.webshopify.in/sitemap.xml

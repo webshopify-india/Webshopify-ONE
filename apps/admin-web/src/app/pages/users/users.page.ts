@@ -313,6 +313,7 @@ export class UsersPage implements OnInit {
 
   private messageFor(error: unknown): string {
     if (error instanceof ApiError) {
+      if (error.code === 'ACCOUNT_READ_ONLY') return this.t('account.readOnlyAction');
       const byCode: Record<string, string> = {
         ALREADY_MEMBER: 'users.error.alreadyMember',
         ROLE_NOT_ALLOWED: 'users.error.roleNotAllowed',

@@ -242,6 +242,7 @@ export class TerminalsPage implements OnInit {
 
   private messageFor(error: unknown): string {
     if (error instanceof ApiError) {
+      if (error.code === 'ACCOUNT_READ_ONLY') return this.t('account.readOnlyAction');
       if (error.status === 0) return this.t('errors.network');
       if (error.errors.length) return error.errors.map((e) => `${e.field}: ${e.message}`).join(' · ');
       if (error.message) return error.message;

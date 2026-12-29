@@ -9,6 +9,7 @@ import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fa
 import { Test } from '@nestjs/testing';
 import { auditLog, createDb, withTenant } from '@webshopify-one/core';
 import { eq, sql } from 'drizzle-orm';
+import pg from 'pg';
 import { Writable } from 'node:stream';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fastifyOptions, installRequestHooks } from './observability/fastify-setup';
@@ -30,7 +31,7 @@ describe.skipIf(!hasDb)('API end to end', () => {
   const phoneB = `8${suffix}0`.slice(0, 10).padEnd(10, '2');
 
   type Json = Record<string, unknown>;
-  const call = async (method: 'GET' | 'POST' | 'PATCH', url: string, body?: unknown, headers: Record<string, string> = {}) => {
+  const call = async (method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: string, body?: unknown, headers: Record<string, string> = {}) => {
     const response = await app.inject({ method, url: `/api/v1${url}`, payload: body as Json | undefined, headers });
     const json: Json = response.body ? (JSON.parse(response.body) as Json) : {};
     return { status: response.statusCode, json, headers: response.headers };
@@ -49,7 +50,9 @@ describe.skipIf(!hasDb)('API end to end', () => {
   beforeAll(async () => {
     process.env['AUTH_SECRET'] = process.env['AUTH_SECRET'] || 'test-secret-not-for-production';
     process.env['OTP_PROVIDER'] = 'console';
+    process.env['PAYMENT_PROVIDER'] = 'test';
     delete process.env['TENANT_SOURCE'];
+    delete process.env['SIGNUP_MODE'];
     const { AppModule } = await import('./app.module');
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter(fastifyOptions({ level: 'info', stream: logSink })));
@@ -445,6 +448,217 @@ describe.skipIf(!hasDb)('API end to end', () => {
     expect((await adjust({ variantId: riceVariant, reason: 'opening', quantity: 1 }, authS)).status).toBe(403);
     const d = await signIn(`6${suffix}9`);
     expect(((await call('GET', '/inventory/levels?q=Ponni', undefined, { authorization: `Bearer ${d.token}` })).json as unknown as Json[]).length).toBe(0);
+  });
+
+  /** Move the active subscription's dates instead of waiting days: hours from now for the period end and for the end of access. */
+  const shiftActiveSubscription = async (orgId: string, endInHours: number, accessInHours: number) => {
+    const handle = createDb(process.env['DATABASE_URL'] as string, { max: 1 });
+    try {
+      await withTenant(handle.db, { orgId }, async (tx) => {
+        await tx.execute(sql`UPDATE core.subscription SET period_start = now() - interval '40 days', period_end = now() + ${endInHours} * interval '1 hour', access_until = now() + ${accessInHours} * interval '1 hour' WHERE org_id = ${orgId} AND status = 'active'`);
+        await tx.execute(sql`UPDATE core.entitlement SET effective_to = now() + ${accessInHours} * interval '1 hour' WHERE subscription_id = (SELECT id FROM core.subscription WHERE org_id = ${orgId} AND status = 'active')`);
+      });
+    } finally {
+      await handle.close();
+    }
+  };
+  const phoneE = `9${suffix}5`;
+
+  it('starts every organisation as a 5-day demo, one per person, and turns it read-only when the demo ends', async () => {
+    // The entry site reads the offer without signing in.
+    const offer = await call('GET', '/plans');
+    expect(offer.status).toBe(200);
+    expect(offer.json['signupOpen']).toBe(true);
+    expect(offer.json['demo']).toMatchObject({ code: 'DEMO', name: 'Five-day demo', days: 5 });
+
+    const e = await signIn(phoneE);
+    const auth = { authorization: `Bearer ${e.token}` };
+    const created = await call('POST', '/organisations', { legalName: 'Demo Stores', tradeName: 'Demo Stores', gstScheme: 'unregistered' }, auth);
+    expect(created.status).toBe(201);
+    expect(created.json['subscription']).toMatchObject({ kind: 'demo', planCode: 'DEMO', daysLeft: 5 });
+    const orgE = (created.json['organisation'] as Json)['id'] as string;
+    const branchId = (created.json['branch'] as Json)['id'] as string;
+
+    const account = await call('GET', '/subscription', undefined, auth);
+    expect(account.status).toBe(200);
+    expect(account.json['access']).toEqual({ state: 'full', reason: 'ACTIVE', canWrite: true, daysLeft: 5 });
+    expect(account.json['subscription']).toMatchObject({ kind: 'demo', planCode: 'DEMO', planName: 'Five-day demo', status: 'active' });
+
+    // One demo per person: a second organisation is refused and nothing is left behind.
+    const second = await call('POST', '/organisations', { legalName: 'Second Stores', tradeName: 'Second Stores', gstScheme: 'unregistered' }, auth);
+    expect(second.status).toBe(409);
+    expect(second.json['code']).toBe('DEMO_ALREADY_USED');
+    expect(((await call('GET', '/auth/me', undefined, auth)).json['memberships'] as unknown[]).length).toBe(1);
+
+    // While the demo runs, changes work.
+    const product = await call('POST', '/catalogue/products', { name: 'Salt', tax_class: 'GST5', selling_price: 20 }, auth);
+    expect(product.status).toBe(201);
+    const variantId = (product.json['variant'] as Json)['id'] as string;
+
+    // A counter and a cashier exist before the demo ends.
+    const counter = await call('POST', '/terminals', { branchId, code: 'T0', name: 'Counter 0' }, auth);
+    expect(counter.status).toBe(201);
+    const cashier = await call('POST', '/users', { name: 'Selvi', phone: `6${suffix}6`, role: 'cashier' }, auth);
+    expect(cashier.status).toBe(201);
+
+    // Five days later.
+    await shiftActiveSubscription(orgE, -24, -24);
+    const ended = await call('GET', '/subscription', undefined, auth);
+    expect(ended.json['access']).toEqual({ state: 'read_only', reason: 'DEMO_ENDED', canWrite: false, daysLeft: 0 });
+
+    // Signing in, looking and a person's own profile keep working.
+    expect((await call('GET', '/catalogue/products', undefined, auth)).status).toBe(200);
+    expect((await call('GET', '/auth/me', undefined, auth)).status).toBe(200);
+    expect((await call('PATCH', '/auth/me', { preferredLanguage: 'en' }, auth)).status).toBe(200);
+    // A fresh sign-in on another device works, sees the same read-only account, and can sign out again.
+    const otherDevice = await signIn(phoneE);
+    const otherAuth = { authorization: `Bearer ${otherDevice.token}` };
+    expect(((await call('GET', '/subscription', undefined, otherAuth)).json['access'] as Json)['state']).toBe('read_only');
+    expect((await call('POST', '/auth/logout', {}, otherAuth)).status).toBeLessThan(300);
+    expect((await call('GET', '/auth/me', undefined, otherAuth)).status).toBe(401);
+
+    // Every change to the shop is refused, with the reason.
+    const changes: Array<['POST' | 'PATCH' | 'PUT', string, Json]> = [
+      ['POST', '/catalogue/products', { name: 'Sugar', tax_class: 'GST5', selling_price: 44 }],
+      ['PATCH', `/catalogue/products/${product.json['id']}`, { selling_price: 21 }],
+      ['POST', '/catalogue/products/import', { mode: 'commit', rows: [{ name: 'Jaggery', tax_class: 'GST5', selling_price: '60' }] }],
+      ['POST', '/users', { name: 'Mani', phone: `6${suffix}7`, role: 'cashier' }],
+      ['POST', '/terminals', { branchId, code: 'T1', name: 'Counter 1' }],
+      ['PUT', '/settings/inventory.negative_stock', { value: 'block' }],
+      ['POST', '/inventory/adjustments', { branchId, variantId, reason: 'opening', quantity: 1 }],
+    ];
+    for (const [method, url, body] of changes) {
+      const refused = await call(method, url, body, auth);
+      expect(refused.status, `${method} ${url}`).toBe(403);
+      expect(refused.json['code'], `${method} ${url}`).toBe('ACCOUNT_READ_ONLY');
+      expect(refused.json['reason']).toBe('DEMO_ENDED');
+    }
+    // Taking access away always works: a lost counter PC can be cut off and a person suspended. Giving access back is a change.
+    const terminalId = (counter.json['terminal'] as Json)['id'] as string;
+    const cutOff = await call('POST', `/terminals/${terminalId}/deactivate`, { reason: 'PC lost' }, auth);
+    expect(cutOff.status).toBe(200);
+    const suspended = await call('PATCH', `/users/${cashier.json['membershipId']}`, { status: 'suspended' }, auth);
+    expect(suspended.status).toBe(200);
+    expect(suspended.json['status']).toBe('suspended');
+    for (const body of [{ status: 'active' }, { role: 'manager' }, { status: 'suspended', role: 'manager' }] as Json[]) {
+      const refused = await call('PATCH', `/users/${cashier.json['membershipId']}`, body, auth);
+      expect(refused.status, JSON.stringify(body)).toBe(403);
+      expect(refused.json['code'], JSON.stringify(body)).toBe('ACCOUNT_READ_ONLY');
+    }
+    expect(((await call('GET', '/catalogue/products?q=Sugar', undefined, auth)).json as unknown as Json[]).length).toBe(0);
+    expect((((await call('GET', `/catalogue/products/${product.json['id']}`, undefined, auth)).json['variant']) as Json)['sellingPrice']).toBe(20);
+  });
+
+  it.skipIf(!process.env['DATABASE_OWNER_URL'])('activates a paid plan once on a confirmed payment, restores a read-only account, and honours grace', async () => {
+    // A test plan with a test price: the catalogue is platform data, so the owner role inserts it. No real price exists (OD-007).
+    const planCode = `T${suffix}`;
+    const draftCode = `D${suffix}`; // not published
+    const unpricedCode = `N${suffix}`; // published, but no price approved
+    const owner = new pg.Client({ connectionString: process.env['DATABASE_OWNER_URL'] });
+    await owner.connect();
+    try {
+      await owner.query(`INSERT INTO core.plan (code, kind, name, name_ta, status, grace_days, sort) VALUES ($1, 'paid', 'Test Retail', 'சோதனை ரீடெய்ல்', 'published', 3, 900)`, [planCode]);
+      await owner.query(`INSERT INTO core.plan_entitlement (plan_code, module, feature, limit_value) VALUES ($1, 'ADMIN', 'branches', 5), ($1, 'POS', 'terminals_per_branch', 2), ($1, 'ADMIN', 'users', 25)`, [planCode]);
+      await owner.query(`INSERT INTO core.plan_price (plan_code, period, amount, effective_from, source) VALUES ($1, 'monthly', 100.00, current_date, 'test fixture, not a real price')`, [planCode]);
+      // Prices that are not in force: one that starts next month, one that ended yesterday.
+      await owner.query(
+        `INSERT INTO core.plan_price (plan_code, period, amount, effective_from, effective_to, source) VALUES ($1, 'annual', 1000.00, current_date + 30, NULL, 'test fixture, not a real price'), ($1, 'annual', 900.00, current_date - 60, current_date - 1, 'test fixture, not a real price')`,
+        [planCode],
+      );
+      await owner.query(`INSERT INTO core.plan (code, kind, name, status, sort) VALUES ($1, 'paid', 'Test Draft', 'draft', 901), ($2, 'paid', 'Test Unpriced', 'published', 902)`, [draftCode, unpricedCode]);
+      await owner.query(`INSERT INTO core.plan_price (plan_code, period, amount, effective_from, source) VALUES ($1, 'monthly', 50.00, current_date, 'test fixture, not a real price')`, [draftCode]);
+
+      const e = await signIn(phoneE);
+      const auth = { authorization: `Bearer ${e.token}` };
+      const current = await call('GET', '/organisations/current', undefined, auth);
+      const orgE = (current.json['organisation'] as Json)['id'] as string;
+      const branchId = (current.json['branches'] as Json[])[0]['id'] as string;
+      expect(((await call('GET', '/subscription', undefined, auth)).json['access'] as Json)['state']).toBe('read_only');
+
+      // The public offer shows the plan with its price in force, and that it can be bought.
+      const offer = await call('GET', '/plans');
+      expect(offer.json['paymentsAvailable']).toBe(true);
+      const offered = offer.json['plans'] as Json[];
+      expect(offered.find((p) => p['code'] === planCode)).toEqual({ code: planCode, name: 'Test Retail', nameTa: 'சோதனை ரீடெய்ல்', purchasable: true, prices: [{ period: 'monthly', amount: 100, currency: 'INR' }] });
+      // A plan that is not published is not shown; a published plan without a price in force is shown without a price and cannot be bought.
+      expect(offered.find((p) => p['code'] === draftCode)).toBeUndefined();
+      expect(offered.find((p) => p['code'] === unpricedCode)).toMatchObject({ prices: [], purchasable: false });
+
+      // What cannot be bought.
+      expect((await call('POST', '/subscription/checkout', { planCode: 'NOPE', period: 'monthly' }, auth)).json['code']).toBe('PLAN_NOT_AVAILABLE');
+      expect((await call('POST', '/subscription/checkout', { planCode: 'DEMO', period: 'monthly' }, auth)).json['code']).toBe('PLAN_NOT_AVAILABLE');
+      expect((await call('POST', '/subscription/checkout', { planCode, period: 'annual' }, auth)).json['code']).toBe('PRICE_NOT_AVAILABLE');
+      expect((await call('POST', '/subscription/checkout', { planCode: draftCode, period: 'monthly' }, auth)).json['code']).toBe('PLAN_NOT_AVAILABLE');
+      expect((await call('POST', '/subscription/checkout', { planCode: unpricedCode, period: 'monthly' }, auth)).json['code']).toBe('PRICE_NOT_AVAILABLE');
+      expect((await call('POST', '/subscription/checkout', { planCode, period: 'weekly' }, auth)).status).toBe(400);
+      expect((await call('POST', '/subscription/checkout', { planCode, period: 'monthly' })).status).toBe(401);
+
+      // A failed payment changes nothing, and a failed intent cannot be revived.
+      const first = await call('POST', '/subscription/checkout', { planCode, period: 'monthly' }, auth);
+      expect(first.status).toBe(201);
+      expect(first.json).toMatchObject({ planCode, period: 'monthly', amount: 100, currency: 'INR', provider: 'test', test: true });
+      const confirmFirst = `/subscription/checkout/${first.json['intentId']}/test-confirm`;
+      const failed = await call('POST', confirmFirst, { outcome: 'failed' }, auth);
+      expect(failed.json['status']).toBe('failed');
+      expect((failed.json['access'] as Json)['state']).toBe('read_only');
+      expect((await call('POST', confirmFirst, { outcome: 'succeeded' }, auth)).json['status']).toBe('failed');
+      expect((await call('POST', confirmFirst, { outcome: 'maybe' }, auth)).status).toBe(400);
+
+      // A confirmed payment activates the plan, once.
+      const second = await call('POST', '/subscription/checkout', { planCode, period: 'monthly' }, auth);
+      const confirmSecond = `/subscription/checkout/${second.json['intentId']}/test-confirm`;
+      const paid = await call('POST', confirmSecond, { outcome: 'succeeded' }, auth);
+      expect(paid.status).toBe(200);
+      expect(paid.json['status']).toBe('succeeded');
+      expect(paid.json['subscription']).toMatchObject({ kind: 'paid', planCode, period: 'monthly', status: 'active' });
+      expect(paid.json['access']).toMatchObject({ state: 'full', reason: 'ACTIVE', canWrite: true });
+      const daysLeft = (paid.json['access'] as Json)['daysLeft'] as number;
+      expect(daysLeft).toBeGreaterThanOrEqual(28);
+      expect(daysLeft).toBeLessThanOrEqual(31);
+      const again = await call('POST', confirmSecond, { outcome: 'succeeded' }, auth);
+      expect(again.json['status']).toBe('succeeded');
+      expect((again.json['history'] as Json[]).map((h) => `${h['kind']}:${h['status']}`)).toEqual(['paid:active', 'demo:converted']);
+
+      // Changes work again, under the paid plan's limits: two counters per branch, not one.
+      expect((await call('POST', '/catalogue/products', { name: 'Sugar', tax_class: 'GST5', selling_price: 44 }, auth)).status).toBe(201);
+      expect((await call('POST', '/terminals', { branchId, code: 'T1', name: 'Counter 1' }, auth)).status).toBe(201);
+      expect((await call('POST', '/terminals', { branchId, code: 'T2', name: 'Counter 2' }, auth)).status).toBe(201);
+      expect((await call('POST', '/terminals', { branchId, code: 'T3', name: 'Counter 3' }, auth)).json['code']).toBe('PLAN_LIMIT');
+
+      // Only an owner buys a plan.
+      expect((await call('POST', '/users', { name: 'Mani', phone: `6${suffix}8`, role: 'manager' }, auth)).status).toBe(201);
+      const manager = await signIn(`6${suffix}8`);
+      expect((await call('POST', '/subscription/checkout', { planCode, period: 'monthly' }, { authorization: `Bearer ${manager.token}`, 'x-org-id': orgE })).status).toBe(403);
+
+      // The period ends: three grace days with full use, then read-only until a renewal.
+      await shiftActiveSubscription(orgE, -24, 48);
+      expect((await call('GET', '/subscription', undefined, auth)).json['access']).toEqual({ state: 'grace', reason: 'GRACE', canWrite: true, daysLeft: 2 });
+      expect((await call('POST', '/catalogue/products', { name: 'Tea', tax_class: 'GST5', selling_price: 115 }, auth)).status).toBe(201);
+      await shiftActiveSubscription(orgE, -96, -1);
+      expect((await call('GET', '/subscription', undefined, auth)).json['access']).toEqual({ state: 'read_only', reason: 'SUBSCRIPTION_LAPSED', canWrite: false, daysLeft: 0 });
+      const lapsed = await call('POST', '/catalogue/products', { name: 'Coffee', tax_class: 'GST5', selling_price: 90 }, auth);
+      expect(lapsed.status).toBe(403);
+      expect(lapsed.json['reason']).toBe('SUBSCRIPTION_LAPSED');
+
+      const renewal = await call('POST', '/subscription/checkout', { planCode, period: 'monthly' }, auth);
+      const renewed = await call('POST', `/subscription/checkout/${renewal.json['intentId']}/test-confirm`, { outcome: 'succeeded' }, auth);
+      expect((renewed.json['access'] as Json)['state']).toBe('full');
+      expect((renewed.json['history'] as Json[]).map((h) => `${h['kind']}:${h['status']}`)).toEqual(['paid:active', 'paid:ended', 'demo:converted']);
+      expect((await call('POST', '/catalogue/products', { name: 'Coffee', tax_class: 'GST5', selling_price: 90 }, auth)).status).toBe(201);
+
+      // Each step left an audit row.
+      const handle = createDb(process.env['DATABASE_URL'] as string, { max: 1 });
+      try {
+        const keys = (await withTenant(handle.db, { orgId: orgE }, (tx) => tx.select({ entity: auditLog.entity, action: auditLog.action }).from(auditLog).where(eq(auditLog.orgId, orgE)))).map((r) => `${r.entity}:${r.action}`);
+        expect(keys.filter((k) => k === 'subscription:start').length).toBe(1);
+        expect(keys.filter((k) => k === 'subscription:activate').length).toBe(2);
+      } finally {
+        await handle.close();
+      }
+    } finally {
+      await owner.query(`UPDATE core.plan SET status = 'retired' WHERE code = ANY($1)`, [[planCode, draftCode, unpricedCode]]);
+      await owner.end();
+    }
   });
 
   it('starts a new account in the sign-up language and keeps later changes; Tamil and English only', async () => {
