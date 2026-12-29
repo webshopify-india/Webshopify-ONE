@@ -73,7 +73,7 @@ export class EntitlementsService {
       throw new ForbiddenException(`${module}.${feature} is not included in this organisation's plan`);
     }
     if (row.limitValue !== null && row.limitValue !== undefined && currentCount >= row.limitValue) {
-      throw new ConflictException(`Plan limit reached: ${module}.${feature} allows ${row.limitValue}`);
+      throw new ConflictException({ message: `Plan limit reached: ${module}.${feature} allows ${row.limitValue}`, code: 'PLAN_LIMIT', feature: `${module}.${feature}`, limit: row.limitValue });
     }
   }
 }

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { I18nService } from '../../core/i18n.service';
 import { SessionStore } from '../../core/session.store';
@@ -14,9 +14,9 @@ import { SessionStore } from '../../core/session.store';
         <div class="shell__org">
           @if (session.memberships().length > 1) {
             <label class="visually-hidden" for="org">{{ t('org.switch') }}</label>
-            <select id="org" class="ws-select" [value]="session.selectedOrgId() ?? ''" (change)="selectOrg($event)">
+            <select id="org" class="ws-select" (change)="selectOrg($event)">
               @for (m of session.memberships(); track m.orgId) {
-                <option [value]="m.orgId">{{ session.nameOf(m) }}</option>
+                <option [value]="m.orgId" [selected]="m.orgId === session.selectedOrgId()">{{ session.nameOf(m) }}</option>
               }
             </select>
           } @else if (session.selected(); as m) {
@@ -35,6 +35,9 @@ import { SessionStore } from '../../core/session.store';
         <nav class="shell__nav" [attr.aria-label]="t('nav.dashboard')">
           <a routerLink="/" routerLinkActive="is-active" [routerLinkActiveOptions]="{ exact: true }">{{ t('nav.dashboard') }}</a>
           <a routerLink="/terminals" routerLinkActive="is-active">{{ t('nav.terminals') }}</a>
+          @if (managesPeople()) {
+            <a routerLink="/users" routerLinkActive="is-active">{{ t('nav.users') }}</a>
+          }
           <span class="shell__nav-soon" aria-disabled="true">{{ t('nav.products') }} <small>{{ t('nav.comingSoon') }}</small></span>
           <span class="shell__nav-soon" aria-disabled="true">{{ t('nav.sales') }} <small>{{ t('nav.comingSoon') }}</small></span>
           <span class="shell__nav-soon" aria-disabled="true">{{ t('nav.customers') }} <small>{{ t('nav.comingSoon') }}</small></span>
@@ -73,6 +76,8 @@ export class ShellLayout {
   protected readonly i18n = inject(I18nService);
   protected readonly session = inject(SessionStore);
   private readonly router = inject(Router);
+  /** Owners and managers see People; the API enforces the same rule. */
+  protected readonly managesPeople = computed(() => ['owner', 'manager'].includes(this.session.selected()?.role ?? ''));
 
   protected t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
 

@@ -70,9 +70,9 @@ interface Created {
             </div>
             <div class="ws-field">
               <label class="ws-label" for="branch">{{ t('terminals.branch') }}</label>
-              <select id="branch" class="ws-select" [value]="branchId()" (change)="branchId.set(value($event))">
+              <select id="branch" class="ws-select" (change)="branchId.set(value($event))">
                 @for (b of branches(); track b.id) {
-                  <option [value]="b.id">{{ branchName(b) }}</option>
+                  <option [value]="b.id" [selected]="b.id === branchId()">{{ branchName(b) }}</option>
                 }
               </select>
             </div>

@@ -1,5 +1,5 @@
 import { Route } from '@angular/router';
-import { authGuard, guestGuard } from './core/auth.guard';
+import { authGuard, guestGuard, roleGuard } from './core/auth.guard';
 
 export const appRoutes: Route[] = [
   {
@@ -19,6 +19,7 @@ export const appRoutes: Route[] = [
     children: [
       { path: '', pathMatch: 'full', loadComponent: () => import('./pages/dashboard/dashboard.page').then((m) => m.DashboardPage) },
       { path: 'terminals', loadComponent: () => import('./pages/terminals/terminals.page').then((m) => m.TerminalsPage) },
+      { path: 'users', canActivate: [roleGuard(['owner', 'manager'])], loadComponent: () => import('./pages/users/users.page').then((m) => m.UsersPage) },
     ],
   },
   { path: '**', redirectTo: '' },

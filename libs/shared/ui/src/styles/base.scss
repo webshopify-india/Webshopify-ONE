@@ -167,6 +167,15 @@ a {
   border-color: var(--surface-dark);
   color: var(--ink-inverse);
 }
+/* Ghost buttons on dark cards: no white background, light text, a faint border so the target is visible */
+.ws-card--dark .ws-btn--ghost {
+  background: transparent;
+  color: var(--ink-inverse);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+.ws-card--dark .ws-btn--ghost:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
 .ws-banner {
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-md);

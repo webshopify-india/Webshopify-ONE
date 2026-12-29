@@ -220,6 +220,83 @@ describe.skipIf(!hasDb)('API end to end', () => {
     for (const line of logLines) expect(() => JSON.parse(line)).not.toThrow();
   });
 
+  it('manages people and roles, and the cashier PIN unlocks a counter device with a lockout', async () => {
+    // Owner B's organisation (Lakshmi Traders): phone B still has OTP budget (five requests per hour per number).
+    const b = await signIn(phoneB);
+    const auth = { authorization: `Bearer ${b.token}` };
+    const current = await call('GET', '/organisations/current', undefined, auth);
+    const orgId = (current.json['organisation'] as Json)['id'] as string;
+    const branchId = (current.json['branches'] as Json[])[0]['id'] as string;
+    const phoneManager = `6${suffix}1`;
+    const phoneCashier = `6${suffix}2`;
+    const phoneOwner2 = `6${suffix}3`;
+
+    // The owner gives access: a manager, a cashier scoped to the main branch, a second owner.
+    const manager = await call('POST', '/users', { name: 'Mani', phone: phoneManager, role: 'manager' }, auth);
+    expect(manager.status).toBe(201);
+    expect(manager.json['role']).toBe('manager');
+    const cashier = await call('POST', '/users', { name: 'Selvi', phone: phoneCashier, role: 'cashier', branchScope: [branchId] }, auth);
+    expect(cashier.status).toBe(201);
+    expect(cashier.json['pinSet']).toBe(false);
+    const cashierId = cashier.json['membershipId'] as string;
+    expect((await call('POST', '/users', { name: 'Selvi', phone: phoneCashier, role: 'cashier' }, auth)).json['code']).toBe('ALREADY_MEMBER');
+    expect((await call('POST', '/users', { name: 'X', phone: '12345', role: 'boss' }, auth)).status).toBe(400);
+    const owner2 = await call('POST', '/users', { name: 'Raja', phone: phoneOwner2, role: 'owner' }, auth);
+    expect(owner2.status).toBe(201);
+
+    // The cashier may not look at people; the manager may look and add counter roles, but not managers or owners.
+    const c = await signIn(phoneCashier);
+    expect((await call('GET', '/users', undefined, { authorization: `Bearer ${c.token}`, 'x-org-id': orgId })).status).toBe(403);
+    const m = await signIn(phoneManager);
+    const authM = { authorization: `Bearer ${m.token}`, 'x-org-id': orgId };
+    expect((await call('GET', '/users', undefined, authM)).status).toBe(200);
+    expect((await call('POST', '/users', { name: 'Kumar', phone: `6${suffix}4`, role: 'staff' }, authM)).status).toBe(201);
+    expect((await call('POST', '/users', { name: 'Another', phone: `6${suffix}5`, role: 'manager' }, authM)).json['code']).toBe('ROLE_NOT_ALLOWED');
+    const ownerRow = ((await call('GET', '/users', undefined, authM)).json as unknown as Json[]).find((r) => r['phone'] === phoneB) as Json;
+    expect((await call('PATCH', `/users/${ownerRow['membershipId']}`, { role: 'staff' }, authM)).json['code']).toBe('ROLE_NOT_ALLOWED');
+
+    // Nobody changes their own access; a second owner can suspend and restore the first.
+    expect((await call('PATCH', `/users/${ownerRow['membershipId']}`, { status: 'suspended' }, auth)).json['code']).toBe('SELF_CHANGE');
+    const o2 = await signIn(phoneOwner2);
+    const authO2 = { authorization: `Bearer ${o2.token}`, 'x-org-id': orgId };
+    expect((await call('PATCH', `/users/${ownerRow['membershipId']}`, { status: 'suspended' }, authO2)).status).toBe(200);
+    expect((await call('GET', '/users', undefined, auth)).status).toBe(403); // suspended owner has no access
+    expect((await call('PATCH', `/users/${ownerRow['membershipId']}`, { status: 'active' }, authO2)).status).toBe(200);
+    expect((await call('PATCH', `/users/${owner2.json['membershipId']}`, { role: 'manager' }, auth)).status).toBe(200); // demote owner 2
+
+    // PINs: a generated one is returned once, a weak one is refused, a chosen one is accepted.
+    const generated = await call('POST', `/users/${cashierId}/pin`, {}, auth);
+    expect(generated.status).toBe(200);
+    expect(generated.json['generated']).toBe(true);
+    expect(generated.json['pin']).toMatch(/^[0-9]{6}$/);
+    expect((await call('POST', `/users/${cashierId}/pin`, { pin: '1234' }, auth)).json['code']).toBe('PIN_WEAK');
+    expect((await call('POST', `/users/${cashierId}/pin`, { pin: '2580' }, auth)).json['generated']).toBe(false);
+
+    // A registered counter verifies the PIN; people and anonymous callers cannot.
+    const created = await call('POST', '/terminals', { branchId, code: 'T1', name: 'Counter 1' }, auth);
+    expect(created.status).toBe(201);
+    const registered = await call('POST', '/terminals/register', { code: created.json['registrationCode'], devicePublicKey: 'pk' });
+    const device = { authorization: `Device ${registered.json['deviceToken']}` };
+    expect((await call('POST', '/auth/pin/verify', { membershipId: cashierId, pin: '2580' })).status).toBe(401);
+    expect((await call('POST', '/auth/pin/verify', { membershipId: cashierId, pin: '2580' }, auth)).status).toBe(403);
+    const unlocked = await call('POST', '/auth/pin/verify', { membershipId: cashierId, pin: '2580' }, device);
+    expect(unlocked.status).toBe(200);
+    expect(unlocked.json['role']).toBe('cashier');
+    expect(unlocked.json['name']).toBe('Selvi');
+
+    // Five wrong attempts lock the PIN; the right PIN is refused while locked; a suspended person is refused first.
+    for (let i = 1; i <= 4; i++) {
+      const wrong = await call('POST', '/auth/pin/verify', { membershipId: cashierId, pin: '9999' }, device);
+      expect(wrong.status).toBe(401);
+      expect(wrong.json['attemptsLeft']).toBe(5 - i);
+    }
+    expect((await call('POST', '/auth/pin/verify', { membershipId: cashierId, pin: '9999' }, device)).status).toBe(423);
+    expect((await call('POST', '/auth/pin/verify', { membershipId: cashierId, pin: '2580' }, device)).json['code']).toBe('PIN_LOCKED');
+    expect((await call('PATCH', `/users/${cashierId}`, { status: 'suspended' }, auth)).status).toBe(200);
+    expect((await call('POST', '/auth/pin/verify', { membershipId: cashierId, pin: '2580' }, device)).json['code']).toBe('MEMBER_SUSPENDED');
+    expect((await call('POST', `/users/${cashierId}/pin`, {}, auth)).json['code']).toBe('MEMBER_SUSPENDED');
+  });
+
   it('starts a new account in the sign-up language and keeps later changes; Tamil and English only', async () => {
     const phoneC = `7${suffix}0`.slice(0, 10).padEnd(10, '3');
     const requested = await call('POST', '/auth/otp/request', { phone: phoneC });

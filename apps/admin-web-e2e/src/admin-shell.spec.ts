@@ -19,10 +19,12 @@ for (const lang of LANGS) {
   const tOther = (key: string) => translate(adminDictionaries, other, key);
   const shopName = (l: Lang) => (l === 'ta' ? shop.ta : shop.en);
   const phone = `9${String(stamp + (lang === 'ta' ? 0 : 1)).slice(-9)}`;
+  const cashierPhone = `8${String(stamp + (lang === 'ta' ? 0 : 1)).slice(-9)}`;
+  const cashierName = lang === 'ta' ? 'செல்வி' : 'Selvi';
 
-  async function signIn(page: Page): Promise<void> {
+  async function signIn(page: Page, number: string = phone): Promise<void> {
     await page.goto('/sign-in');
-    await page.getByLabel(t('signIn.phone'), { exact: true }).fill(phone);
+    await page.getByLabel(t('signIn.phone'), { exact: true }).fill(number);
     await page.getByRole('button', { name: t('signIn.sendCode'), exact: true }).click();
     // Development sender: the API returns the code and the page shows it.
     const banner = page.locator('.ws-banner--info');
@@ -161,8 +163,49 @@ for (const lang of LANGS) {
       await expect.poll(me).toBe(lang);
     });
 
+    test('the owner adds a cashier with a counter PIN; the cashier sees only their part', async ({ page }) => {
+      await signIn(page);
+      await page.getByRole('link', { name: t('nav.users'), exact: true }).click();
+      await expect(page).toHaveURL(/\/users$/);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('users.title'));
+      const ownerRow = page.getByRole('row').filter({ hasText: owner[lang] });
+      await expect(ownerRow).toContainText(t('role.owner'));
+      await expect(ownerRow).toContainText(t('users.you'));
+
+      // Add a cashier by phone.
+      await page.getByRole('button', { name: t('users.add'), exact: true }).click();
+      await page.getByLabel(t('users.name'), { exact: true }).fill(cashierName);
+      await page.getByLabel(t('users.phone'), { exact: true }).fill(cashierPhone);
+      await page.getByLabel(t('users.role'), { exact: true }).selectOption('cashier');
+      await page.getByRole('button', { name: t('common.create'), exact: true }).click();
+      const cashierRow = page.getByRole('row').filter({ hasText: cashierName });
+      await expect(cashierRow).toContainText(t('users.status.active'));
+      await expect(cashierRow.getByRole('combobox', { name: t('users.role') })).toHaveValue('cashier');
+      await expect(cashierRow).toContainText(t('users.pinNotSet'));
+
+      // Generate a PIN: shown once, then the row says it is set.
+      await cashierRow.getByRole('button', { name: t('users.generatePin'), exact: true }).click();
+      await cashierRow.getByRole('button', { name: t('users.generatePin'), exact: true }).click();
+      const pinCard = page.locator('.pin-card__code');
+      await expect(pinCard).toHaveText(/^[0-9]{6}$/);
+      await expect(page.locator('.pin-card__help')).toContainText(cashierName);
+      await expect(cashierRow).toContainText(t('users.pinSet'));
+      await page.screenshot({ path: test.info().outputPath(`07-people-${lang}.png`), fullPage: true });
+
+      // The cashier signs in: dashboard, no People, and /users sends them home.
+      await page.getByRole('button', { name: t('common.signOut'), exact: true }).click();
+      await signIn(page, cashierPhone);
+      await expect(page).toHaveURL(/\/$/);
+      await expect(page.locator('.shell__orgname')).toHaveText(shopName(lang));
+      await expect(page.getByRole('link', { name: t('nav.users'), exact: true })).toHaveCount(0);
+      await page.goto('/users');
+      await expect(page).toHaveURL(/\/$/);
+      await page.getByRole('button', { name: t('common.signOut'), exact: true }).click();
+    });
+
     test('sign-in works with the keyboard alone and shows a visible focus ring', async ({ page }) => {
       await page.goto('/sign-in');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('signIn.title')); // rendered before the first key
       await page.keyboard.press('Tab'); // language toggle
       await expect(page.getByRole('button', { name: t('common.language'), exact: true })).toBeFocused();
       await page.keyboard.press('Tab'); // phone

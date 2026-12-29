@@ -73,6 +73,24 @@ export function requireTenant(): TenantContext {
   return { orgId: principal.orgId, userId: principal.userId, terminalId: principal.terminalId };
 }
 
+export interface DeviceContext {
+  orgId: string;
+  terminalId: string;
+  branchId: string;
+}
+
+/** A registered counter device acting for its organisation and branch; people and anonymous callers are refused. */
+export function requireDevice(): DeviceContext {
+  const principal = getPrincipal();
+  if (principal.kind === 'anonymous') {
+    throw new UnauthorizedException('Device token required');
+  }
+  if (principal.kind !== 'device' || !principal.orgId || !principal.terminalId || !principal.branchId) {
+    throw new ForbiddenException('This action is for registered counter devices');
+  }
+  return { orgId: principal.orgId, terminalId: principal.terminalId, branchId: principal.branchId };
+}
+
 /** Development only (TENANT_SOURCE=dev-headers outside production): principal from headers, no checks. */
 export function principalFromDevHeaders(headers: Record<string, unknown>): RequestPrincipal | undefined {
   const pick = (name: string): string | undefined => {

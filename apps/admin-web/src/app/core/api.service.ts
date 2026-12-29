@@ -7,12 +7,14 @@ export interface ApiFieldError {
   message: string;
 }
 
-/** Normalised API failure: HTTP status, message and optional field errors. */
+/** Normalised API failure: HTTP status, message, optional machine-readable code and field errors. */
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
     readonly errors: ApiFieldError[] = [],
+    readonly code?: string,
+    readonly details: Record<string, unknown> = {},
   ) {
     super(message);
   }
@@ -40,9 +42,9 @@ export class ApiService {
       return await request;
     } catch (error) {
       if (error instanceof HttpErrorResponse) {
-        const body = (error.error ?? {}) as { message?: string | string[]; errors?: ApiFieldError[] };
+        const body = (error.error ?? {}) as { message?: string | string[]; errors?: ApiFieldError[]; code?: string } & Record<string, unknown>;
         const message = Array.isArray(body.message) ? body.message.join(', ') : (body.message ?? error.message);
-        throw new ApiError(error.status, message, body.errors ?? []);
+        throw new ApiError(error.status, message, body.errors ?? [], typeof body.code === 'string' ? body.code : undefined, body);
       }
       throw error;
     }

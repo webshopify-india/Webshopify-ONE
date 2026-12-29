@@ -12,6 +12,15 @@ Entries are newest first. Record meaningful changes, decisions, deviations, bloc
 - OD-020 opened: make the repository private before business logic lands; the owner has admin rights, the session does not.
 - Tasks: WSO-019 (development start) opened in progress; WSO-005 and WSO-009 moved to backlog as not preconditions. `AGENTS.md` and `Docs/CONVENTIONS.md` now describe `apps/`, `libs/` and `infra/` as application code locations.
 
+## 2026-12-29 — M05 sixth slice: people, roles and the cashier PIN (WSO-024)
+
+- Migration `0004_memberships_pins`: PIN hash, set time, failure counter and lock on `core.membership`, plus `invited_by` and `updated_at`; managers gain `core.user.manage`.
+- Role rules live in one place (`users/roles.ts`): owners manage everyone including other owners; managers manage cashier, accountant and staff only; nobody changes their own access (`SELF_CHANGE`), and the organisation always keeps an active owner (`LAST_OWNER`, defence in depth). Error bodies carry machine-readable codes (`ALREADY_MEMBER`, `ROLE_NOT_ALLOWED`, `SELF_CHANGE`, `LAST_OWNER`, `PLAN_LIMIT`, `PIN_WEAK`, `PIN_WRONG`, `PIN_LOCKED`, `MEMBER_SUSPENDED`, `BRANCH_NOT_ALLOWED`) so the admin shows the right sentence in either language instead of parsing English messages.
+- Invite by phone creates the account if the number is new (name kept if it exists, language from the shop's default) and the membership with role and branch scope; a suspended person is re-invited in place. The trial plan's `ADMIN.users` limit applies.
+- Cashier PIN model (`users/pin.ts`): 4 to 6 digits, no repeats or straight runs, scrypt hash with per-PIN salt and stored parameters; a generated six-digit PIN is returned once; five wrong attempts lock the PIN for fifteen minutes (audit row `membership:pin.locked`); a device-only endpoint `POST /auth/pin/verify` returns the staff identity for the counter to open a shift. Suspension and branch scope are checked before the PIN.
+- Admin: People page (list, add person, inline role change, suspend and reactivate, generate or type a PIN with the one-time card), nav entry and route guard for owners and managers; the API enforces the same rule.
+- Test note: the API suite's shared owner phone had used its five OTP requests per hour by the time the people test ran (429), so that test uses the second organisation's owner. A real limit doing its job, not a defect.
+
 ## 2026-12-29 — M05 fifth slice: observability baseline and backups (WSO-023)
 
 - API logs are JSON lines from Fastify's pino: one "request completed" line per request with `requestId`, `service`, `version`, and, once the guard knows the caller, `principal`, `orgId`, `userId`, `terminalId` (bindings set on the request logger). The caller's `x-request-id` is kept when printable and bounded, otherwise replaced by a UUID; the id is always returned in the response header. `authorization`, `cookie` and `set-cookie` are redacted. Nest's own logger is routed through the same pino instance (`PinoNestLogger`), so bootstrap and module messages share the stream.

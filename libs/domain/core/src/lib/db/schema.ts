@@ -129,7 +129,14 @@ export const membership = core.table(
     /** Branch ids the member may act on; empty means all branches (owner). */
     branchScope: uuid('branch_scope').array().notNull().default(sql`'{}'::uuid[]`),
     status: text('status').notNull().default('active'),
+    /** Cashier PIN: scrypt hash, when it was set, consecutive failures and the lock (Security-Architecture §13). */
+    pinHash: text('pin_hash'),
+    pinSetAt: timestamp('pin_set_at', { withTimezone: true }),
+    pinFailedAttempts: integer('pin_failed_attempts').notNull().default(0),
+    pinLockedUntil: timestamp('pin_locked_until', { withTimezone: true }),
+    invitedBy: uuid('invited_by').references(() => user.id),
     createdAt: createdAt(),
+    updatedAt: updatedAt(),
   },
   (t) => [uniqueIndex('membership_org_user_uq').on(t.orgId, t.userId)],
 );
