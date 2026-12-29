@@ -1,9 +1,17 @@
 import { expect, test, type Page } from '@playwright/test';
 import { LANGS, adminDictionaries, translate, type Lang } from '@webshopify-one/i18n';
+import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 
 /** The bilingual sample catalogue served by the admin and used by the import scenario (specs compile as CommonJS, hence __dirname). */
 const samplePath = path.resolve(__dirname, '../../admin-web/public/samples/catalogue-sample.csv');
+/**
+ * The API allows five OTP requests per number per hour, so scenarios that only
+ * need the owner signed in reuse the browser state saved by the second scenario
+ * instead of requesting a new code.
+ */
+const stateDir = path.resolve(__dirname, '../../../dist/.playwright/apps/admin-web-e2e/state');
+mkdirSync(stateDir, { recursive: true });
 
 /**
  * The owner's first day in the admin, once per language: the browser's locale
@@ -24,7 +32,9 @@ for (const lang of LANGS) {
   const shopName = (l: Lang) => (l === 'ta' ? shop.ta : shop.en);
   const phone = `9${String(stamp + (lang === 'ta' ? 0 : 1)).slice(-9)}`;
   const cashierPhone = `8${String(stamp + (lang === 'ta' ? 0 : 1)).slice(-9)}`;
+  const keyboardPhone = `7${String(stamp + (lang === 'ta' ? 0 : 1)).slice(-9)}`;
   const cashierName = lang === 'ta' ? 'செல்வி' : 'Selvi';
+  const ownerState = path.join(stateDir, `owner-${lang}.json`);
 
   async function signIn(page: Page, number: string = phone): Promise<void> {
     await page.goto('/sign-in');
@@ -165,6 +175,8 @@ for (const lang of LANGS) {
       await expect.poll(me).toBe(other);
       await page.getByRole('button', { name: tOther('common.language'), exact: true }).click();
       await expect.poll(me).toBe(lang);
+      // Keep this signed-in state for the scenarios below.
+      await page.context().storageState({ path: ownerState });
     });
 
     test('the owner adds a cashier with a counter PIN; the cashier sees only their part', async ({ page }) => {
@@ -207,8 +219,11 @@ for (const lang of LANGS) {
       await page.getByRole('button', { name: t('common.signOut'), exact: true }).click();
     });
 
+    test.describe('with the owner signed in', () => {
+    test.use({ storageState: ownerState });
+
     test('the owner adds a product in both languages and imports the sample file', async ({ page }) => {
-      await signIn(page);
+      await page.goto('/');
       await page.getByRole('link', { name: t('nav.products'), exact: true }).click();
       await expect(page).toHaveURL(/\/products$/);
       await expect(page.getByText(t('products.empty'), { exact: true })).toBeVisible();
@@ -250,6 +265,63 @@ for (const lang of LANGS) {
       await expect(page.getByRole('row').filter({ hasText: 'Toor Dal' })).toHaveCount(1);
     });
 
+    test('the owner records opening stock, wastage and a count; low and negative stock are visible', async ({ page }) => {
+      await page.goto('/');
+      await page.getByRole('link', { name: t('nav.stock'), exact: true }).click();
+      await expect(page).toHaveURL(/\/stock$/);
+
+      // The imported dal (reorder level 5, nothing on hand) is low.
+      const dal = page.getByRole('row').filter({ hasText: 'Toor Dal' }).first();
+      await expect(dal).toContainText(t('stock.low'));
+
+      // Opening stock 12 kg → OK.
+      await dal.getByRole('button', { name: t('stock.adjust'), exact: true }).click();
+      await page.getByLabel(t('stock.reason'), { exact: true }).selectOption('opening');
+      await page.getByLabel(t('stock.quantity'), { exact: true }).fill('12');
+      await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
+      await expect(dal.getByRole('cell', { name: '12', exact: true })).toBeVisible();
+      await expect(dal).toContainText(t('stock.ok'));
+
+      // Wastage 1.5 → 10.5; a count of 10 → 10.
+      await dal.getByRole('button', { name: t('stock.adjust'), exact: true }).click();
+      await page.getByLabel(t('stock.reason'), { exact: true }).selectOption('wastage');
+      await page.getByLabel(t('stock.quantity'), { exact: true }).fill('1.5');
+      await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
+      await expect(dal.getByRole('cell', { name: '10.5', exact: true })).toBeVisible();
+      await dal.getByRole('button', { name: t('stock.adjust'), exact: true }).click();
+      await page.getByLabel(t('stock.reason'), { exact: true }).selectOption('count');
+      await page.getByLabel(t('stock.quantity'), { exact: true }).fill('10');
+      await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
+      await expect(dal.getByRole('cell', { name: '10', exact: true })).toBeVisible();
+
+      // Blocking refuses a movement below zero; warning allows it and marks the item.
+      await page.getByLabel(t('stock.negativeMode'), { exact: true }).selectOption('block');
+      await dal.getByRole('button', { name: t('stock.adjust'), exact: true }).click();
+      await page.getByLabel(t('stock.reason'), { exact: true }).selectOption('wastage');
+      await page.getByLabel(t('stock.quantity'), { exact: true }).fill('100');
+      await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
+      await expect(page.getByText(t('stock.error.negative'), { exact: true })).toBeVisible();
+      await page.getByLabel(t('stock.negativeMode'), { exact: true }).selectOption('warn');
+      await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
+      await expect(dal).toContainText(t('stock.negative'));
+      await expect(dal.getByRole('cell', { name: '−90', exact: true })).toBeVisible();
+
+      // The ledger explains every change, newest first.
+      await dal.getByRole('button', { name: t('stock.history'), exact: true }).click();
+      const history = page.locator('table.history');
+      await expect(history.getByRole('row')).toHaveCount(5); // header + 4 movements
+      await expect(history).toContainText(t('stock.reason.opening'));
+      await expect(history).toContainText('+12');
+      await expect(history).toContainText('−100');
+      await page.screenshot({ path: test.info().outputPath(`10-stock-${lang}.png`), fullPage: true });
+
+      // The dashboard counts the items at or below their reorder level and the negative one.
+      await page.getByRole('link', { name: t('nav.dashboard'), exact: true }).click();
+      await expect(page.getByText(t('dashboard.lowStockCount', { count: 8 }), { exact: false })).toBeVisible();
+      await expect(page.getByText(t('dashboard.negativeCount', { count: 1 }), { exact: false })).toBeVisible();
+    });
+    });
+
     test('sign-in works with the keyboard alone and shows a visible focus ring', async ({ page }) => {
       await page.goto('/sign-in');
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('signIn.title')); // rendered before the first key
@@ -260,7 +332,7 @@ for (const lang of LANGS) {
       await expect
         .poll(() => page.evaluate(() => getComputedStyle(document.activeElement as Element).outlineStyle))
         .toBe('solid');
-      await page.keyboard.type(phone);
+      await page.keyboard.type(keyboardPhone); // a fresh number: the owner's has used its hourly OTP budget
       await page.keyboard.press('Tab'); // send code
       await expect(page.getByRole('button', { name: t('signIn.sendCode'), exact: true })).toBeFocused();
       await page.keyboard.press('Enter');

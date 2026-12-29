@@ -8,7 +8,7 @@ import cookie from '@fastify/cookie';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { auditLog, createDb, withTenant } from '@webshopify-one/core';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { Writable } from 'node:stream';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fastifyOptions, installRequestHooks } from './observability/fastify-setup';
@@ -380,6 +380,71 @@ describe.skipIf(!hasDb)('API end to end', () => {
     const authC = { authorization: `Bearer ${staff.token}`, 'x-org-id': orgB };
     expect((await call('GET', '/catalogue/products?q=T1', undefined, authC)).status).toBe(200);
     expect((await call('POST', '/catalogue/products', { name: 'Nope', tax_class: 'GST5', selling_price: 1 }, authC)).status).toBe(403);
+  });
+
+  it('keeps a stock ledger: manual entries, counts, unit decimals, the negative-stock setting, low stock and history', async () => {
+    const b = await signIn(phoneB);
+    const auth = { authorization: `Bearer ${b.token}` };
+    const current = await call('GET', '/organisations/current', undefined, auth);
+    const orgB = (current.json['organisation'] as Json)['id'] as string;
+    const branchId = (current.json['branches'] as Json[])[0]['id'] as string;
+    const rice = ((await call('GET', '/catalogue/products?q=8901030895470', undefined, auth)).json as unknown as Json[])[0];
+    const riceVariant = (rice['variant'] as Json)['id'] as string;
+    const oil = ((await call('GET', '/catalogue/products?q=8901030895487', undefined, auth)).json as unknown as Json[])[0];
+    const oilVariant = (oil['variant'] as Json)['id'] as string;
+    const adjust = (body: Json, headers = auth) => call('POST', '/inventory/adjustments', { branchId, ...body }, headers);
+    const level = async (variantId: string) => ((await call('GET', `/inventory/levels?branchId=${branchId}`, undefined, auth)).json as unknown as Json[]).find((r) => r['variantId'] === variantId) as Json;
+
+    expect((await level(riceVariant))['onHandText']).toBe('0');
+    expect((await adjust({ variantId: riceVariant, reason: 'opening', quantity: 25 })).json).toMatchObject({ delta: 25, onHand: 25, negative: false });
+    expect((await adjust({ variantId: riceVariant, reason: 'wastage', quantity: 1.5, note: 'spilled' })).json).toMatchObject({ delta: -1.5, onHand: 23.5, onHandText: '23.5' });
+    expect((await adjust({ variantId: riceVariant, reason: 'count', quantity: 23 })).json).toMatchObject({ delta: -0.5, onHand: 23 });
+    expect((await adjust({ variantId: oilVariant, reason: 'opening', quantity: 1.5 })).json['code']).toBe('ADJUSTMENT_DECIMALS'); // pieces
+    expect((await adjust({ variantId: riceVariant, reason: 'count', quantity: 23 })).json['code']).toBe('ADJUSTMENT_ZERO');
+    expect((await adjust({ variantId: riceVariant, reason: 'opening', quantity: 'lots' })).status).toBe(400);
+
+    // Default mode warns: stock may go below zero and the item becomes an exception.
+    expect((await call('GET', '/settings', undefined, auth)).json['inventory.negative_stock']).toBe('warn');
+    expect((await adjust({ variantId: riceVariant, reason: 'wastage', quantity: 30 })).json).toMatchObject({ onHand: -7, negative: true, warned: true });
+    expect(((await call('GET', `/inventory/exceptions?branchId=${branchId}`, undefined, auth)).json as unknown as Json[]).map((r) => r['variantId'])).toEqual([riceVariant]);
+
+    // Owners set the mode; managers cannot; invalid values are refused; block then refuses the movement.
+    const m = await signIn(`6${suffix}1`);
+    expect((await call('PUT', '/settings/inventory.negative_stock', { value: 'block' }, { authorization: `Bearer ${m.token}`, 'x-org-id': orgB })).status).toBe(403);
+    expect((await call('PUT', '/settings/inventory.negative_stock', { value: 'sometimes' }, auth)).json['code']).toBe('INVALID_SETTING');
+    expect((await call('PUT', '/settings/inventory.negative_stock', { value: 'block' }, auth)).json).toEqual({ key: 'inventory.negative_stock', value: 'block' });
+    expect((await adjust({ variantId: riceVariant, reason: 'wastage', quantity: 1 })).json['code']).toBe('NEGATIVE_STOCK');
+    expect((await adjust({ variantId: riceVariant, reason: 'count', quantity: 10 })).json).toMatchObject({ delta: 17, onHand: 10, negative: false });
+
+    // Low stock follows the reorder level.
+    const oilUpdate = await call('PATCH', `/catalogue/products/${oil['id']}`, { reorder_level: 12 }, auth);
+    expect(oilUpdate.status).toBe(200);
+    expect(((await call('GET', `/inventory/low-stock?branchId=${branchId}`, undefined, auth)).json as unknown as Json[]).some((r) => r['variantId'] === oilVariant)).toBe(true);
+    expect((await adjust({ variantId: oilVariant, reason: 'opening', quantity: 20 })).status).toBe(201);
+    expect(((await call('GET', `/inventory/low-stock?branchId=${branchId}`, undefined, auth)).json as unknown as Json[]).some((r) => r['variantId'] === oilVariant)).toBe(false);
+
+    // The ledger, newest first, with signed quantities and the note.
+    const history = (await call('GET', `/inventory/movements?variantId=${riceVariant}&branchId=${branchId}`, undefined, auth)).json as unknown as Json[];
+    expect(history.map((h) => h['reason'])).toEqual(['count', 'wastage', 'count', 'wastage', 'opening']);
+    expect(history.map((h) => h['qtyText'])).toEqual(['+17', '−30', '−0.5', '−1.5', '+25']);
+    expect(history[3]['note']).toBe('spilled');
+
+    // Audited; the application cannot edit the ledger; staff read but cannot write; other organisations see nothing.
+    const handle = createDb(process.env['DATABASE_URL'] as string, { max: 1 });
+    try {
+      const keys = (await withTenant(handle.db, { orgId: orgB }, (tx) => tx.select({ entity: auditLog.entity, action: auditLog.action }).from(auditLog).where(eq(auditLog.orgId, orgB)))).map((r) => `${r.entity}:${r.action}`);
+      expect(keys).toContain('stock:adjust');
+      expect(keys).toContain('setting:update');
+      await expect(withTenant(handle.db, { orgId: orgB }, (tx) => tx.execute(sql`DELETE FROM inventory.stock_movement WHERE variant_id = ${riceVariant}`))).rejects.toThrow();
+    } finally {
+      await handle.close();
+    }
+    const staff = await signIn(`6${suffix}4`);
+    const authS = { authorization: `Bearer ${staff.token}`, 'x-org-id': orgB };
+    expect((await call('GET', `/inventory/levels?branchId=${branchId}`, undefined, authS)).status).toBe(200);
+    expect((await adjust({ variantId: riceVariant, reason: 'opening', quantity: 1 }, authS)).status).toBe(403);
+    const d = await signIn(`6${suffix}9`);
+    expect(((await call('GET', '/inventory/levels?q=Ponni', undefined, { authorization: `Bearer ${d.token}` })).json as unknown as Json[]).length).toBe(0);
   });
 
   it('starts a new account in the sign-up language and keeps later changes; Tamil and English only', async () => {

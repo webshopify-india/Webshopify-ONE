@@ -12,6 +12,14 @@ Entries are newest first. Record meaningful changes, decisions, deviations, bloc
 - OD-020 opened: make the repository private before business logic lands; the owner has admin rights, the session does not.
 - Tasks: WSO-019 (development start) opened in progress; WSO-005 and WSO-009 moved to backlog as not preconditions. `AGENTS.md` and `Docs/CONVENTIONS.md` now describe `apps/`, `libs/` and `infra/` as application code locations.
 
+## 2026-12-29 — M06 second slice: stock ledger core (WSO-026)
+
+- Migration `0006_inventory`: `location` (one default per branch, created on first use), `stock_movement` (append-only for the application: UPDATE and DELETE revoked, so history cannot be rewritten), `stock_snapshot` (on-hand per location and item, maintained in the movement's transaction in R1; the worker's recompute job verifies it later). Two documented deviations from Database-Design: an `opening` reason and a `note` column.
+- New `@webshopify-one/inventory` library: Drizzle schema and the pure adjustment planner (opening adds, adjustment is signed, wastage subtracts, count sets the on-hand and records the difference; unit decimals enforced; no-op entries refused) plus quantity formatting shared with the admin.
+- New `settings` module: organisation settings as effective-dated `core.setting` rows from a registry with defaults and validators; `inventory.negative_stock` = `allow` | `warn` (default: the item is listed as an exception) | `block` (the movement is refused with `NEGATIVE_STOCK`). Owners change settings (`core.setting.manage`); every change is audited with the previous value.
+- API `inventory` module: levels per branch with low and negative flags, movements history newest first with signed quantities, manual adjustments (`inventory.stock.adjust`, manager and owner) that write ledger row, snapshot and audit in one transaction, low-stock and exceptions lists for the dashboard.
+- Admin: Stock page (search, on-hand with unit decimals, status pill, inline adjust form with reason and note, inline ledger history, owner-only negative-stock mode), dashboard low-stock card now live with the negative count, nav entry.
+
 ## 2026-12-29 — M06 first slice: catalogue core (WSO-025)
 
 - Migration `0005_catalogue`: schemas `tax` and `catalogue` exactly as Database-Design describes; platform GST classes with effective-dated rates (RC-032; older start dates marked `[UNVERIFIED]`), ten platform units with Tamil names and three conversions, trigram indexes on both name columns, row-level security with the platform-plus-tenant policy for shared reference tables (ADR-010, Multi-Tenant-Architecture §platform rows); managers gain `catalogue.product.manage`.

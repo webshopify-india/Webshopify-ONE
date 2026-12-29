@@ -20,7 +20,10 @@
       "@webshopify-one/i18n": ["./libs/shared/i18n/src/index.ts"],
       "@webshopify-one/ui": ["./libs/shared/ui/src/index.ts"],
       "@webshopify-one/catalogue": ["./libs/domain/catalogue/src/index.ts"],
-      "@webshopify-one/catalogue/import": ["./libs/domain/catalogue/src/import.ts"]
+      "@webshopify-one/catalogue/import": [
+        "./libs/domain/catalogue/src/import.ts"
+      ],
+      "@webshopify-one/inventory": ["./libs/domain/inventory/src/index.ts"]
     }
   },
   "exclude": ["node_modules", "tmp"]

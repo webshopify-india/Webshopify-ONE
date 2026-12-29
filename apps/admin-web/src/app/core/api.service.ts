@@ -37,6 +37,10 @@ export class ApiService {
     return this.run(firstValueFrom(this.http.patch<T>(this.base + path, body, { withCredentials: true })));
   }
 
+  put<T>(path: string, body: unknown): Promise<T> {
+    return this.run(firstValueFrom(this.http.put<T>(this.base + path, body, { withCredentials: true })));
+  }
+
   private async run<T>(request: Promise<T>): Promise<T> {
     try {
       return await request;

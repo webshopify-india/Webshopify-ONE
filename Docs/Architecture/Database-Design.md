@@ -82,8 +82,8 @@ erDiagram
 - `hsn_reference` (code, description, default_tax_class_id, effective_from)
 
 ### inventory
-- `stock_movement` (id, org_id, branch_id, location_id, variant_id, batch_id, qty_delta, unit_id, reason `sale|return|purchase|adjustment|transfer_in|transfer_out|count|wastage`, ref_type, ref_id, cost_price, created_at, terminal_id) — append-only, partitioned by month
-- `stock_snapshot` (org_id, location_id, variant_id, batch_id, qty_on_hand, as_of) — materialised by the worker
+- `stock_movement` (id, org_id, branch_id, location_id, variant_id, batch_id, qty_delta, unit_id, reason `opening|sale|return|purchase|adjustment|transfer_in|transfer_out|count|wastage`, ref_type, ref_id, note, cost_price, created_by, created_at, terminal_id) — append-only, partitioned by month
+- `stock_snapshot` (org_id, location_id, variant_id, batch_id, qty_on_hand, as_of) — materialised by the worker. In R1 the API maintains it inside the movement transaction (one location per branch); the worker recompute job verifies it once jobs exist (WSO-026)
 - `batch` (id, org_id, variant_id, batch_no, mfg_date, expiry_date, cost_price)
 - `stock_count` (id, org_id, location_id, status, started_at, finished_at) and `stock_count_line`
 - `label_template` (id, org_id, name, size, layout jsonb, lmpc_fields jsonb)

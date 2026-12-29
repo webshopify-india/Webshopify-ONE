@@ -4,9 +4,11 @@ import { AuthModule } from './auth/auth.module';
 import { CatalogueModule } from './catalogue/catalogue.module';
 import { DbModule } from './db/db.module';
 import { HealthModule } from './health/health.module';
+import { InventoryModule } from './inventory/inventory.module';
 import { ObservabilityModule } from './observability/observability.module';
 import { OrganisationsModule } from './organisations/organisations.module';
 import { PlatformModule } from './platform/platform.module';
+import { SettingsModule } from './settings/settings.module';
 import { TerminalsModule } from './terminals/terminals.module';
 import { UsersModule } from './users/users.module';
 
@@ -21,7 +23,9 @@ import { UsersModule } from './users/users.module';
     OrganisationsModule,
     TerminalsModule,
     UsersModule,
+    SettingsModule,
     CatalogueModule,
+    InventoryModule,
   ],
 })
 export class AppModule {}

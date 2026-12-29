@@ -39,6 +39,7 @@ import { SessionStore } from '../../core/session.store';
             <a routerLink="/users" routerLinkActive="is-active">{{ t('nav.users') }}</a>
           }
           <a routerLink="/products" routerLinkActive="is-active">{{ t('nav.products') }}</a>
+          <a routerLink="/stock" routerLinkActive="is-active">{{ t('nav.stock') }}</a>
           <span class="shell__nav-soon" aria-disabled="true">{{ t('nav.sales') }} <small>{{ t('nav.comingSoon') }}</small></span>
           <span class="shell__nav-soon" aria-disabled="true">{{ t('nav.customers') }} <small>{{ t('nav.comingSoon') }}</small></span>
           <span class="shell__nav-soon" aria-disabled="true">{{ t('nav.reports') }} <small>{{ t('nav.comingSoon') }}</small></span>

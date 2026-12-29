@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { ApiService } from '../../core/api.service';
 import { I18nService } from '../../core/i18n.service';
 import { SessionStore } from '../../core/session.store';
 
@@ -15,13 +16,34 @@ import { SessionStore } from '../../core/session.store';
       </header>
 
       <section class="ws-grid" aria-label="{{ t('dashboard.title') }}">
-        @for (card of cards; track card.key) {
-          <article class="ws-card stat">
-            <span class="stat__label">{{ t(card.key) }}</span>
-            <span class="stat__value num">—</span>
-            <span class="stat__note">{{ t('dashboard.afterBilling') }}</span>
-          </article>
-        }
+        <article class="ws-card stat">
+          <span class="stat__label">{{ t('dashboard.todaySales') }}</span>
+          <span class="stat__value num">—</span>
+          <span class="stat__note">{{ t('dashboard.afterBilling') }}</span>
+        </article>
+        <article class="ws-card stat">
+          <span class="stat__label">{{ t('dashboard.kadanDue') }}</span>
+          <span class="stat__value num">—</span>
+          <span class="stat__note">{{ t('dashboard.afterBilling') }}</span>
+        </article>
+        <article class="ws-card stat">
+          <span class="stat__label">{{ t('dashboard.lowStock') }}</span>
+          <span class="stat__value num">{{ lowStock() === null ? '—' : lowStock() }}</span>
+          <span class="stat__note">
+            @if (lowStock() !== null) {
+              {{ t('dashboard.lowStockCount', { count: lowStock() ?? 0 }) }}
+              @if (negative()) { · {{ t('dashboard.negativeCount', { count: negative() }) }} }
+              · <a routerLink="/stock">{{ t('dashboard.viewStock') }}</a>
+            } @else {
+              {{ t('common.loading') }}
+            }
+          </span>
+        </article>
+        <article class="ws-card stat">
+          <span class="stat__label">{{ t('dashboard.onlineOrders') }}</span>
+          <span class="stat__value num">—</span>
+          <span class="stat__note">{{ t('dashboard.afterBilling') }}</span>
+        </article>
       </section>
 
       <section class="ws-card ws-stack">
@@ -61,14 +83,22 @@ import { SessionStore } from '../../core/session.store';
     .steps__item--soon { color: var(--ink-muted); }
   `,
 })
-export class DashboardPage {
+export class DashboardPage implements OnInit {
   protected readonly i18n = inject(I18nService);
   protected readonly session = inject(SessionStore);
-  protected readonly cards = [
-    { key: 'dashboard.todaySales' },
-    { key: 'dashboard.kadanDue' },
-    { key: 'dashboard.lowStock' },
-    { key: 'dashboard.onlineOrders' },
-  ];
+  private readonly api = inject(ApiService);
+  /** Items at or below their reorder level; null until loaded. */
+  protected readonly lowStock = signal<number | null>(null);
+  protected readonly negative = signal(0);
   protected t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
+
+  async ngOnInit(): Promise<void> {
+    try {
+      const [low, exceptions] = await Promise.all([this.api.get<unknown[]>('/inventory/low-stock'), this.api.get<unknown[]>('/inventory/exceptions')]);
+      this.lowStock.set(low.length);
+      this.negative.set(exceptions.length);
+    } catch {
+      this.lowStock.set(0);
+    }
+  }
 }
