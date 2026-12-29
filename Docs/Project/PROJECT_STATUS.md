@@ -38,7 +38,7 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-29
 
 ## Next steps
 
-1. M05 so far (all green locally and in CI): workspace and core schema with row-level security (WSO-019); OTP sign-in, sessions, organisation selection and terminal device registration (WSO-020); permissions, entitlements and audit (WSO-021). Next in M05: Tamil and English localisation framework, observability baseline, backups with a restore drill, and the admin web shell with sign-in (WSO-022 onwards).
+1. M05 so far (all green locally; CI green through WSO-021, the WSO-022 run adds the browser suite): workspace and core schema with row-level security (WSO-019); OTP sign-in, sessions, organisation selection and terminal device registration (WSO-020); permissions, entitlements and audit (WSO-021); admin web shell on the design tokens with Tamil and English at runtime, shared i18n and ui libraries, and a Playwright suite that walks the owner's first day against the real API (WSO-022). Next in M05: observability baseline (structured logs, request ids, health metrics), backups with a restore drill, users and roles screens, then the POS shell (M06).
 2. Owner decides OD-020 (make the repository private before business logic lands), OD-006 (team) and OD-008/OD-009 (hosting, gateway).
 3. Owner reviews pull request #38 and the pending OD entries; merge and tag `v01012027` on or after 2027-01-01.
 4. M01 benchmark from 2027-01-05 to confirm or reopen ADR-002; M06 catalogue and inventory from 2027-02-01.

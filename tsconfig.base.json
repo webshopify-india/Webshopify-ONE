@@ -10,26 +10,16 @@
     "importHelpers": true,
     "target": "es2015",
     "module": "esnext",
-    "lib": [
-      "es2020",
-      "dom"
-    ],
+    "lib": ["es2020", "dom"],
     "skipLibCheck": true,
     "skipDefaultLibCheck": true,
     "paths": {
-      "@webshopify-one/contracts": [
-        "./libs/shared/contracts/src/index.ts"
-      ],
-      "@webshopify-one/tax": [
-        "./libs/shared/tax/src/index.ts"
-      ],
-      "@webshopify-one/core": [
-        "./libs/domain/core/src/index.ts"
-      ]
+      "@webshopify-one/contracts": ["./libs/shared/contracts/src/index.ts"],
+      "@webshopify-one/tax": ["./libs/shared/tax/src/index.ts"],
+      "@webshopify-one/core": ["./libs/domain/core/src/index.ts"],
+      "@webshopify-one/i18n": ["./libs/shared/i18n/src/index.ts"],
+      "@webshopify-one/ui": ["./libs/shared/ui/src/index.ts"]
     }
   },
-  "exclude": [
-    "node_modules",
-    "tmp"
-  ]
+  "exclude": ["node_modules", "tmp"]
 }

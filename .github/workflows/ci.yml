@@ -59,3 +59,16 @@ jobs:
         run: pnpm nx run-many -t test
       - name: Build
         run: pnpm nx run-many -t build
+      - name: Install Playwright browser
+        run: pnpm exec playwright install --with-deps chromium
+      - name: End-to-end (admin web against the API and database)
+        # Playwright starts the built API and the admin dev server itself (webServer in the config);
+        # Nx cannot orchestrate the continuous serve task under CI, so call Playwright directly.
+        run: pnpm exec playwright test --config apps/admin-web-e2e/playwright.config.mts
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: dist/.playwright/apps/admin-web-e2e/
+          retention-days: 7
