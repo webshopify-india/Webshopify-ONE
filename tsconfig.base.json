@@ -18,7 +18,9 @@
       "@webshopify-one/tax": ["./libs/shared/tax/src/index.ts"],
       "@webshopify-one/core": ["./libs/domain/core/src/index.ts"],
       "@webshopify-one/i18n": ["./libs/shared/i18n/src/index.ts"],
-      "@webshopify-one/ui": ["./libs/shared/ui/src/index.ts"]
+      "@webshopify-one/ui": ["./libs/shared/ui/src/index.ts"],
+      "@webshopify-one/catalogue": ["./libs/domain/catalogue/src/index.ts"],
+      "@webshopify-one/catalogue/import": ["./libs/domain/catalogue/src/import.ts"]
     }
   },
   "exclude": ["node_modules", "tmp"]

@@ -12,6 +12,15 @@ Entries are newest first. Record meaningful changes, decisions, deviations, bloc
 - OD-020 opened: make the repository private before business logic lands; the owner has admin rights, the session does not.
 - Tasks: WSO-019 (development start) opened in progress; WSO-005 and WSO-009 moved to backlog as not preconditions. `AGENTS.md` and `Docs/CONVENTIONS.md` now describe `apps/`, `libs/` and `infra/` as application code locations.
 
+## 2026-12-29 — M06 first slice: catalogue core (WSO-025)
+
+- Migration `0005_catalogue`: schemas `tax` and `catalogue` exactly as Database-Design describes; platform GST classes with effective-dated rates (RC-032; older start dates marked `[UNVERIFIED]`), ten platform units with Tamil names and three conversions, trigram indexes on both name columns, row-level security with the platform-plus-tenant policy for shared reference tables (ADR-010, Multi-Tenant-Architecture §platform rows); managers gain `catalogue.product.manage`.
+- `@webshopify-one/tax` became real: `rateOn` (rate by date), `splitGst` (CGST/SGST or IGST in integer paise), `taxableFromInclusive` (MRP back to taxable), `isValidHsn`, `hsnDigitsForTurnover`; tested against the seeded schedule shape.
+- New `@webshopify-one/catalogue` library: Drizzle schema, a dependency-free CSV reader, and the import validator (header aliases in English and Tamil, duplicates within the file, EAN-13 check digit, MRP versus price, unit decimals) shared by the browser preview and the API.
+- API `catalogue` module: units, tax classes with history and today's rate, categories, product search by Tamil or English fragment, SKU prefix or exact barcode, create and update with field-level validation and audited price changes, import in `validate` or `commit` mode (all-or-nothing, SKU-then-barcode matching, barcode ownership check, one summary audit row). Reads are open to every member and device; writes need `catalogue.product.manage`.
+- Admin: Products page (bilingual list, search, add and edit form with units and tax classes from the API) and Import page (file → preview → local check → API check per batch → commit), sample bilingual catalogue at `samples/catalogue-sample.csv`, dashboard step and nav entry live.
+- Test note: in the API suite the reused "cashier" had been suspended by the people test, so a 403 on reading the catalogue was correct; the check now uses the staff member.
+
 ## 2026-12-29 — M05 sixth slice: people, roles and the cashier PIN (WSO-024)
 
 - Migration `0004_memberships_pins`: PIN hash, set time, failure counter and lock on `core.membership`, plus `invited_by` and `updated_at`; managers gain `core.user.manage`.

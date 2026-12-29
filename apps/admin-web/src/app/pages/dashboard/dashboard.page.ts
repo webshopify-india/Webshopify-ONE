@@ -34,9 +34,12 @@ import { SessionStore } from '../../core/session.store';
             </div>
             <a class="ws-btn ws-btn--primary" routerLink="/terminals">{{ t('dashboard.go') }}</a>
           </li>
-          <li class="steps__item steps__item--soon">
-            <strong>{{ t('dashboard.step.products') }}</strong>
-            <span class="ws-pill ws-pill--muted">{{ t('dashboard.step.soon') }}</span>
+          <li class="steps__item">
+            <div>
+              <strong>{{ t('dashboard.step.products') }}</strong>
+              <p class="ws-help">{{ t('dashboard.step.productsHelp') }}</p>
+            </div>
+            <a class="ws-btn ws-btn--primary" routerLink="/products/import">{{ t('dashboard.go') }}</a>
           </li>
           <li class="steps__item steps__item--soon">
             <strong>{{ t('dashboard.step.site') }}</strong>

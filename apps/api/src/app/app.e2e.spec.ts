@@ -297,6 +297,91 @@ describe.skipIf(!hasDb)('API end to end', () => {
     expect((await call('POST', `/users/${cashierId}/pin`, {}, auth)).json['code']).toBe('MEMBER_SUSPENDED');
   });
 
+  it('keeps a bilingual catalogue: tax schedule by date, products found in Tamil or by barcode, audited prices, safe import', async () => {
+    const b = await signIn(phoneB);
+    const auth = { authorization: `Bearer ${b.token}` };
+    const orgB = ((await call('GET', '/organisations/current', undefined, auth)).json['organisation'] as Json)['id'] as string;
+
+    // Reference data: platform units and the effective-dated GST schedule (RC-032).
+    const units = (await call('GET', '/catalogue/units', undefined, auth)).json as unknown as Json[];
+    expect(units.find((u) => u['code'] === 'KG')).toMatchObject({ decimals: 3, nameTa: 'கிலோ' });
+    const classes = (await call('GET', '/catalogue/tax-classes', undefined, auth)).json as unknown as Json[];
+    const byCode = (code: string) => classes.find((c) => c['code'] === code) as Json;
+    expect(byCode('GST5')['ratePercent']).toBe(5);
+    expect(byCode('GST40')['ratePercent']).toBe(40);
+    expect(byCode('GST12')['ratePercent']).toBeNull(); // closed on 2025-09-21
+    expect((byCode('GST12')['rates'] as Json[])[0]['effectiveTo']).toBe('2025-09-21');
+
+    // A loose item in both languages, with HSN and an EAN-13.
+    const rice = await call('POST', '/catalogue/products', { name: 'Ponni Rice', name_ta: 'பொன்னி அரிசி', unit: 'kg', tax_class: '5%', hsn: '1006', selling_price: 62.5, mrp: 65, barcode: '8901030895470', is_loose: true }, auth);
+    expect(rice.status).toBe(201);
+    expect(rice.json['unit']).toMatchObject({ code: 'KG' });
+    expect(rice.json['taxClass']).toMatchObject({ code: 'GST5', ratePercent: 5 });
+    expect((rice.json['variant'] as Json)['sku']).toMatch(/^I[A-Z2-9]{7}$/);
+    expect(rice.json['barcodes']).toEqual(['8901030895470']);
+    const riceId = rice.json['id'] as string;
+
+    // Validation and barcode uniqueness.
+    const bad = await call('POST', '/catalogue/products', { name: 'Bad', tax_class: 'GST5', selling_price: 'ten' }, auth);
+    expect(bad.status).toBe(400);
+    expect((bad.json['errors'] as Json[]).map((e) => e['field'])).toEqual(['selling_price']);
+    expect((await call('POST', '/catalogue/products', { name: 'Dup', tax_class: 'GST5', selling_price: 1, barcode: '8901030895470' }, auth)).json['code']).toBe('BARCODE_IN_USE');
+
+    // Found by a Tamil prefix, by barcode, and not by nonsense.
+    expect(((await call('GET', '/catalogue/products?q=பொன்', undefined, auth)).json as unknown as Json[]).map((p) => p['id'])).toEqual([riceId]);
+    expect(((await call('GET', '/catalogue/products?q=8901030895470', undefined, auth)).json as unknown as Json[]).length).toBe(1);
+    expect(((await call('GET', '/catalogue/products?q=zzzz', undefined, auth)).json as unknown as Json[]).length).toBe(0);
+
+    // A price change is audited as a price event.
+    const repriced = await call('PATCH', `/catalogue/products/${riceId}`, { selling_price: 60 }, auth);
+    expect(repriced.status).toBe(200);
+    expect((repriced.json['variant'] as Json)['sellingPrice']).toBe(60);
+    const handle = createDb(process.env['DATABASE_URL'] as string, { max: 1 });
+    try {
+      const rows = await withTenant(handle.db, { orgId: orgB }, (tx) => tx.select({ entity: auditLog.entity, action: auditLog.action }).from(auditLog).where(eq(auditLog.orgId, orgB)));
+      const keys = rows.map((r) => `${r.entity}:${r.action}`);
+      expect(keys).toContain('product:create');
+      expect(keys).toContain('variant:price');
+    } finally {
+      await handle.close();
+    }
+
+    // Import: one bad row means nothing is written; a clean commit creates; a re-import updates, not duplicates.
+    const rows = [
+      { sku: 'T1', name: 'Toor Dal', name_ta: 'துவரம் பருப்பு', unit: 'KG', tax_class: 'GST5', selling_price: '140', mrp: '150', is_loose: 'yes' },
+      { sku: 'T2', name: 'Sunflower Oil 1L', name_ta: 'சூரியகாந்தி எண்ணெய் 1 லி', unit: 'PCS', tax_class: '5', selling_price: '165', barcode: '8901030895487', category: 'Oils' },
+      { sku: 'T3', name: 'Mystery', unit: 'PCS', tax_class: 'GST99', selling_price: '10' },
+    ];
+    const invalid = await call('POST', '/catalogue/products/import', { mode: 'commit', rows }, auth);
+    expect(invalid.status).toBe(200);
+    expect(invalid.json).toMatchObject({ total: 3, valid: 2, created: 0, updated: 0 });
+    expect((invalid.json['errors'] as Json[])[0]).toMatchObject({ row: 3, field: 'tax_class' });
+    expect(((await call('GET', '/catalogue/products?q=Toor', undefined, auth)).json as unknown as Json[]).length).toBe(0);
+
+    const committed = await call('POST', '/catalogue/products/import', { mode: 'commit', rows: rows.slice(0, 2) }, auth);
+    expect(committed.json).toMatchObject({ created: 2, updated: 0, errors: [] });
+    const again = await call('POST', '/catalogue/products/import', { mode: 'commit', rows: [{ ...rows[0], selling_price: '145' }, { sku: 'T4', name: 'Sugar', unit: 'KG', tax_class: 'GST5', selling_price: '44' }] }, auth);
+    expect(again.json).toMatchObject({ created: 1, updated: 1 });
+    const dal = ((await call('GET', '/catalogue/products?q=T1', undefined, auth)).json as unknown as Json[]).filter((p) => (p['variant'] as Json)['sku'] === 'T1');
+    expect(dal.length).toBe(1);
+    expect((dal[0]['variant'] as Json)['sellingPrice']).toBe(145);
+    expect(dal[0]['categoryName']).toBeNull();
+    const oil = ((await call('GET', '/catalogue/products?q=8901030895487', undefined, auth)).json as unknown as Json[])[0];
+    expect(oil['categoryName']).toBe('Oils');
+
+    // Another organisation sees none of it.
+    const d = await signIn(`6${suffix}9`);
+    const authD = { authorization: `Bearer ${d.token}` };
+    await call('POST', '/organisations', { legalName: 'Devi Stores', tradeName: 'Devi Stores', gstScheme: 'unregistered' }, authD);
+    expect(((await call('GET', '/catalogue/products?q=பொன்', undefined, authD)).json as unknown as Json[]).length).toBe(0);
+    expect((await call('GET', `/catalogue/products/${riceId}`, undefined, authD)).status).toBe(404);
+    // Staff read the catalogue but cannot change it (the cashier of the people test is suspended by then).
+    const staff = await signIn(`6${suffix}4`);
+    const authC = { authorization: `Bearer ${staff.token}`, 'x-org-id': orgB };
+    expect((await call('GET', '/catalogue/products?q=T1', undefined, authC)).status).toBe(200);
+    expect((await call('POST', '/catalogue/products', { name: 'Nope', tax_class: 'GST5', selling_price: 1 }, authC)).status).toBe(403);
+  });
+
   it('starts a new account in the sign-up language and keeps later changes; Tamil and English only', async () => {
     const phoneC = `7${suffix}0`.slice(0, 10).padEnd(10, '3');
     const requested = await call('POST', '/auth/otp/request', { phone: phoneC });

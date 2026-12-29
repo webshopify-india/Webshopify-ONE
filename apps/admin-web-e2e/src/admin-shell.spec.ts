@@ -1,5 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { LANGS, adminDictionaries, translate, type Lang } from '@webshopify-one/i18n';
+import path from 'node:path';
+
+/** The bilingual sample catalogue served by the admin and used by the import scenario (specs compile as CommonJS, hence __dirname). */
+const samplePath = path.resolve(__dirname, '../../admin-web/public/samples/catalogue-sample.csv');
 
 /**
  * The owner's first day in the admin, once per language: the browser's locale
@@ -201,6 +205,49 @@ for (const lang of LANGS) {
       await page.goto('/users');
       await expect(page).toHaveURL(/\/$/);
       await page.getByRole('button', { name: t('common.signOut'), exact: true }).click();
+    });
+
+    test('the owner adds a product in both languages and imports the sample file', async ({ page }) => {
+      await signIn(page);
+      await page.getByRole('link', { name: t('nav.products'), exact: true }).click();
+      await expect(page).toHaveURL(/\/products$/);
+      await expect(page.getByText(t('products.empty'), { exact: true })).toBeVisible();
+
+      await page.getByRole('button', { name: t('products.add'), exact: true }).click();
+      await page.getByLabel(t('products.name'), { exact: true }).fill('Ponni Rice');
+      await page.getByLabel(t('products.nameTa'), { exact: true }).fill('பொன்னி அரிசி');
+      await page.getByLabel(t('products.unit'), { exact: true }).selectOption('KG');
+      await page.getByLabel(t('products.taxClass'), { exact: true }).selectOption('GST5');
+      await page.getByLabel(t('products.price'), { exact: true }).fill('62.50');
+      await page.getByLabel(t('products.mrp'), { exact: true }).fill('65');
+      await page.getByLabel(t('products.barcode'), { exact: true }).fill('8901030895470');
+      await page.getByLabel(t('products.loose'), { exact: true }).check();
+      await page.getByRole('button', { name: t('products.save'), exact: true }).click();
+      const rice = page.getByRole('row').filter({ hasText: 'பொன்னி அரிசி' });
+      await expect(rice).toContainText('Ponni Rice');
+      await expect(rice).toContainText('5%');
+      await expect(rice).toContainText('₹62.50');
+
+      // Found by a Tamil prefix.
+      await page.getByLabel(t('products.search'), { exact: true }).fill('பொன்');
+      await expect(page.getByRole('row').filter({ hasText: 'Ponni Rice' })).toHaveCount(1);
+      await page.screenshot({ path: test.info().outputPath(`08-products-${lang}.png`), fullPage: true });
+
+      // The sample file: check, then import.
+      await page.getByRole('link', { name: t('products.import'), exact: true }).click();
+      await expect(page).toHaveURL(/\/products\/import$/);
+      await page.getByLabel(t('import.choose'), { exact: true }).setInputFiles(samplePath);
+      await expect(page.getByText(t('import.rows', { count: 8 }), { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: t('import.check'), exact: true }).click();
+      await expect(page.getByText(t('import.ok', { count: 8 }), { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: t('import.run'), exact: true }).click();
+      await expect(page.getByText(t('import.done', { created: 8, updated: 0 }), { exact: true })).toBeVisible();
+      await page.screenshot({ path: test.info().outputPath(`09-import-${lang}.png`), fullPage: true });
+
+      // Imported items are searchable in Tamil too (the page's own back link, not the nav entry of the same name).
+      await page.getByRole('main').getByRole('link', { name: t('products.title'), exact: true }).click();
+      await page.getByLabel(t('products.search'), { exact: true }).fill('பருப்பு');
+      await expect(page.getByRole('row').filter({ hasText: 'Toor Dal' })).toHaveCount(1);
     });
 
     test('sign-in works with the keyboard alone and shows a visible focus ring', async ({ page }) => {

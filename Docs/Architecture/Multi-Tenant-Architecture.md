@@ -101,3 +101,7 @@ Per-organisation rate limits on the API; per-tenant job queues with fair schedul
 - Isolation suite (every table, every route, every role) in CI.
 - Property tests for entitlement resolution.
 - Contract tests for tenant resolution from hostname, including unknown and deactivated hostnames.
+
+## Platform rows with tenant additions (since WSO-025)
+
+Some reference data is the same for every shop and maintained by migrations: units of measure, GST tax classes and their effective-dated rates. These tables carry a nullable `org_id`: platform rows have `org_id IS NULL`; a shop may add its own rows alongside (a house unit, a local tax class). The policy on such a table reads `org_id IS NULL OR org_id = current organisation` and writes `org_id = current organisation`, so the application can never change a platform row and a shop never sees another shop's additions. `tax.tax_rate` has no `org_id` of its own and inherits the rule through its class. Tenant tables (`category`, `product`, `variant`, `barcode`) keep the plain organisation policy.

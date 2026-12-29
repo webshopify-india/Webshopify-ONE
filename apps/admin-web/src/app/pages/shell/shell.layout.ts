@@ -38,7 +38,7 @@ import { SessionStore } from '../../core/session.store';
           @if (managesPeople()) {
             <a routerLink="/users" routerLinkActive="is-active">{{ t('nav.users') }}</a>
           }
-          <span class="shell__nav-soon" aria-disabled="true">{{ t('nav.products') }} <small>{{ t('nav.comingSoon') }}</small></span>
+          <a routerLink="/products" routerLinkActive="is-active">{{ t('nav.products') }}</a>
           <span class="shell__nav-soon" aria-disabled="true">{{ t('nav.sales') }} <small>{{ t('nav.comingSoon') }}</small></span>
           <span class="shell__nav-soon" aria-disabled="true">{{ t('nav.customers') }} <small>{{ t('nav.comingSoon') }}</small></span>
           <span class="shell__nav-soon" aria-disabled="true">{{ t('nav.reports') }} <small>{{ t('nav.comingSoon') }}</small></span>

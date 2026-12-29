@@ -1,0 +1,9 @@
+﻿sku,name,name_ta,category,unit,hsn,tax_class,mrp,selling_price,cost_price,barcode,is_loose,reorder_level
+T1,Toor Dal,துவரம் பருப்பு,Pulses,KG,0713,GST5,150,140,,,yes,5
+T2,Sunflower Oil 1 L,சூரியகாந்தி எண்ணெய் 1 லி,Oils,PCS,1512,GST5,175,165,150,8901030895487,no,12
+T3,Sugar,சர்க்கரை,Grocery,KG,1701,GST5,48,44,,,yes,10
+T4,Tea 250 g,தேயிலை 250 கி,Beverages,PCS,0902,GST5,120,115,98,8901030895494,no,6
+T5,Bath Soap 100 g,குளியல் சோப்பு 100 கி,Personal care,PCS,3401,GST18,42,40,34,8901030895500,no,24
+T6,Toothpaste 150 g,பற்பசை 150 கி,Personal care,PCS,3306,GST18,110,105,88,8901030895517,no,12
+T7,Wheat Flour,கோதுமை மாவு,Grocery,KG,1101,NIL,,52,,,yes,10
+T8,Detergent Powder 1 kg,சலவைத் தூள் 1 கி,Household,PCS,3402,GST18,99,95,80,8901030895524,no,8
