@@ -1,6 +1,6 @@
 # Multi-Tenant Architecture
 
-Status: Draft v0 for M03 review · Owner: Founder (technical lead) · Last updated: 2026-12-29 · Decision: ADR-003
+Status: Draft v0 for M03 review · Owner: Founder (technical lead) · Last updated: 2026-12-30 · Decision: ADR-003
 
 ## 1. Tenancy model
 
@@ -54,7 +54,8 @@ Large tenants: the shard key is `org_id`. A tenant can be moved to a dedicated d
 
 | Entry point | How the organisation is identified |
 | --- | --- |
-| `admin-web` | Session cookie → user → active membership (organisation switcher for multi-organisation users) |
+| Public pages on `one.webshopify.in` (introduction, plans, start) | No organisation: public data only, such as the plan list and the request for a sign-in code |
+| `admin-web` (the application under `/app`) | Session cookie → user → active membership (organisation switcher for multi-organisation users) |
 | `pos-desktop` sync | Terminal credentials (device key pair) → terminal → branch → organisation |
 | `sites-web` | Request hostname → custom hostname or platform subdomain → site → organisation (cached in Redis, invalidated on change) |
 | Webhooks (payments, Cloudflare) | Provider reference stored at creation → organisation; signature verified before lookup |
@@ -70,7 +71,7 @@ Large tenants: the shard key is `org_id`. A tenant can be moved to a dedicated d
 
 ## 5. Entitlements and plans
 
-Plan → modules → features → limits (branches, terminals, products, sites, messages). Entitlements are stored per organisation with `effective_from` and `effective_to`, resolved at request time and cached. The API guard checks entitlements; the UI hides what the plan lacks and shows an upgrade path. Trials and grace periods are entitlement rows, not code paths.
+Plan → modules → features → limits (branches, terminals, products, sites, messages). Entitlements are stored per organisation with `effective_from` and `effective_to`, resolved at request time and cached. The API guard checks entitlements; the UI hides what the plan lacks and shows an upgrade path. Each organisation has one active subscription row (`core.subscription`) with the date its period ends and the date until which changes are allowed; the plan's limits are entitlement rows for the same span. A 5-day demo and a grace period are dates on these rows, not code paths (ADR-012). Plans and prices are platform data (`core.plan`, `core.plan_entitlement`, `core.plan_price`), readable by every session and changed only by migration.
 
 ## 6. Configuration layers
 
@@ -89,7 +90,7 @@ Resolution is most specific wins; every layer is versioned and auditable.
 - **Export**: an organisation can export all its data (bills, ledgers, products, customers) as CSV and JSON at any time; exports are produced by the worker and delivered by signed URL.
 - **Retention**: documents required for tax are retained for the statutory period even after subscription ends (period confirmed in `Compliance-Requirements.md`); operational data is deleted on request after the retention window; retention rules are configuration with effective dates.
 - **Deletion requests (DPDP)**: customers of a shop may ask the shop to erase their personal data; the product provides the shop a tool to anonymise a customer record while preserving the tax documents.
-- **Suspension**: a lapsed subscription moves to read-only, then to export-only, then to deletion per the published schedule; POS billing continues through a grace period so a shop never loses a day of trading over a payment delay.
+- **Suspension**: a lapsed subscription moves to read-only, then to export-only, then to deletion per the published schedule; POS billing continues through a grace period so a shop never loses a day of trading over a payment delay. A 5-day demo that ends becomes read-only in the same way; how long its data is kept is OD-024.
 - **Backups** contain all tenants, encrypted; single-tenant restore is a logical export from a restored snapshot into the live database with a documented runbook.
 
 ## 8. Fairness and limits

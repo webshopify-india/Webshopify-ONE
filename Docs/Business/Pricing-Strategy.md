@@ -1,6 +1,6 @@
 # Pricing Strategy
 
-Status: Hypotheses for validation at G04 (2027-02-28) · Owner: Founder · Last updated: 2026-12-29
+Status: Hypotheses for validation at G04 (2027-02-28) · Owner: Founder · Last updated: 2026-12-30
 
 Nothing here is a price list. Every number is a hypothesis until interviews (G02), the support-cost model (this document, §4) and the owner's decision (OD-007) confirm it.
 
@@ -24,6 +24,8 @@ Nothing here is a price list. Every number is a hypothesis until interviews (G02
 Add-ons (hypotheses): extra counter ₹199 per month; extra branch ₹299 per month; custom domain for Lite ₹99 per month (included in Retail and above); premium website design one-time `[TBD]`; assisted onboarding and data migration one-time `[TBD]`; branded customer app `[TBD]` per month; WhatsApp and SMS usage at cost plus a small margin; aggregator integrator fee passed through at cost; domain registration at registrar cost plus a fixed fee; GS1 barcode assistance fee `[TBD]`.
 
 GST: prices are shown exclusive of GST with the GST-inclusive figure beside them (decision OD-007).
+
+Demo and sign-up (OD-023, 2026-12-30): every plan is tried through a free 5-day demo that a shop starts itself at `one.webshopify.in`; a paid account is the same account after a confirmed payment. The figures above are hypotheses on this page only. A price reaches the product as a dated row in the plan catalogue after OD-007 approves it, and the pricing page shows no price before that (ADR-012).
 
 ## 3. What the interviews must find out (G02 → G04)
 
@@ -70,6 +72,8 @@ Reading: the entry plan loses money until roughly 500 subscribers with self-serv
 | Partner commission | 15%, 20%, 25% recurring; first-year only versus lifetime | OD-007 |
 | Early-adopter pricing | Lifetime discount, fixed-term discount, none | OD-018 |
 | Annual discount | Two months free; 20%; none | OD-007 |
+| Demo length | Five days | Decided: OD-023 (2026-12-30) |
+| End of a demo, how long its data is kept, grace days after a paid period | Proposals in ADR-012 | OD-024 |
 
 ## 6. Hardware and services pricing
 

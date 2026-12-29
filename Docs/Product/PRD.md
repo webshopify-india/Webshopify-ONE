@@ -1,6 +1,6 @@
 # Product Requirements Document (PRD)
 
-Status: Draft v0 for release 01012027; v1 frozen at M02 (2027-03-10) after interviews · Owner: Founder · Last updated: 2026-12-29
+Status: Draft v0 for release 01012027; v1 frozen at M02 (2027-03-10) after interviews · Owner: Founder · Last updated: 2026-12-30
 
 ## 1. Purpose
 
@@ -25,6 +25,7 @@ Define what Webshopify One must do for its first release train (R1, Webshopify O
 4. The accountant files GST from the product's exports without re-entering data.
 5. Onboarding a Lite shop takes under one hour of human time; support stays near fifteen minutes per shop per month.
 6. Zero lost or duplicated bills across offline periods, crashes and power cuts.
+7. A shop owner starts a 5-day demo at `one.webshopify.in` alone, with a mobile number and a shop name, and moves to a paid plan from inside the product (OD-022, OD-023).
 
 Non-goals for R1 are listed in `Product-Scope.md` §1.
 
@@ -32,6 +33,8 @@ Non-goals for R1 are listed in `Product-Scope.md` §1.
 
 | Journey | Steps | Modules |
 | --- | --- | --- |
+| Visitor to demo account | Visitor opens `one.webshopify.in` in Tamil or English → starts a 5-day demo → signs in with a one-time code → names the shop → lands on the dashboard, which shows the days left | ADMIN |
+| Demo to paid plan | Owner opens the plan page → picks a plan and a period → pays on the gateway's page → the confirmation activates the plan; if the demo had ended, the account was read-only and is restored | ADMIN, PAY |
 | Offline sale with kadan | Cashier scans items and weighs rice → applies a kadan payment → bill commits locally with a compliant number → Tamil receipt prints → sync pushes when online → kadan ledger and stock update in the cloud | POS, INV, CRM, SYNC |
 | Goods receipt and labels | Manager records a supplier bill → stock rises in the godown → prints 50×25 labels with packaged-commodity fields for in-house 1 kg packs | PURCHASE, INV |
 | Shift close | Cashier counts cash → system shows expected versus counted → variance recorded with reason → owner sees it on the phone | POS, ANALYTICS |
@@ -54,6 +57,7 @@ Non-goals for R1 are listed in `Product-Scope.md` §1.
 | Finance | Day book, registers, credit and debit notes, GSTR-1 tables and GSTR-3B summary exports, expenses, cash and bank, simple profit and loss, Tally and Excel exports, accountant role, effective-dated tax table |
 | Website and store | Three templates, block editor, pages and blog, SEO basics, platform subdomain, custom domain with automatic SSL, enquiry forms, catalogue sync, cart and checkout, pickup and delivery, online payment and COD, order management, availability rules |
 | Owner dashboard | Today's sales, payments mix, top items, low stock, kadan outstanding, online orders; installable PWA |
+| Entry site and accounts | Introduction in Tamil and English at `one.webshopify.in`; self-service 5-day demo without payment details; paid plans offered only with an approved price and a payment provider; account states demo, paid, grace and read-only (ADR-011, ADR-012) |
 | Platform | Tenant isolation, audit, entitlements, Tamil and English, observability, backups, support tooling, DPDP notices and consent, security review |
 
 ## 6. Non-functional requirements
@@ -91,3 +95,6 @@ R1 Retail (01012028) → R1.1 (01032028, multi-counter, e-invoice via GSP, seria
 | Which gateway first: Razorpay or PhonePe? | Founder | OD-009 |
 | Is a daily consolidated invoice wanted by composition shops? | Founder with CA | G08 |
 | Pharmacy exclusion confirmed? | Founder | G05 |
+| What happens to an ended demo's data, and after how long? How many grace days does a paid plan have? | Founder | OD-024 |
+| When does public sign-up open on `one.webshopify.in`, and for whom? | Founder | OD-025 |
+| Privacy notice, terms and refund policy for the entry site | Founder with legal review | OD-026 |

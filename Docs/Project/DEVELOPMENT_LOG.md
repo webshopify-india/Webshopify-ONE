@@ -1,6 +1,6 @@
 # Development Log
 
-Status: Living record · Owner: Founder · Last updated: 2026-12-29
+Status: Living record · Owner: Founder · Last updated: 2026-12-30
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
@@ -11,6 +11,16 @@ Entries are newest first. Record meaningful changes, decisions, deviations, bloc
 - ADR-002 accepted provisionally (Electron as the working runtime; M01 can reopen it). ADR-007 accepted: Drizzle ORM 0.45.x with SQL migrations and a `withTenant` transaction helper. ADR-008 accepted: Valkey 9.2.x with BullMQ 6; PostgreSQL backend as the single-node fallback.
 - OD-020 opened: make the repository private before business logic lands; the owner has admin rights, the session does not.
 - Tasks: WSO-019 (development start) opened in progress; WSO-005 and WSO-009 moved to backlog as not preconditions. `AGENTS.md` and `Docs/CONVENTIONS.md` now describe `apps/`, `libs/` and `infra/` as application code locations.
+
+## 2026-12-30 — The product's home and accounts: system design (WSO-027)
+
+- Owner decisions recorded: OD-022 (`one.webshopify.in` is the product's home: introduction, sign-in and the application) and OD-023 (a visitor creates a 5-day demo account or a paid account). Three follow-up decisions opened: OD-024 (rules at the end of a demo, data retention, grace days), OD-025 (when public sign-up opens), OD-026 (legal texts). OD-007, OD-009 and OD-011 carry notes on what now depends on them.
+- New `Docs/Architecture/System-Design.md`: the whole system on one page with diagrams, hosts and addresses, the path of a request, the demo sign-up sequence, the states of an account, the paid checkout sequence, sign-in and the counter, what is built, blocked and planned, and a launch checklist.
+- ADR-011: one origin. Public pages have one address per language (`/`, `/ta`), the application moves under `/app`, the API stays under `/api/v1`, the session cookie is host-only with the `__Host-` prefix in production, and customer websites never live under this host.
+- ADR-012: plans and prices are data; only the demo plan is seeded; every new organisation starts as a 5-day demo; access is worked out from the subscription's dates by one shared function; read-only refuses changes and nothing else; a paid plan is activated by a confirmed payment in one transaction; the payment provider is a port with a test provider for development.
+- Documents aligned: System-Architecture, Custom-Domain, Multi-Tenant (the sentence on trials refined), Security, Database-Design (new tables; `location` noted as living in `inventory`), PRD (goal, two journeys, a requirement row, three open questions), Product-Scope, Feature-Registry (F-ADMIN-012 to 014), Acceptance-Criteria (AC-ADMIN-010 to 012), Pricing-Strategy, Go-To-Market, Business-Model, Development-Plan, Development-Roadmap, README.
+- Plan: `milestones.json` M05 gains the entry site and the account skeleton as deliverables and a demo scenario as an exit criterion; M04 and M11 wording follows; M06 is marked in progress from 2026-12-29.
+- Evidence rule kept: no price is written anywhere as fact, no legal text is invented, and the entry site is described as not live.
 
 ## 2026-12-29 — M06 second slice: stock ledger core (WSO-026)
 

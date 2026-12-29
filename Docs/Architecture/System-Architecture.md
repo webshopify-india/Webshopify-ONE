@@ -1,10 +1,10 @@
 # System Architecture
 
-Status: Draft v0 for M03 review (G07) · Owner: Founder (technical lead) · Last updated: 2026-12-29
+Status: Draft v0 for M03 review (G07) · Owner: Founder (technical lead) · Last updated: 2026-12-30
 
 ## 1. Purpose and scope
 
-This document describes how Webshopify One is built so that one platform can serve a one-counter grocery shop today and a multi-branch supermarket, a restaurant or a lodge later, without rewrites. It covers the cloud platform, the Windows POS, tenant websites and the mobile experience. Detailed designs: `Multi-Tenant-Architecture.md`, `Offline-Sync-Architecture.md`, `Database-Design.md`, `Custom-Domain-Architecture.md`, `Security-Architecture.md`, `Technology-Stack.md`. Decisions: `Decisions/`.
+This document describes how Webshopify One is built so that one platform can serve a one-counter grocery shop today and a multi-branch supermarket, a restaurant or a lodge later, without rewrites. It covers the cloud platform, the Windows POS, tenant websites and the mobile experience. The end-to-end map, with the entry site at `one.webshopify.in`, account creation, the life of an account and what is built today, is `System-Design.md`. Detailed designs: `Multi-Tenant-Architecture.md`, `Offline-Sync-Architecture.md`, `Database-Design.md`, `Custom-Domain-Architecture.md`, `Security-Architecture.md`, `Technology-Stack.md`. Decisions: `Decisions/`.
 
 ## 2. Architectural drivers
 
@@ -29,6 +29,7 @@ flowchart LR
     Staff[Staff]
     Shopper[Shopper / Guest]
     Partner[Onboarding partner]
+    Visitor[Visitor to one.webshopify.in]
   end
   subgraph W1[Webshopify One]
     Cloud[(Cloud platform)]
@@ -50,6 +51,7 @@ flowchart LR
   Staff --> Cloud
   Shopper --> Sites
   Partner --> Cloud
+  Visitor --> Cloud
   POS <--> Cloud
   Sites --> Cloud
   PWA --> Cloud
@@ -67,10 +69,10 @@ flowchart LR
 | --- | --- | --- |
 | `api` | NestJS on Fastify, TypeScript | All business logic; REST API `/api/v1`; sync endpoints; webhooks; background job producers |
 | `worker` | Same codebase, BullMQ consumers | Jobs: sync post-processing, report materialisation, notifications, website publish, backups verification |
-| `admin-web` | Angular, SSR for first paint, responsive; installable as the owner PWA | Business administration, inventory, purchases, customers, reports, settings, onboarding |
+| `admin-web` | Angular; public pages prerendered, the application rendered in the browser; installable as the owner PWA | The product's origin `one.webshopify.in` (OD-022, ADR-011): entry site in Tamil and English, account creation (5-day demo or paid plan) and sign-in, then business administration under `/app`: inventory, purchases, customers, reports, settings |
 | `sites-web` | Angular SSR, tenant-aware | Public tenant websites and online stores; resolves hostname to site; cached rendering |
 | `pos-desktop` | Angular inside Electron or Tauri (ADR-002), SQLite | Offline billing terminal, printing, devices, local sync agent |
-| `gateway` | NGINX | TLS termination from Cloudflare, routing `/api` to `api`, `/` to `admin-web`, tenant hostnames to `sites-web`, static assets |
+| `gateway` | NGINX | TLS termination from Cloudflare; on `one.webshopify.in` routes `/api/v1` to `api` and everything else to `admin-web`; routes customer hosts to `sites-web`; static assets |
 | `postgres` | PostgreSQL | System of record for all tenants; RLS policies |
 | `redis` | Redis or Valkey | Cache (hostname to site, sessions), rate limits, BullMQ queues |
 | `object-storage` | S3-compatible | Media, receipts PDF, exports, backups |
@@ -101,7 +103,7 @@ Each module owns its tables (a PostgreSQL schema), its API routes, its jobs and 
 
 | Module | Owns | Publishes events such as |
 | --- | --- | --- |
-| `core` | Organisations, branches, terminals, users, memberships, roles, entitlements, settings, audit log, localisation | `OrganisationCreated`, `TerminalRegistered`, `EntitlementChanged` |
+| `core` | Organisations, branches, terminals, users, memberships, roles, entitlements, settings, audit log, localisation; the platform's own plans, prices, subscriptions and payment intents (ADR-012) | `OrganisationCreated`, `TerminalRegistered`, `EntitlementChanged` |
 | `catalog` | Products, variants, units, barcodes, categories, price lists, tax rates and HSN mapping | `ProductChanged`, `PriceChanged`, `TaxRuleChanged` |
 | `inventory` | Stock ledger, snapshots, batches, locations, counts, transfers, labels | `StockMoved`, `LowStock` |
 | `sales` | Bills (invoices, bills of supply, credit notes), bill lines, payments at counter, shifts, holds, invoice series | `BillCreated`, `BillVoided`, `ShiftClosed`, `PaymentRecorded` |
@@ -127,6 +129,8 @@ Events are written to an outbox table in the same transaction as the change and 
 
 | Journey | Path through the system |
 | --- | --- |
+| Visitor starts a 5-day demo | Entry page on `admin-web` → one-time code through `api` → business setup → `core` creates the organisation with a demo subscription and its limits → the dashboard shows the days left (`System-Design.md` §4) |
+| Owner moves to a paid plan | Plan page → `api` creates a payment intent → the gateway's page → signed confirmation → `core` activates the plan in one transaction (`System-Design.md` §6; real payments wait for OD-007 and OD-009) |
 | Cashier bills offline | `pos-desktop` reads local catalogue, writes bill and outbox in one SQLite transaction, prints; sync agent pushes when online; `sync` applies idempotently; `sales`, `inventory`, `crm`, `ledger` react to `BillCreated` |
 | Owner checks today's sales on the phone | `admin-web` PWA calls `api`; `analytics` serves a materialised tenant dashboard refreshed by the worker |
 | Shopper orders online | `sites-web` renders the store from the `store` projection; order placed through `api`; `payments` verifies by webhook; `inventory` reserves; POS shows the order after sync |
@@ -156,6 +160,8 @@ Events are written to an outbox table in the same transaction as the change and 
 | Production (R1) | Pilots and GA | Two VMs: application (gateway, api ×2, worker, web apps, redis) and database (PostgreSQL with WAL archiving to object storage), or a managed PostgreSQL if the provider offers it in-region; Cloudflare in front; daily tested backups |
 | Production (scale) | After R1 proves load | Horizontal scale of `api`, `worker` and `sites-web` behind the gateway; read replica for reports; container orchestration introduced only when operations require it |
 
+Hosts: the product is served at `one.webshopify.in` (OD-022); staging uses a separate host and answers search engines with `X-Robots-Tag: noindex`; customer websites use their own zone (OD-011).
+
 Production images are built once in CI, tagged with the CalVer build version and commit, and promoted from staging to production without rebuild. Secrets live in the provider's secret store or a secrets manager, never in images or the repository.
 
 ## 9. Quality attributes and targets
@@ -178,3 +184,4 @@ Production images are built once in CI, tagged with the CalVer build version and
 3. Local SQLite encryption on the POS: performance cost on low-end PCs (ADR in M03 after the M01 measurements).
 4. Tenant website rendering: full SSR per request with CDN caching versus static publish on change; decide after M01 measurements of Angular SSR cold paths.
 5. Multi-counter LAN coordination design (R1.1) must be sketched in M03 so R1 data structures do not block it.
+6. The domain for customer websites (OD-011), now that `one.webshopify.in` is the product's own origin and cannot host them.

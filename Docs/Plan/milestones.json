@@ -145,7 +145,7 @@
         "Design tokens and component library specification (typography that renders Tamil well, colour, spacing, density for POS)",
         "POS screens: billing, payments, hold and resume, returns, shift open and close, offline state",
         "Admin dashboard, inventory, purchases, customers and kadan, reports",
-        "Onboarding flow: signup, business setup, product import, printer setup wizard, domain connect",
+        "Entry site and onboarding flow: introduction, plans, start (5-day demo or paid plan), signup, business setup, product import, printer setup wizard, domain connect",
         "Three website templates: grocery, general retail, restaurant placeholder",
         "Owner dashboard (responsive, installable as PWA)",
         "Usability test with five shop owners and the findings log",
@@ -168,32 +168,34 @@
       "priority": "P0",
       "size": "L",
       "confidence": "Medium",
-      "summary": "Build the foundation every module depends on: monorepo and CI/CD, environments, multi-tenant data model with row-level isolation, authentication and device registration, roles, audit log, entitlements and subscription skeleton, Tamil and English localisation, observability and backups.",
+      "summary": "Build the foundation every module depends on: monorepo and CI/CD, environments, multi-tenant data model with row-level isolation, authentication and device registration, roles, audit log, entitlements and subscription skeleton, the entry site at one.webshopify.in with self-service demo accounts, Tamil and English localisation, observability and backups.",
       "deliverables": [
         "Nx monorepo with pnpm, lint, typecheck, tests and production builds in CI; staging and production environments on India-region hosting",
         "Tenancy model: organisation, branch, terminal; PostgreSQL row-level security enforced for every tenant table",
         "Authentication: phone OTP and email, password policy, session and device registration, cashier PIN model",
         "Roles and permissions: owner, manager, cashier, accountant; branch-scoped access",
         "Audit log for every write on money, stock and settings",
-        "Module entitlements and subscription skeleton (plan, trial, grace period)",
+        "Module entitlements and subscription skeleton: plans and prices as data, 5-day demo, paid period, grace, read-only (OD-023, ADR-012)",
+        "Entry site at one.webshopify.in: introduction in Tamil and English, account creation (5-day demo or paid plan), sign-in, the application under /app (OD-022, ADR-011)",
         "Localisation framework with Tamil and English resource files",
         "Observability baseline: structured logs, traces, error tracking, uptime checks; automated encrypted backups with restore test"
       ],
       "exit": [
         "Tenant isolation test suite passes (no cross-tenant read or write in any API)",
         "Core API tests and security baseline checklist pass in CI",
-        "Backup restore drill recorded in TEST_LOG"
+        "Backup restore drill recorded in TEST_LOG",
+        "A visitor creates a 5-day demo account from the entry site and the account becomes read-only when the demo ends (scenario test in TEST_LOG)"
       ],
-      "docs": ["Docs/Architecture/Multi-Tenant-Architecture.md", "Docs/Architecture/Security-Architecture.md", "Docs/Plan/Development-Plan.md"]
+      "docs": ["Docs/Architecture/System-Design.md", "Docs/Architecture/Multi-Tenant-Architecture.md", "Docs/Architecture/Security-Architecture.md", "Docs/Plan/Development-Plan.md"]
     },
     {
       "id": "M06",
       "title": "Catalog, Inventory & Labels",
       "phase": "P1",
-      "start": "2027-02-01",
+      "start": "2026-12-29",
       "target": "2027-03-15",
       "release": null,
-      "status": "BACKLOG",
+      "status": "IN PROGRESS",
       "priority": "P0",
       "size": "L",
       "confidence": "Medium",
@@ -339,9 +341,9 @@
       "summary": "Run ten to fifteen shops on the full retail product, automate onboarding so the entry price can be profitable, add support tooling and subscription billing, pass a security review and DPDP readiness check, and reach general availability.",
       "deliverables": [
         "Beta pilot with ten to fifteen shops across at least two towns",
-        "Self-serve signup, guided setup, product import, printer setup wizard, remote onboarding session flow",
+        "Open sign-up hardening for the entry site (bot check, limits, legal notices), guided setup, product import, printer setup wizard, remote onboarding session flow",
         "Support tooling: remote diagnostics, log upload, device health, in-app help in Tamil and English, help videos",
-        "Subscription billing and invoicing for the platform itself, trial and grace handling, GST invoices to subscribers",
+        "Paid sign-up and renewals through the payment gateway, GST invoices to subscribers, demo and grace handling at scale",
         "Security review and penetration test with fixes; DPDP readiness: privacy notice, consent records, grievance process, retention rules",
         "Backup and disaster-recovery drill, capacity test, on-call runbook",
         "Final R1 pricing recorded in Owner-Decision-Register"

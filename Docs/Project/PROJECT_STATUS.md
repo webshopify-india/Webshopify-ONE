@@ -1,12 +1,13 @@
 # Project Status
 
-Status: Living record · Owner: Founder · Last updated: 2026-12-29
+Status: Living record · Owner: Founder · Last updated: 2026-12-30
 
 ## Where we are
 
 | Item | State |
 | --- | --- |
-| Stage | M05 Platform Core (development started 2026-12-29 by OD-019); M00 discovery continues opportunistically |
+| Stage | M05 Platform Core (development started 2026-12-29 by OD-019), with M06 catalogue and stock started early; M00 discovery continues opportunistically |
+| Product home | `one.webshopify.in` (OD-022): introduction, sign-in and the application. A visitor starts a 5-day demo or a paid account (OD-023). Design: `Docs/Architecture/System-Design.md`. Not live yet |
 | Next release | 01012027 Foundation: documentation set (plus any M05 scaffold) on `main`, tagged `v01012027`; then 01062027 Retail Alpha |
 | Production development | Authorised early by OD-019 (2026-12-29); G10 recorded as passed; G01–G09 remain review checkpoints |
 | Repository | Public (OD-003) |
@@ -35,10 +36,15 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-29
 - OD-006 team and capacity confirmation.
 - OD-014 chartered accountant engagement for G08.
 - OD-017 pilot geography and interviewers.
+- OD-007 prices and OD-009 payment partner: paid sign-up cannot open without both (WSO-029).
+- OD-008 hosting and the DNS record for `one.webshopify.in`; OD-021 monitoring providers.
+- OD-011 the domain for customer websites, now that `one.webshopify.in` is the product's own host.
+- OD-024 rules at the end of a demo; OD-025 the opening date of public sign-up; OD-026 legal texts for the entry site.
+- OD-020 making the repository private.
 
 ## Next steps
 
-1. M05 so far (all green locally; CI green through WSO-021, the WSO-022 run adds the browser suite): workspace and core schema with row-level security (WSO-019); OTP sign-in, sessions, organisation selection and terminal device registration (WSO-020); permissions, entitlements and audit (WSO-021); admin web shell on the design tokens with Tamil and English as equals (language follows the person and is kept on the account), shared i18n and ui libraries, and a Playwright suite that walks the owner's first day in both languages against the real API (WSO-022); JSON logs with request ids and tenant context, uniform error answers, readiness detail, encrypted backups and a restore drill that runs in CI (WSO-023, M05 exit criterion met); people and roles with the cashier PIN model and the People page (WSO-024). M06 has started early with the catalogue core: effective-dated GST schedule, units, bilingual products with barcodes, search, validate-then-commit CSV import and the Products and Import pages (WSO-025, ADR-010); the append-only stock ledger with manual entries, the negative-stock setting, low-stock and exception lists, and the Stock page (WSO-026). Remaining in M05: hosting-dependent pieces (traces, error tracking, uptime, WAL archiving: OD-008, OD-021) and e-mail sign-in. Next in M06: batches and expiry, stock counts, purchases with goods receipt, in-store barcodes and labels.
+1. M05 so far (all green locally; CI green through WSO-021, the WSO-022 run adds the browser suite): workspace and core schema with row-level security (WSO-019); OTP sign-in, sessions, organisation selection and terminal device registration (WSO-020); permissions, entitlements and audit (WSO-021); admin web shell on the design tokens with Tamil and English as equals (language follows the person and is kept on the account), shared i18n and ui libraries, and a Playwright suite that walks the owner's first day in both languages against the real API (WSO-022); JSON logs with request ids and tenant context, uniform error answers, readiness detail, encrypted backups and a restore drill that runs in CI (WSO-023, M05 exit criterion met); people and roles with the cashier PIN model and the People page (WSO-024). M06 has started early with the catalogue core: effective-dated GST schedule, units, bilingual products with barcodes, search, validate-then-commit CSV import and the Products and Import pages (WSO-025, ADR-010); the append-only stock ledger with manual entries, the negative-stock setting, low-stock and exception lists, and the Stock page (WSO-026). Remaining in M05: hosting-dependent pieces (traces, error tracking, uptime, WAL archiving: OD-008, OD-021) and e-mail sign-in. Next in M06: batches and expiry, stock counts, purchases with goods receipt, in-store barcodes and labels. Since 2026-12-30 M05 also carries the product's home and accounts: the system design is written (WSO-027) and the entry site with the 5-day demo is being built (WSO-028).
 2. Owner decides OD-020 (make the repository private before business logic lands), OD-006 (team) and OD-008/OD-009 (hosting, gateway).
 3. Owner reviews pull request #38 and the pending OD entries; merge and tag `v01012027` on or after 2027-01-01.
 4. M01 benchmark from 2027-01-05 to confirm or reopen ADR-002; M06 catalogue and inventory from 2027-02-01.

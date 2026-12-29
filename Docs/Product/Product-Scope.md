@@ -1,6 +1,6 @@
 # Product Scope
 
-Status: Draft for founder approval (G05) · Owner: Founder · Last updated: 2026-12-29
+Status: Draft for founder approval (G05) · Owner: Founder · Last updated: 2026-12-30
 
 This document fixes what each release contains and, as importantly, what it does not. Feature-level detail with IDs lives in `Docs/Product/Feature-Registry.md`; requirements by business type live in `Docs/Research/*-Requirements.md`.
 
@@ -14,7 +14,7 @@ In scope:
 
 | Module | R1 scope |
 | --- | --- |
-| ADMIN | Organisation, branches (Lite: 1, Retail: up to 3), users and roles (owner, manager, cashier, accountant), audit log, subscription and plan entitlements, Tamil and English interface |
+| ADMIN | Organisation, branches (Lite: 1, Retail: up to 3), users and roles (owner, manager, cashier, accountant), audit log, subscription and plan entitlements, Tamil and English interface; the entry site at `one.webshopify.in` with a self-service 5-day demo and paid accounts (OD-022, OD-023) |
 | POS | Windows desktop app, barcode-first billing, quick keys, quantity and weight entry, item and bill discounts, hold and resume, returns and exchanges, split payments, GST tax invoice, bill of supply and invoice-cum-bill of supply, cash memo for unregistered shops, HSN, tax-inclusive pricing, FSSAI number on food-business receipts, 58 mm and 80 mm receipts in Tamil and English, A4 PDF, cash shift open and close with reconciliation, cashier PIN and manager approvals, offline operation for at least seven days with automatic sync, weighing-scale input, optional customer display, auto-update |
 | INV | Products, categories, variants, units and conversions, loose and packed goods, manufacturer barcodes, internal Code 128 and QR labels, weight-embedded barcodes, batches and expiry, stock ledger, adjustments, low-stock alerts, stock count, CSV and Excel import, label printing with packaged-commodity fields, branch transfer (Retail plan) |
 | PURCHASE | Suppliers, purchase bills, goods receipt, purchase returns, supplier dues and payments |
@@ -92,6 +92,8 @@ CRM segments, offers and coupons, loyalty points, WhatsApp Business Platform cam
 | One Retail | Full R1 | Extra counters and branches, premium website design, branded app |
 | One Restaurant | R2 on top of Retail core | Extra kitchen stations, aggregator integration, branded app |
 | One Hotel | R3 PMS with Restaurant | Channel manager, extra properties |
+
+Every edition is tried through the same free 5-day demo, started by the shop itself at `one.webshopify.in` (OD-023). A new account is a demo with Retail-level limits; a confirmed payment turns it into the chosen plan. Which editions the demo shows once Restaurant and Hotel exist is decided with those releases.
 
 Prices are hypotheses in `Docs/Business/Pricing-Strategy.md` until the Owner-Decision-Register records approval. Hardware, domain registration, payment gateway charges, messaging charges and GST are priced separately from the subscription.
 

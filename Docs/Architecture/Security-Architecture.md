@@ -1,6 +1,6 @@
 # Security Architecture
 
-Status: Draft v0 for G08 review · Owner: Founder (technical lead) · Last updated: 2026-12-29
+Status: Draft v0 for G08 review · Owner: Founder (technical lead) · Last updated: 2026-12-30
 
 ## 1. Objectives
 
@@ -138,4 +138,7 @@ Data map and records of processing are produced in M03 and maintained thereafter
 | Development headers | Honoured only when `TENANT_SOURCE=dev-headers` is set outside production; startup warning |
 | People and roles (WSO-024) | Invite by phone; owners manage everyone, managers only cashier, accountant and staff; nobody changes their own access; an organisation always keeps an active owner; every change audited with before and after |
 | Cashier PIN (WSO-024) | Unlocks a staff identity on a registered counter device only, never the account; 4 to 6 digits, repeats and straight runs refused; scrypt (N=16384, r=8, p=1) with a per-PIN salt; generated PINs shown once; five wrong attempts lock for fifteen minutes (audited); suspension and branch scope checked before the PIN |
-| Pending | SMS delivery through a DLT-registered provider, e-mail sign-in, TOTP for owners, session listing and revocation, signed device requests (M07), column-level encryption of phone numbers |
+| Session cookie scope (WSO-028, ADR-011) | Host-only cookie on `one.webshopify.in`; in production its name carries the `__Host-` prefix, so no other site under `webshopify.in` can set or read it |
+| Account states (WSO-028, ADR-012) | A read-only account (demo ended or plan lapsed) can sign in and read; every request that changes its data is refused with `ACCOUNT_READ_ONLY`; one demo per mobile number; `SIGNUP_MODE=closed` refuses new organisations |
+| Payments for the platform's own plans (WSO-028) | A provider port; the `test` provider is refused in production; the API never receives card or UPI details |
+| Pending | SMS delivery through a DLT-registered provider, e-mail sign-in, TOTP for owners, session listing and revocation, signed device requests (M07), column-level encryption of phone numbers; before public sign-up opens: a bot check on the code request, limits per network address and the privacy notice at sign-up (OD-025, OD-026) |

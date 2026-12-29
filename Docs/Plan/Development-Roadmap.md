@@ -1,6 +1,6 @@
 # Development Roadmap
 
-Status: Draft for founder approval · Owner: Founder · Last updated: 2026-12-29 · Baseline release: 01012027
+Status: Draft for founder approval · Owner: Founder · Last updated: 2026-12-30 · Baseline release: 01012027
 
 This roadmap turns the 29 December 2026 research draft into a dated plan. The machine-readable source is `Docs/Plan/milestones.json`; `scripts/github/sync-milestones.mjs` pushes it to GitHub milestones, issues and the project board. Edit the JSON first, then this document.
 
@@ -38,7 +38,7 @@ P0 and P1 overlap since 2026-12-29: development runs while the P0 checkpoints co
 | M03 | System Architecture, Data & Security Design | P0 | 2027-02-15 | 2027-03-20 | — | L | G07 G08 |
 | M04 | UI/UX & Design System | P0 | 2027-03-01 | 2027-03-31 | 01042027 | L | G09 G10 |
 | M05 | Platform Core | P1 | 2026-12-29 | 2027-02-15 | — | L | — |
-| M06 | Catalog, Inventory & Labels | P1 | 2027-02-01 | 2027-03-15 | — | L | — |
+| M06 | Catalog, Inventory & Labels | P1 | 2026-12-29 | 2027-03-15 | — | L | — |
 | M07 | Offline Windows POS, GST Billing & Alpha Pilot | P1 | 2027-02-15 | 2027-06-30 | 01062027 alpha | XL | — |
 | M08 | Website Builder, Hosting & Custom Domains | P1 | 2027-06-01 | 2027-08-15 | — | L | — |
 | M09 | Online Store & Stock Coordination | P1 | 2027-07-15 | 2027-09-15 | — | L | — |
@@ -71,7 +71,7 @@ gantt
   G10 Development authorisation     :milestone, g10, 2027-03-31, 0d
   section P1 Retail (R1)
   M05 Platform core                 :m05, 2026-12-29, 2027-02-15
-  M06 Catalog, inventory, labels    :m06, 2027-02-01, 2027-03-15
+  M06 Catalog, inventory, labels    :m06, 2026-12-29, 2027-03-15
   M07 Offline POS, GST, alpha pilot :m07, 2027-02-15, 2027-06-30
   01062027 Retail alpha             :milestone, a1, 2027-06-01, 0d
   M08 Website builder & domains     :m08, 2027-06-01, 2027-08-15
@@ -124,6 +124,8 @@ Gates G01 to G10 are the ten research approval gates from the December 2026 draf
 - M03 needs the M01 sync spike and the frozen R1 scope from M02.
 - M04 needs the component list from M02 and the data model from M03.
 - M05 started on 2026-12-29 under OD-019; G10 was passed early and G01–G09 remain review checkpoints inside P0.
+- M05 also carries the entry site at `one.webshopify.in` and the 5-day demo (OD-022 and OD-023, added 2026-12-30). Paid sign-up with real money needs approved prices and the payment partner (OD-007, OD-009) and completes in M11.
+- M06 started early on 2026-12-29 with the catalogue and the stock ledger (WSO-025, WSO-026); its target date is unchanged.
 - M07 needs M05 (tenancy, auth) and the catalogue from M06; its alpha pilot needs the signed pilots from G03.
 - M08 and M09 need M06 (catalogue) and M07 (stock movements); M09 needs the payment gateway agreement (OD-009).
 - M10 needs billing data from M07 and purchase data from M06; its chartered-accountant validation needs the review from G08.

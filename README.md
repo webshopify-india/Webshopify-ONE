@@ -4,7 +4,11 @@
 
 Webshopify One is a proposed business operating system for Indian micro, small and medium businesses, built by [Webshopify India](https://www.webshopify.in). A shop, restaurant or small hotel gets its own website, an offline-capable billing counter, stock, customers and credit, employees and accounts in one subscription, in Tamil and English first.
 
-> **Stage: M05 — Platform Core.** Production development was authorised early on 2026-12-29 (OD-019) and runs alongside the remaining discovery checkpoints. The v0 research, requirements, architecture and design documents here are the working baseline; application code lives under `apps/`, `libs/` and `infra/`. See `Docs/Plan/Development-Roadmap.md`.
+> **Stage: M05 — Platform Core, with M06 (catalogue and stock) started early.** Production development was authorised early on 2026-12-29 (OD-019) and runs alongside the remaining discovery checkpoints. The v0 research, requirements, architecture and design documents here are the working baseline; application code lives under `apps/`, `libs/` and `infra/`. See `Docs/Plan/Development-Roadmap.md`.
+
+## The product's home
+
+`one.webshopify.in` is the product's home (OD-022): the introduction in Tamil and English, sign-in and the application all start there. A visitor can start a **5-day demo** or choose a paid plan (OD-023). The address is not live yet: hosting, the payment partner and prices are open owner decisions. How everything fits together, with diagrams: [`Docs/Architecture/System-Design.md`](Docs/Architecture/System-Design.md).
 
 ## Releases
 
@@ -31,6 +35,7 @@ Release labels are dates written `DDMMYYYY`. Details: `Docs/Plan/Release-Plan.md
 | What does each business type need? | `Docs/Research/Retail-Business-Requirements.md`, `Restaurant-Requirements.md`, `Hotel-PMS-Requirements.md` |
 | What must the product comply with? | `Docs/Research/Compliance-Requirements.md` |
 | Which hardware and integrations are realistic? | `Docs/Research/Hardware-Compatibility.md`, `Docs/Research/Integration-Landscape.md` |
+| How does everything work, end to end? | `Docs/Architecture/System-Design.md` |
 | How is the system designed and on which stack? | `Docs/Architecture/System-Architecture.md`, `Docs/Architecture/Technology-Stack.md` and the documents beside them; decisions in `Docs/Architecture/Decisions/` |
 | What does it cost and how is it priced? | `Docs/Business/Pricing-Strategy.md`, `Docs/Business/Business-Model.md`, `Docs/Business/Go-To-Market-Strategy.md` |
 | When does what happen, and how do we build it? | `Docs/Plan/Development-Roadmap.md`, `Docs/Plan/milestones.json`, `Docs/Plan/Release-Plan.md`, `Docs/Plan/Development-Plan.md` |

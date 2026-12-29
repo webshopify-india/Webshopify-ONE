@@ -1,6 +1,6 @@
 # Database Design
 
-Status: Draft v0 for M03 review · Owner: Founder (technical lead) · Last updated: 2026-12-29
+Status: Draft v0 for M03 review · Owner: Founder (technical lead) · Last updated: 2026-12-30
 
 ## 1. Conventions
 
@@ -60,16 +60,18 @@ erDiagram
 ## 3. Tables by module (R1)
 
 ### core
-- `organisation` (id, legal_name, trade_name, trade_name_ta, gstin, gst_scheme `regular|composition|unregistered`, pan, state_code, default_language, plan_id, status, settings jsonb)
+- `organisation` (id, legal_name, trade_name, trade_name_ta, gstin, gst_scheme `regular|composition|unregistered`, pan, state_code, default_language, status, settings jsonb); the plan is read from the active `subscription`
 - `branch` (id, org_id, code, name, address jsonb, state_code, place_of_supply, fssai_number, invoice_prefix, settings jsonb)
 - `terminal` (id, org_id, branch_id, code, name, device_public_key, status, channel `alpha|beta|stable`, last_sync_at, app_version)
-- `location` (id, org_id, branch_id, name, type `floor|godown|kitchen`)
-- `user` (id, phone, email, password_hash, name, preferred_language, totp_secret, status)
+- `location` (id, org_id, branch_id, name, type `floor|godown|kitchen`) — implemented in the `inventory` schema with `is_default` (WSO-026)
+- `user` (id, phone, email, password_hash, name, preferred_language, totp_secret, status, demo_started_at)
 - `membership` (id, org_id, user_id, role, branch_scope uuid[], status)
 - `role_permission` (role, permission)
-- `entitlement` (id, org_id, module, feature, limit_value, effective_from, effective_to)
+- `entitlement` (id, org_id, subscription_id, module, feature, limit_value, enabled, effective_from, effective_to)
 - `audit_log` (id, org_id, actor_user_id, terminal_id, entity, entity_id, action, reason, before jsonb, after jsonb, created_at) — append-only, partitioned by month
 - `setting` (id, org_id, scope `org|branch|terminal`, scope_id, key, value jsonb, effective_from)
+- `plan` (code, kind `demo|paid`, name, name_ta, status `draft|published|retired`, demo_days, grace_days, sort), `plan_entitlement` (plan_code, module, feature, limit_value, enabled) and `plan_price` (id, plan_code, period `monthly|annual`, amount, currency, effective_from, effective_to, source) — platform tables, read-only to tenant sessions; only the `DEMO` plan is seeded and no price is (ADR-012)
+- `subscription` (id, org_id, plan_code, kind, period, status `active|converted|ended|cancelled`, period_start, period_end, access_until, payment_intent_id, created_by) — one active row per organisation — and `payment_intent` (id, org_id, plan_code, period, amount, currency, provider, provider_ref, status `created|succeeded|failed|expired`, created_by, confirmed_at)
 
 ### catalog
 - `category` (id, org_id, parent_id, name, name_ta, sort)

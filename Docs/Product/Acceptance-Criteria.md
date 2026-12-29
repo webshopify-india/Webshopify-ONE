@@ -1,6 +1,6 @@
 # Acceptance Criteria
 
-Status: Draft v0; v1 frozen at M02 · Owner: Founder · Last updated: 2026-12-29
+Status: Draft v0; v1 frozen at M02 · Owner: Founder · Last updated: 2026-12-30
 
 Each criterion is testable and names its evidence. Performance figures are targets until `Docs/Project/TEST_LOG.md` records a measurement on the reference hardware defined in `Docs/Research/Technology-Benchmark-Plan.md` §4.
 
@@ -17,6 +17,9 @@ Each criterion is testable and names its evidence. Performance figures are targe
 | AC-ADMIN-007 | A full export produces CSV and JSON for every tenant table within 30 minutes for a tenant with 100,000 bills, delivered by signed URL | Job test on staging |
 | AC-ADMIN-008 | Anonymising a customer removes name, phone and address from the customer record and reminders while every bill snapshot and ledger entry stays intact and reconciles | Integration test |
 | AC-ADMIN-009 | A subscriber receives a GST invoice for the platform fee with GSTIN, HSN/SAC and tax breakup; renewals and failed payments follow the grace rules | E2e test |
+| AC-ADMIN-010 | `one.webshopify.in` serves the introduction in English at `/` and in Tamil at `/ta`, each with one main heading, its own title and description, a canonical address and links naming the other language; a first visit from a Tamil browser lands on `/ta`; the application's pages are not offered to search engines; a signed-in visitor reaches the dashboard in one step | Browser suite in both languages; page source check |
+| AC-ADMIN-011 | A visitor creates a demo account with a mobile number and a shop name and no payment detail; the dashboard shows five days left; when the demo ends every change is refused with a clear message while sign-in and viewing keep working; the same mobile number cannot start a second demo | API scenario test; browser suite |
+| AC-ADMIN-012 | A paid plan is offered only when it is published, has an approved price in force and a payment provider is configured; a confirmed payment activates the plan once, even if the confirmation arrives twice, and restores an account whose demo had ended; a failed payment leaves the demo as it was; the API receives no card or UPI detail | API scenario test with the test provider; gateway sandbox tests after OD-009 |
 
 ## POS
 

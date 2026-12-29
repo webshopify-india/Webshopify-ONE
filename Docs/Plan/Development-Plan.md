@@ -1,6 +1,6 @@
 # Development Plan
 
-Status: Draft for G10 · Owner: Founder (technical lead) · Last updated: 2026-12-29
+Status: Draft for G10 · Owner: Founder (technical lead) · Last updated: 2026-12-30
 
 This plan describes how Webshopify One is engineered. Production development was authorised early on 2026-12-29 (OD-019), so it is in force now: the founder works alone until the developers join (OD-006), and the P0 checkpoints (G01–G09) continue as reviews alongside the code.
 
@@ -23,7 +23,7 @@ webshopify-one/
 ├── apps/
 │   ├── api/            NestJS (Fastify) HTTP API, sync endpoints, webhooks
 │   ├── worker/         BullMQ consumers, schedulers, report materialisation
-│   ├── admin-web/      Angular SSR admin and owner PWA
+│   ├── admin-web/      Angular: entry site for one.webshopify.in, sign-in, admin and owner PWA
 │   ├── sites-web/      Angular SSR tenant websites and stores
 │   ├── pos-desktop/    Angular UI + Electron shell (ADR-002), device adapters, SQLite
 │   └── e2e/            Playwright suites per app
