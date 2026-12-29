@@ -9,13 +9,22 @@ import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fa
 import { Test } from '@nestjs/testing';
 import { auditLog, createDb, withTenant } from '@webshopify-one/core';
 import { eq } from 'drizzle-orm';
+import { Writable } from 'node:stream';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { openRequestContext } from './tenant/tenant-context';
+import { fastifyOptions, installRequestHooks } from './observability/fastify-setup';
 
 const hasDb = Boolean(process.env['DATABASE_URL']);
 
 describe.skipIf(!hasDb)('API end to end', () => {
   let app: NestFastifyApplication;
+  /** Every log line the API writes during the suite, for the observability assertions. */
+  const logLines: string[] = [];
+  const logSink = new Writable({
+    write(chunk, _encoding, callback) {
+      logLines.push(...chunk.toString().split('\n').filter(Boolean));
+      callback();
+    },
+  });
   const suffix = String(Date.now()).slice(-8);
   const phoneA = `9${suffix}0`.slice(0, 10).padEnd(10, '1');
   const phoneB = `8${suffix}0`.slice(0, 10).padEnd(10, '2');
@@ -43,13 +52,10 @@ describe.skipIf(!hasDb)('API end to end', () => {
     delete process.env['TENANT_SOURCE'];
     const { AppModule } = await import('./app.module');
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
+    app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter(fastifyOptions({ level: 'info', stream: logSink })));
     app.setGlobalPrefix('api/v1');
     await app.register(cookie);
-    app.getHttpAdapter().getInstance().addHook('onRequest', (_request, _reply, done) => {
-      openRequestContext();
-      done();
-    });
+    installRequestHooks(app.getHttpAdapter().getInstance());
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
   }, 60_000);
@@ -182,6 +188,36 @@ describe.skipIf(!hasDb)('API end to end', () => {
     const auth = { authorization: `Bearer ${a.token}` };
     expect((await call('POST', '/auth/logout', undefined, auth)).status).toBe(204);
     expect((await call('GET', '/auth/me', undefined, auth)).status).toBe(401);
+  });
+
+  it('answers with the request id, logs JSON lines with tenant context, and never logs credentials', async () => {
+    // A well-formed caller id is kept; an unsafe one is replaced; the header always comes back.
+    const kept = await call('GET', '/health', undefined, { 'x-request-id': 'pos-7f3a9c2e-000042' });
+    expect(kept.headers['x-request-id']).toBe('pos-7f3a9c2e-000042');
+    const replaced = await call('GET', '/health', undefined, { 'x-request-id': 'bad id' });
+    expect(String(replaced.headers['x-request-id'])).toMatch(/^[0-9a-f-]{36}$/);
+
+    // Error answers are JSON with the request id.
+    const missing = await call('GET', '/no-such-route', undefined, { 'x-request-id': 'pos-7f3a9c2e-000043' });
+    expect(missing.status).toBe(404);
+    expect(missing.json['requestId']).toBe('pos-7f3a9c2e-000043');
+    expect(missing.headers['x-request-id']).toBe('pos-7f3a9c2e-000043');
+
+    // An authenticated call is logged with the request id and the tenant; the token itself never appears.
+    const a = await signIn(phoneA);
+    const auth = { authorization: `Bearer ${a.token}`, 'x-request-id': 'pos-7f3a9c2e-000044' };
+    const current = await call('GET', '/organisations/current', undefined, auth);
+    expect(current.status).toBe(200);
+    const orgA = (current.json['organisation'] as Json)['id'];
+    const completed = logLines.map((l) => JSON.parse(l) as Json).find((l) => l['requestId'] === 'pos-7f3a9c2e-000044' && l['msg'] === 'request completed');
+    expect(completed).toBeDefined();
+    expect(completed?.['orgId']).toBe(orgA);
+    expect(completed?.['userId']).toBeTruthy();
+    expect(completed?.['principal']).toBe('user');
+    expect(completed?.['service']).toBe('api');
+    expect(logLines.some((l) => l.includes(a.token))).toBe(false);
+    expect(logLines.some((l) => l.includes('wso_session=') && !l.includes('[redacted]'))).toBe(false);
+    for (const line of logLines) expect(() => JSON.parse(line)).not.toThrow();
   });
 
   it('starts a new account in the sign-up language and keeps later changes; Tamil and English only', async () => {

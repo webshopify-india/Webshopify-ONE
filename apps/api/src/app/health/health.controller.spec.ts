@@ -16,9 +16,12 @@ describe('HealthController', () => {
     expect(typeof body.time).toBe('string');
   });
 
-  it('reports ready when the database answers', async () => {
+  it('reports ready with the database round-trip time when the database answers', async () => {
     const controller = new HealthController(handleWith(() => Promise.resolve({ rows: [{ '?column?': 1 }] })));
-    await expect(controller.ready()).resolves.toEqual({ status: 'ready', database: 'ok' });
+    const body = await controller.ready();
+    expect(body).toMatchObject({ status: 'ready', database: { status: 'ok' } });
+    expect(typeof body.database.latencyMs).toBe('number');
+    expect(body.database.latencyMs).toBeGreaterThanOrEqual(0);
   });
 
   it('reports not ready when the database fails', async () => {

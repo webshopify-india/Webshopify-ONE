@@ -53,7 +53,7 @@ A full STRIDE walk-through per module is produced in M03.
 | In transit | TLS 1.2 or higher everywhere; HSTS; origin accepts Cloudflare only; internal services on a private network |
 | At rest (cloud) | Encrypted disks; column-level encryption for customer phone numbers, hotel guest identity documents and any government ID; keys in a KMS or secrets manager, rotated |
 | At rest (POS) | Encrypted SQLite database (cipher and performance decided in M03 after M01 measurements); encrypted local backups |
-| Backups | Encrypted with separate keys; tested restores; retention 30 days PITR plus monthly archives for the statutory period |
+| Backups | Encrypted with separate keys; tested restores; retention 30 days PITR plus monthly archives for the statutory period. Implemented since WSO-023: `scripts/db/backup.mjs` (AES-256 with PBKDF2 through openssl, passphrase from the secret store, sha256 manifest) and `scripts/db/restore-drill.mjs` (scratch restore with per-table checksum comparison), both run in CI; runbook in `Docs/Operations/Runbooks/Backup-and-Restore.md` |
 | Logs and traces | No personal data beyond identifiers; redaction of phone numbers and tokens; retention 30 days |
 | Exports | Signed URLs with short expiry; download audit |
 

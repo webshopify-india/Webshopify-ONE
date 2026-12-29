@@ -5,6 +5,7 @@ import { DB } from '../db/db.module';
 
 /** Build version in CalVer (Docs/Plan/Release-Plan.md); set by CI, "dev" locally. */
 const APP_VERSION = process.env['APP_VERSION'] ?? 'dev';
+const startedAt = Date.now();
 
 @Public()
 @Controller('health')
@@ -14,17 +15,23 @@ export class HealthController {
   /** Liveness: the process answers. */
   @Get()
   live() {
-    return { status: 'ok', service: 'api', version: APP_VERSION, time: new Date().toISOString() };
+    return { status: 'ok', service: 'api', version: APP_VERSION, uptimeSeconds: Math.round((Date.now() - startedAt) / 1000), time: new Date().toISOString() };
   }
 
-  /** Readiness: the database answers. */
+  /** Readiness: the database answers, with the round-trip time so a slow database is visible before it is down. */
   @Get('ready')
   async ready() {
+    const started = process.hrtime.bigint();
     try {
       await this.handle.pool.query('select 1');
     } catch (error) {
       throw new ServiceUnavailableException({ status: 'not-ready', database: 'unreachable', detail: (error as Error).message });
     }
-    return { status: 'ready', database: 'ok' };
+    const latencyMs = Number(process.hrtime.bigint() - started) / 1e6;
+    return {
+      status: 'ready',
+      version: APP_VERSION,
+      database: { status: 'ok', latencyMs: Math.round(latencyMs * 10) / 10, pool: { total: this.handle.pool.totalCount, idle: this.handle.pool.idleCount, waiting: this.handle.pool.waitingCount } },
+    };
   }
 }

@@ -12,6 +12,15 @@ Entries are newest first. Record meaningful changes, decisions, deviations, bloc
 - OD-020 opened: make the repository private before business logic lands; the owner has admin rights, the session does not.
 - Tasks: WSO-019 (development start) opened in progress; WSO-005 and WSO-009 moved to backlog as not preconditions. `AGENTS.md` and `Docs/CONVENTIONS.md` now describe `apps/`, `libs/` and `infra/` as application code locations.
 
+## 2026-12-29 — M05 fifth slice: observability baseline and backups (WSO-023)
+
+- API logs are JSON lines from Fastify's pino: one "request completed" line per request with `requestId`, `service`, `version`, and, once the guard knows the caller, `principal`, `orgId`, `userId`, `terminalId` (bindings set on the request logger). The caller's `x-request-id` is kept when printable and bounded, otherwise replaced by a UUID; the id is always returned in the response header. `authorization`, `cookie` and `set-cookie` are redacted. Nest's own logger is routed through the same pino instance (`PinoNestLogger`), so bootstrap and module messages share the stream.
+- A global exception filter answers every error as JSON with `requestId`; expected errors keep their body, unexpected ones answer 500 without internal detail and are logged with the stack on the request logger.
+- Readiness reports the database round-trip time and pool counters; liveness reports uptime and version.
+- Backups: `scripts/db/backup.mjs` (encrypted logical dumps with manifest) and `scripts/db/restore-drill.mjs` (scratch restore, per-table count and checksum comparison). Both run in CI on every push through the postgres service container, and the first drill is recorded in TEST_LOG (M05 exit criterion). Runbook: `Docs/Operations/Runbooks/Backup-and-Restore.md` (new `Docs/Operations/` folder in CONVENTIONS).
+- Deferred with reasons: OpenTelemetry traces, error tracking and uptime checks need the hosting and provider decisions (OD-008, OD-021); point-in-time recovery needs WAL archiving on the chosen host. ADR-009 records the baseline.
+- Found and fixed while verifying: the Nest logger bridge's field named `log` shadowed the `log()` method (bootstrap crash); the unquoted `BACKUP_EXEC_PREFIX` in `.env` broke shell sourcing; Fastify 5.12 deprecates the top-level `requestIdLogLabel` in favour of `logController`.
+
 ## 2026-12-29 — Language equality in the admin (WSO-022 follow-up, owner direction)
 
 - Owner direction: do not centre the product on Tamil alone; Tamil and English are equals. The admin no longer defaults everyone to Tamil. Resolution order: the choice made on this device (toggle) → the account's preferred language → the browser's languages (Tamil if listed, English otherwise) → English. A toggle while signed in is saved on the account (`PATCH /auth/me`), so another device starts the same way; a new account starts in the language used at sign-up (`preferredLanguage` on OTP verification, never overriding an existing preference). Memberships now carry the shop's `defaultLanguage` for later customer-facing use.

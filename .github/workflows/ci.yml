@@ -65,6 +65,16 @@ jobs:
         # Playwright starts the built API and the admin dev server itself (webServer in the config);
         # Nx cannot orchestrate the continuous serve task under CI, so call Playwright directly.
         run: pnpm exec playwright test --config apps/admin-web-e2e/playwright.config.mts
+      - name: Backup and restore drill
+        # pg_dump/pg_restore run inside the postgres service container (the runner's client is older than the server).
+        env:
+          BACKUP_EXEC_PREFIX: docker exec -i ${{ job.services.postgres.id }}
+          BACKUP_TOOL_DATABASE_URL: postgres://wso_owner:wso_owner_dev@127.0.0.1:5432/webshopify_one
+          BACKUP_PASSPHRASE: ci-only-backup-passphrase
+          BACKUP_DIR: ${{ runner.temp }}/backups
+        run: |
+          node scripts/db/backup.mjs
+          node scripts/db/restore-drill.mjs
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@v4

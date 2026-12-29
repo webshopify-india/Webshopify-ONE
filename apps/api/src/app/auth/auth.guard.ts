@@ -2,6 +2,7 @@ import { type CanActivate, type ExecutionContext, Injectable, UnauthorizedExcept
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import type { FastifyRequest } from 'fastify';
+import { bindLogContext } from '../observability/fastify-setup';
 import { principalFromDevHeaders, setPrincipal } from '../tenant/tenant-context';
 import { AuthService } from './auth.service';
 import { IS_PUBLIC } from './public.decorator';
@@ -39,6 +40,8 @@ export class AuthGuard implements CanActivate {
       principal = principalFromDevHeaders(headers as Record<string, unknown>) ?? principal;
     }
     setPrincipal(principal);
+    // From here every log line of this request names the tenant and the actor.
+    bindLogContext(request, { principal: principal.kind, orgId: principal.orgId, userId: principal.userId, terminalId: principal.terminalId });
 
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, [context.getHandler(), context.getClass()]);
     if (isPublic) return true;
