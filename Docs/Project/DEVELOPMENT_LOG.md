@@ -4,6 +4,25 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-29
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-29 — Development authorised early (OD-019); plan re-baselined
+
+- The founder decided to skip M00 field validation as a precondition and start production development immediately (OD-019). Recorded as G10 passed early with G01–G09 kept as review checkpoints; the risk that pricing and scope are not customer-validated is acknowledged and moves to the alpha pilot.
+- Schedule re-baselined in `Docs/Plan/milestones.json`: M05 starts 2026-12-29 (target 2027-02-15), M06 2027-02-01 to 03-15, M07 2027-02-15 to 06-30 with alpha **01062027**, M08 06-01 to 08-15, M09 07-15 to 09-15, M10 08-15 to 10-15, M11 10-01 to 12-31 with beta **01102027**. GA labels (01012028, 01072028, 01012029, 01012030) unchanged; the gain is buffer. Roadmap, release plan, README, wiki home, development plan, go-to-market and interview plan updated to match.
+- ADR-002 accepted provisionally (Electron as the working runtime; M01 can reopen it). ADR-007 accepted: Drizzle ORM 0.45.x with SQL migrations and a `withTenant` transaction helper. ADR-008 accepted: Valkey 9.2.x with BullMQ 6; PostgreSQL backend as the single-node fallback.
+- OD-020 opened: make the repository private before business logic lands; the owner has admin rights, the session does not.
+- Tasks: WSO-019 (development start) opened in progress; WSO-005 and WSO-009 moved to backlog as not preconditions. `AGENTS.md` and `Docs/CONVENTIONS.md` now describe `apps/`, `libs/` and `infra/` as application code locations.
+
+## 2026-12-29 — M05 first slice: workspace, core schema with RLS, API bootstrap (WSO-019)
+
+- Branch `feat/wso-019-platform-core`. Nx 24.2.0 workspace in the classic layout (Nx's default "TypeScript solution" layout is not supported by the Angular generator; ISS-014), pnpm 10.33.2 (ISS-012), TypeScript 6.0.3, Node 22.24 locally (ISS-011). Projects: `api` (NestJS 12.8 on Fastify 5), `worker` (Node), `admin-web` and `sites-web` (Angular 22.3 SSR, esbuild, Vitest), `admin-web-e2e` (Playwright), libraries `contracts`, `tax` (shared) and `core` (domain). Module boundaries enforced by tags (`type:app`, `type:e2e`, `type:domain`, `type:shared`).
+- Vitest everywhere: Nest 12 is ESM-only and its Jest path needs Node 24.9+; Vitest also matches the Development Plan.
+- Database: `infra/docker-compose.yml` (PostgreSQL 18.7, Valkey 9.2; bridge network and ports 55432/56379 because of ISS-013), owner and application roles (`infra/db/init/001-roles.sql`, app role without BYPASSRLS), migration `0001_core.sql` with the `core` schema (organisation, branch, terminal, user, membership, role_permission, entitlement, audit_log, setting), grants, append-only audit log and row-level security enabled and forced on every tenant table; `scripts/db/migrate.mjs` applies migrations once each. Primary keys are UUID v7 via PostgreSQL 18's `uuidv7()` (Database-Design updated).
+- `libs/domain/core`: Drizzle schema mirroring the migration, `createDb`, `withTenant` (sets `app.org_id`, `app.user_id`, `app.terminal_id` with `set_config(..., true)` inside one transaction) and `withoutTenant`; isolation suite `rls.spec.ts` runs when a database is configured and is skipped otherwise.
+- `apps/api`: Fastify adapter with helmet, prefix `/api/v1`, request-scoped tenant context in AsyncLocalStorage (development reads `x-org-id`/`x-user-id`/`x-terminal-id` headers until authentication lands; production ignores them), `DbModule`, health (`/health`, `/health/ready`), organisations (`POST /organisations` signup creating organisation, main branch, owner user and membership plus an audit row inside one tenant transaction; `GET /organisations/current`), validated input with field errors.
+- CI workflow (`.github/workflows/ci.yml`): PostgreSQL service, role creation, migrations, lint, typecheck, test, build. First run on push.
+- Incident: pnpm treated the parent website folder as the workspace root and modified its lockfile and `node_modules`; the lockfile was restored from git and this folder now has its own `pnpm-workspace.yaml` and `.npmrc` (ISS-010). A template move also overwrote `.gitignore`; restored from the committed version with the Nx patterns added before the first code commit.
+- Verification: 24 Nx tasks green; isolation suite 5 passed against the live database; API exercised end to end (TEST_LOG).
+
 ## 2026-12-29 — Foundation set started (WSO-001, WSO-002)
 
 - Repository `webshopify-india/Webshopify-ONE` connected to the local project folder; work branch `docs/m00-foundation-01012027` created from `main` (initial commit only).

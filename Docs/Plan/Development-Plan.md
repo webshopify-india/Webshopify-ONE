@@ -2,15 +2,15 @@
 
 Status: Draft for G10 · Owner: Founder (technical lead) · Last updated: 2026-12-29
 
-This plan describes how Webshopify One is engineered from gate G10 (planned 2027-03-31) onwards. Before G10 the only code is the M01 benchmark prototype, kept in a separate private repository.
+This plan describes how Webshopify One is engineered. Production development was authorised early on 2026-12-29 (OD-019), so it is in force now: the founder works alone until the developers join (OD-006), and the P0 checkpoints (G01–G09) continue as reviews alongside the code.
 
 ## 1. Team and roles (baseline from OD-006)
 
 | Role | From | Responsibilities |
 | --- | --- | --- |
 | Founder, technical lead | Now | Architecture, sync engine, reviews, releases, partner and compliance liaison |
-| Full-stack developer 1 | 2027-04-01 | API and data (NestJS, PostgreSQL), finance and inventory modules |
-| Full-stack developer 2 | 2027-04-01 | POS desktop (Angular, Electron), printing and devices, admin web |
+| Full-stack developer 1 | Per OD-006 (planning assumption 2027-04-01) | API and data (NestJS, PostgreSQL), finance and inventory modules |
+| Full-stack developer 2 | Per OD-006 (planning assumption 2027-04-01) | POS desktop (Angular, Electron), printing and devices, admin web |
 | Product designer (part-time) | 2027-03-01 | Design system, POS and admin screens, templates, usability tests |
 | Field onboarding and sales | 2027-08-01 | Pilots, onboarding, support, hardware kits, partner recruitment |
 | Chartered accountant (engaged) | M03, M10 | GST design review, report validation |

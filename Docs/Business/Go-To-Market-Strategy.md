@@ -6,9 +6,9 @@ Status: Draft for founder review · Owner: Founder · Last updated: 2026-12-29
 
 | Phase | When | Where | Who | Goal |
 | --- | --- | --- | --- | --- |
-| Discovery | Jan–Feb 2027 (M00) | Chennai, Virudhunagar, Sivakasi, Madurai and nearby towns (OD-017) | 50 interviews across segments | Evidence for scope, pricing and pilots (G02–G04) |
-| Alpha | Aug 2027 (M07) | Two to three shops from the interview pool | Maligai kadai and one departmental store | Daily billing on the first POS; ≥ 95% billing share |
-| Beta | Nov–Dec 2027 (M11) | Ten to fifteen shops in at least two towns | Retail segments | Full product under real load; onboarding automation measured |
+| Discovery | Jan–Feb 2027 (M00), continuing opportunistically (OD-019) | Chennai, Virudhunagar, Sivakasi, Madurai and nearby towns (OD-017) | Up to 50 interviews across segments | Evidence for scope, pricing and pilots (G02–G04); no longer a precondition for development |
+| Alpha | Jun 2027 (M07) | Two to three shops, recruited by walk-in and referral | Maligai kadai and one departmental store | Daily billing on the first POS; ≥ 95% billing share; first customer validation of price and scope |
+| Beta | Oct–Dec 2027 (M11) | Ten to fifteen shops in at least two towns | Retail segments | Full product under real load; onboarding automation measured |
 | Retail launch | From 01012028 (R1) | Tamil Nadu | Direct plus first partners | First paying cohort; partner programme live |
 | Restaurant launch | From 01072028 (R2) | Tamil Nadu cities and towns | Direct plus partners | Restaurants, cafes, bakeries |
 | Hotel launch | From 01012029 (R3) | Tamil Nadu tourist and business towns | Partners and direct | Lodges and small hotels |

@@ -6,9 +6,9 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-29
 
 | Item | State |
 | --- | --- |
-| Stage | M00 Product Discovery & Market Validation (started early, 2026-12-29) |
-| Next release | 01012027 Foundation: documentation set on `main`, tagged `v01012027` |
-| Production development | Not authorised. Gate G10 planned 2027-03-31 |
+| Stage | M05 Platform Core (development started 2026-12-29 by OD-019); M00 discovery continues opportunistically |
+| Next release | 01012027 Foundation: documentation set (plus any M05 scaffold) on `main`, tagged `v01012027`; then 01062027 Retail Alpha |
+| Production development | Authorised early by OD-019 (2026-12-29); G10 recorded as passed; G01–G09 remain review checkpoints |
 | Repository | Public (OD-003) |
 | Project board | https://github.com/users/webshopify-india/projects/1 |
 
@@ -38,8 +38,8 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-29
 
 ## Next steps
 
-1. Finish the research documents and the verification log from the raw fact-check reports.
-2. Finish the architecture baseline and ADRs 001 to 005.
-3. Open the pull request for release 01012027; sync milestones and board; update the wiki home page.
-4. Owner reviews the pull request and the pending OD entries; merge and tag `v01012027` on or after 2027-01-01.
-5. Start M01 (benchmark prototype) on 2027-01-05 and interviews under M00.
+1. M05: workspace, core schema with row-level security and the API bootstrap are done and verified locally (WSO-019); next are authentication and device registration (WSO-020) and permission and audit enforcement (WSO-021).
+2. Owner decides OD-020 (make the repository private before business logic lands), OD-006 (team) and OD-008/OD-009 (hosting, gateway).
+3. Owner reviews pull request #38 and the pending OD entries; merge and tag `v01012027` on or after 2027-01-01.
+4. M01 benchmark from 2027-01-05 to confirm or reopen ADR-002; M06 catalogue and inventory from 2027-02-01.
+5. Interviews and alpha-shop recruitment continue opportunistically (OD-017 when they start).

@@ -6,7 +6,7 @@ This roadmap turns the 29 December 2026 research draft into a dated plan. The ma
 
 ## 1. Planning principles
 
-1. **Artifact first.** No production application code before gate G10. Phase P0 produces research, requirements, architecture and design that the code must follow.
+1. **Artifact first.** Research, requirements, architecture and design lead the code and are changed in the same pull request as the code they describe. The founder authorised production development early on 2026-12-29 (OD-019), so P0 and P1 now overlap: the v0 documents are the working baseline and gates G01–G09 continue as review checkpoints to their dates.
 2. **Retail first, single counter first.** The first paying customers are maligai kadai and small departmental stores with one billing counter. Multi-counter coordination, restaurants and hotels follow once billing is proven.
 3. **Pilot early.** Real shops bill on the alpha in August 2027, before the website builder and online store exist. Feedback from daily billing shapes everything after it.
 4. **Compliance is built in.** GST invoices, bills of supply, HSN, packaged-commodity labels and privacy duties are part of the first billing release, not an add-on.
@@ -14,19 +14,19 @@ This roadmap turns the 29 December 2026 research draft into a dated plan. The ma
 
 ## 2. Capacity assumption
 
-The schedule assumes: the founder as technical lead full time; two full-stack developers from 1 April 2027; a part-time product designer in March and April 2027 and as needed afterwards; one field onboarding and sales person from 1 August 2027. With a smaller team the P1 to P4 durations stretch roughly in proportion. The actual team is recorded in `Docs/Project/Owner-Decision-Register.md` (OD-006) and the schedule is re-baselined when it changes.
+Development started on 2026-12-29 with the founder alone (OD-019). From there the schedule assumes: the founder as technical lead full time; two full-stack developers from 1 April 2027 (date confirmed in OD-006); a part-time product designer in March and April 2027 and as needed afterwards; one field onboarding and sales person from 1 August 2027. With a smaller team the P1 to P4 durations stretch roughly in proportion. The actual team is recorded in `Docs/Project/Owner-Decision-Register.md` (OD-006) and the schedule is re-baselined when it changes.
 
 ## 3. Phases and releases
 
 | Phase | Name | Window | Release train | GA label | Confidence |
 | --- | --- | --- | --- | --- | --- |
 | P0 | Discovery & Design | 2027-01-01 to 2027-03-31 | R0 (documents) | 01012027 Foundation, 01042027 Design Freeze | High |
-| P1 | Retail | 2027-04-01 to 2027-12-31 | R1 | 01082027 alpha, 01112027 beta, **01012028 GA** (window to 2028-03-01) | Medium |
+| P1 | Retail | 2026-12-29 to 2027-12-31 | R1 | 01062027 alpha, 01102027 beta, **01012028 GA** (window to 2028-03-01) | Medium |
 | P2 | Restaurant | 2028-01-03 to 2028-06-30 | R2 | **01072028 GA** (window to 2028-09-01) | Medium |
 | P3 | Hotel & People | 2028-06-01 to 2028-12-31 | R3 | **01012029 GA** (window to 2029-03-01) | Low |
 | P4 | Complete | 2029-01-02 to 2029-12-31 | R4 | **01012030 GA** (window to 2030-03-01) | Low |
 
-"Window" is the slip buffer: a general-availability label is planned for the first date and may ship any day inside the window without a re-plan. A slip beyond the window triggers a re-baseline recorded as an OD entry.
+P0 and P1 overlap since 2026-12-29: development runs while the P0 checkpoints continue; the three months gained are buffer towards the unchanged GA labels. "Window" is the slip buffer: a general-availability label is planned for the first date and may ship any day inside the window without a re-plan. A slip beyond the window triggers a re-baseline recorded as an OD entry.
 
 ## 4. Milestones
 
@@ -37,13 +37,13 @@ The schedule assumes: the founder as technical lead full time; two full-stack de
 | M02 | PRD & Feature Registry | P0 | 2027-02-01 | 2027-03-10 | — | L | G05 |
 | M03 | System Architecture, Data & Security Design | P0 | 2027-02-15 | 2027-03-20 | — | L | G07 G08 |
 | M04 | UI/UX & Design System | P0 | 2027-03-01 | 2027-03-31 | 01042027 | L | G09 G10 |
-| M05 | Platform Core | P1 | 2027-04-01 | 2027-05-15 | — | L | — |
-| M06 | Catalog, Inventory & Labels | P1 | 2027-05-01 | 2027-06-15 | — | L | — |
-| M07 | Offline Windows POS, GST Billing & Alpha Pilot | P1 | 2027-05-15 | 2027-08-31 | 01082027 alpha | XL | — |
-| M08 | Website Builder, Hosting & Custom Domains | P1 | 2027-08-01 | 2027-09-30 | — | L | — |
-| M09 | Online Store & Stock Coordination | P1 | 2027-09-15 | 2027-10-31 | — | L | — |
-| M10 | Finance, GST Reports, Purchases & Ledgers | P1 | 2027-10-01 | 2027-11-15 | — | L | — |
-| M11 | Retail Beta Pilot & Production Hardening | P1 | 2027-11-01 | 2027-12-31 | 01112027 beta → 01012028 GA | XL | G11 |
+| M05 | Platform Core | P1 | 2026-12-29 | 2027-02-15 | — | L | — |
+| M06 | Catalog, Inventory & Labels | P1 | 2027-02-01 | 2027-03-15 | — | L | — |
+| M07 | Offline Windows POS, GST Billing & Alpha Pilot | P1 | 2027-02-15 | 2027-06-30 | 01062027 alpha | XL | — |
+| M08 | Website Builder, Hosting & Custom Domains | P1 | 2027-06-01 | 2027-08-15 | — | L | — |
+| M09 | Online Store & Stock Coordination | P1 | 2027-07-15 | 2027-09-15 | — | L | — |
+| M10 | Finance, GST Reports, Purchases & Ledgers | P1 | 2027-08-15 | 2027-10-15 | — | L | — |
+| M11 | Retail Beta Pilot & Production Hardening | P1 | 2027-10-01 | 2027-12-31 | 01102027 beta → 01012028 GA | XL | G11 |
 | M12 | Restaurant POS, Tables, KOT, KDS & Recipes | P2 | 2028-01-03 | 2028-03-31 | — | XL | — |
 | M13 | QR Ordering, Online Food Orders & Aggregator Integration | P2 | 2028-03-01 | 2028-06-30 | 01072028 GA | L | G12 |
 | M14 | Hotel PMS & Direct Booking | P3 | 2028-06-01 | 2028-09-30 | — | XL | — |
@@ -70,14 +70,14 @@ gantt
   M04 UI/UX & design system         :m04, 2027-03-01, 2027-03-31
   G10 Development authorisation     :milestone, g10, 2027-03-31, 0d
   section P1 Retail (R1)
-  M05 Platform core                 :m05, 2027-04-01, 2027-05-15
-  M06 Catalog, inventory, labels    :m06, 2027-05-01, 2027-06-15
-  M07 Offline POS, GST, alpha pilot :m07, 2027-05-15, 2027-08-31
-  01082027 Retail alpha             :milestone, a1, 2027-08-01, 0d
-  M08 Website builder & domains     :m08, 2027-08-01, 2027-09-30
-  M09 Online store & stock rules    :m09, 2027-09-15, 2027-10-31
-  M10 Finance, GST reports, ledgers :m10, 2027-10-01, 2027-11-15
-  M11 Beta pilot & hardening        :m11, 2027-11-01, 2027-12-31
+  M05 Platform core                 :m05, 2026-12-29, 2027-02-15
+  M06 Catalog, inventory, labels    :m06, 2027-02-01, 2027-03-15
+  M07 Offline POS, GST, alpha pilot :m07, 2027-02-15, 2027-06-30
+  01062027 Retail alpha             :milestone, a1, 2027-06-01, 0d
+  M08 Website builder & domains     :m08, 2027-06-01, 2027-08-15
+  M09 Online store & stock rules    :m09, 2027-07-15, 2027-09-15
+  M10 Finance, GST reports, ledgers :m10, 2027-08-15, 2027-10-15
+  M11 Beta pilot & hardening        :m11, 2027-10-01, 2027-12-31
   01012028 Retail GA                :milestone, ga1, 2028-01-01, 0d
   section P2 Restaurant (R2)
   M12 Restaurant POS, KOT, KDS      :m12, 2028-01-03, 2028-03-31
@@ -123,7 +123,7 @@ Gates G01 to G10 are the ten research approval gates from the December 2026 draf
 - M02 needs interview findings from M00 (at least the first thirty interviews) and the runtime decision from M01.
 - M03 needs the M01 sync spike and the frozen R1 scope from M02.
 - M04 needs the component list from M02 and the data model from M03.
-- M05 starts only after G10.
+- M05 started on 2026-12-29 under OD-019; G10 was passed early and G01–G09 remain review checkpoints inside P0.
 - M07 needs M05 (tenancy, auth) and the catalogue from M06; its alpha pilot needs the signed pilots from G03.
 - M08 and M09 need M06 (catalogue) and M07 (stock movements); M09 needs the payment gateway agreement (OD-009).
 - M10 needs billing data from M07 and purchase data from M06; its chartered-accountant validation needs the review from G08.
@@ -142,6 +142,7 @@ Gates G01 to G10 are the ten research approval gates from the December 2026 draf
 | 6 | Salons, service companies and distributors listed as targets | Marked future editions with no milestone until after R3 | Nothing in the draft schedules them; listing them as targets without a plan misleads customers |
 | 7 | Twenty-two milestones without dates | Dated schedule from 01012027 with release labels, buffers and confidence levels | The owner asked for release versions to start from 01012027 |
 | 8 | Market and competitor figures stated without dates or sources | Each figure verified, dated and sourced, or marked unverified, in `Docs/Research/Research-Verification-Log.md` | The MSME figures proved exact for 29-12-2026; the myBillBook entry price proved to be stale FAQ text; several vendor prices could not be read at all. Dates and sources make the difference visible |
+| 9 | Development after G10 on 2027-03-31 | Development started on 2026-12-29 by OD-019; P1 milestones pulled forward; alpha 01062027, beta 01102027; GA labels unchanged, the gain is buffer | The founder chose to build now rather than wait for field validation; the P0 gates stay as checkpoints and customer validation moves to the alpha pilot |
 
 ## 8. Risks and buffers
 

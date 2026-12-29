@@ -1,6 +1,6 @@
 # ADR-002 — Desktop runtime for the Windows POS
 
-Status: Proposed, decision pending the M01 benchmark (target 2027-02-15, gate G06) · Date: 2026-12-29 · Deciders: Founder
+Status: Accepted provisionally (OD-019, 2026-12-29); the M01 benchmark (target 2027-02-15, gate G06) can reopen it · Date: 2026-12-29 · Deciders: Founder
 
 ## Context
 
@@ -10,7 +10,11 @@ The POS must run on low-end Windows PCs in shops, start fast, bill in under a se
 
 **Electron is preferred** because of development speed with the existing Angular codebase, mature silent-printing and auto-update tooling, and the breadth of Node.js device libraries. **Tauri 2 is the benchmark candidate** for lower memory use and smaller installers, using the Windows WebView2 runtime. A .NET shell is the fallback if both fail a hardware test.
 
-The December 2026 draft listed Electron as the final choice in its summary table while its body called for a benchmark first; this ADR records that the decision is not made until the benchmark in `Docs/Research/Technology-Benchmark-Plan.md` is complete.
+The December 2026 draft listed Electron as the final choice in its summary table while its body called for a benchmark first; this ADR records that the decision is not final until the benchmark in `Docs/Research/Technology-Benchmark-Plan.md` is complete.
+
+## Provisional acceptance (OD-019)
+
+On 2026-12-29 the founder authorised production development ahead of the gates. Electron is therefore the working runtime for `apps/pos-desktop` from the first commit, behind the device adapter layer described under Consequences. The M01 benchmark still runs in January and February 2027. This decision is reopened only if Electron fails a hardware test or Tauri wins by the decision rule below; in that case the adapter layer limits the rework to packaging and device access.
 
 ## Evidence gathered on 2026-12-29 (before the benchmark)
 

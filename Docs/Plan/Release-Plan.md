@@ -4,7 +4,7 @@ Status: Draft for founder approval · Owner: Founder · Last updated: 2026-12-29
 
 ## 1. Release labels
 
-The owner has set the public release label format to **`DDMMYYYY`**: the planned ship date written day, month, year with no separators. The first label is **`01012027`**, the Foundation release. Examples: `01082027` (1 August 2027), `01012028` (1 January 2028).
+The owner has set the public release label format to **`DDMMYYYY`**: the planned ship date written day, month, year with no separators. The first label is **`01012027`**, the Foundation release. Examples: `01062027` (1 June 2027), `01012028` (1 January 2028).
 
 | Use | Format | Example | Notes |
 | --- | --- | --- | --- |
@@ -38,8 +38,8 @@ POS terminals follow the channel set on their organisation. A terminal on `alpha
 | --- | --- | --- | --- | --- | --- | --- |
 | 01012027 | Foundation | R0 | docs | 2027-01-01 | — | Verified research pack, product vision and scope, architecture baseline, roadmap, governance. No application code. |
 | 01042027 | Design Freeze | R0 | docs | 2027-04-01 | — | Approved PRD, feature registry, acceptance criteria, architecture, database design, UI/UX master; G10 passed. |
-| 01082027 | Retail Alpha | R1 | alpha | 2027-08-01 | — | Offline Windows POS with GST billing, inventory, labels, basic kadan ledger, owner dashboard. |
-| 01112027 | Retail Beta | R1 | beta | 2027-11-01 | — | Adds One Sites, One Store, finance and GST reports, full ledgers, onboarding automation. |
+| 01062027 | Retail Alpha | R1 | alpha | 2027-06-01 | — | Offline Windows POS with GST billing, inventory, labels, basic kadan ledger, owner dashboard. Pulled forward from 01082027 by OD-019. |
+| 01102027 | Retail Beta | R1 | beta | 2027-10-01 | — | Adds One Sites, One Store, finance and GST reports, full ledgers, onboarding automation. Pulled forward from 01112027 by OD-019. |
 | **01012028** | **Webshopify One Retail** | R1 | stable | 2028-01-01 | to 2028-03-01 | General availability for maligai kadai, departmental and specialty stores: single-counter POS, inventory, purchases, kadan, finance, website, online store, owner PWA. |
 | 01032028 (planned) | Retail 1.1 | R1 | stable | 2028-03-01 | to 2028-04-01 | Multi-counter LAN coordination, e-invoice through a GSP, e-way bill (if demanded), textile and electronics depth (serial numbers, IMEI, warranty). |
 | **01072028** | **Webshopify One Restaurant** | R2 | stable | 2028-07-01 | to 2028-09-01 | Restaurant POS, tables, KOT, KDS, recipes, QR ordering, online food orders, aggregator integration through a partner. |
@@ -77,4 +77,4 @@ A hotfix is a release limited to defect fixes with no schema change unless unavo
 
 ## 7. The first release: 01012027
 
-Release 01012027 is this repository as merged to `main` on or after 1 January 2027: the verified research pack, product vision and scope, architecture baseline, roadmap, release plan and governance records. Tag it `v01012027` at merge. It contains no application code, in line with the Artifact-First rule.
+Release 01012027 is this repository as merged to `main` on or after 1 January 2027: the verified research pack, product vision and scope, architecture baseline, roadmap, release plan and governance records. Tag it `v01012027` at merge. Since OD-019 (2026-12-29) the M05 platform scaffold may also be on `main` by then; the documents remain the release's substance and the code is pre-alpha.

@@ -1,0 +1,26 @@
+{
+  "name": "tax",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/shared/tax/src",
+  "projectType": "library",
+  "tags": [
+    "type:shared",
+    "scope:shared"
+  ],
+  "targets": {
+    "build": {
+      "executor": "@nx/js:tsc",
+      "outputs": [
+        "{options.outputPath}"
+      ],
+      "options": {
+        "outputPath": "dist/libs/shared/tax",
+        "main": "libs/shared/tax/src/index.ts",
+        "tsConfig": "libs/shared/tax/tsconfig.lib.json",
+        "assets": [
+          "libs/shared/tax/*.md"
+        ]
+      }
+    }
+  }
+}

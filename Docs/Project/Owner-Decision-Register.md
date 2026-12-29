@@ -24,6 +24,8 @@ Decisions only the owner can take. `DECIDED` entries carry the date and the deci
 | OD-016 | Support policy for shops on Windows 10 | PENDING (M01) | — | Windows 10 left Microsoft support in October 2025. Decide whether the POS supports it, for how long, and with what warning. |
 | OD-017 | Pilot geography | PENDING (M00) | — | Proposal: Chennai 20 interviews, Virudhunagar 15, Sivakasi, Madurai and nearby towns 15. Confirm towns and the people who will conduct interviews. |
 | OD-018 | Early-adopter pricing for pilots | PENDING (G03) | — | Whether alpha and beta shops receive lifetime or fixed-term discounted pricing. |
+| OD-019 | Start production development now, ahead of gates G01–G10 | DECIDED | 2026-12-29 | The founder authorises production development to begin immediately. The v0 PRD, architecture, requirements and design system are the working baseline. M00 field validation (50 interviews, five pilot letters of intent, hands-on competitor trials) is no longer a precondition; it continues opportunistically and customer validation shifts to the alpha pilot (01062027). Risk acknowledged: pricing and scope are not yet validated by customers. G10 is recorded as passed early; G01–G09 remain review checkpoints. Schedule re-baselined in `Docs/Plan/milestones.json`. |
+| OD-020 | Make the repository private before business logic lands | PENDING | — | Application code now goes into this public repository (OD-003 kept it public during discovery). The owner holds admin rights; this session cannot change visibility. Decide before the first domain module (billing, kadan, GST) is committed. |
 
 ## How to use this register
 

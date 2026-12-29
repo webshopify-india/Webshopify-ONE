@@ -1,6 +1,6 @@
 # Customer Interview Plan
 
-Status: Draft for founder approval · Owner: Founder · Last updated: 2026-12-29 · Gate: G02 (target 2027-02-20)
+Status: Draft for founder approval · Owner: Founder · Last updated: 2026-12-29 · Gate: G02 (target 2027-02-20) · Per OD-019 (2026-12-29) not a precondition for development: interviews continue opportunistically and customer evidence may come from the alpha pilot
 
 ## 1. Purpose
 

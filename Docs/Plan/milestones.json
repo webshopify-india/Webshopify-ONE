@@ -6,11 +6,11 @@
     "projectNumber": 1,
     "baselineRelease": "01012027",
     "planningDate": "2026-12-29",
-    "capacityAssumption": "Founder as technical lead full time; two full-stack developers from 2027-04-01; part-time product designer March to April 2027 then as needed; one field onboarding and sales person from 2027-08-01. Smaller teams stretch every P1 to P4 duration roughly in proportion."
+    "capacityAssumption": "Development started on 2026-12-29 (OD-019) with the founder alone as technical lead until the two full-stack developers join (date still OD-006; planning assumption 2027-04-01); part-time product designer March to April 2027 then as needed; one field onboarding and sales person from 2027-08-01. The three months gained by starting early are schedule buffer towards the unchanged GA label 01012028. Smaller teams stretch every P1 to P4 duration roughly in proportion."
   },
   "phases": [
     { "id": "P0", "name": "Discovery & Design", "start": "2027-01-01", "end": "2027-03-31", "confidence": "High" },
-    { "id": "P1", "name": "Retail (R1)", "start": "2027-04-01", "end": "2027-12-31", "confidence": "Medium" },
+    { "id": "P1", "name": "Retail (R1)", "start": "2026-12-29", "end": "2027-12-31", "confidence": "Medium" },
     { "id": "P2", "name": "Restaurant (R2)", "start": "2028-01-03", "end": "2028-06-30", "confidence": "Medium" },
     { "id": "P3", "name": "Hotel & People (R3)", "start": "2028-06-01", "end": "2028-12-31", "confidence": "Low" },
     { "id": "P4", "name": "Complete (R4)", "start": "2029-01-02", "end": "2029-12-31", "confidence": "Low" }
@@ -18,8 +18,8 @@
   "releases": [
     { "label": "01012027", "name": "Foundation", "train": "R0", "channel": "docs", "date": "2027-01-01", "scope": "Verified research pack, product vision and scope, architecture baseline, roadmap, governance. No application code." },
     { "label": "01042027", "name": "Design Freeze", "train": "R0", "channel": "docs", "date": "2027-04-01", "scope": "Approved PRD, feature registry, acceptance criteria, architecture, database design, UI/UX master. Gate G10 passed." },
-    { "label": "01082027", "name": "Retail Alpha", "train": "R1", "channel": "alpha", "date": "2027-08-01", "scope": "Offline Windows POS with GST billing, inventory, labels, basic kadan ledger, owner dashboard. Two to three alpha shops." },
-    { "label": "01112027", "name": "Retail Beta", "train": "R1", "channel": "beta", "date": "2027-11-01", "scope": "Adds One Sites, One Store, finance and GST reports, full ledgers, onboarding automation. Ten to fifteen beta shops." },
+    { "label": "01062027", "name": "Retail Alpha", "train": "R1", "channel": "alpha", "date": "2027-06-01", "scope": "Offline Windows POS with GST billing, inventory, labels, basic kadan ledger, owner dashboard. Two to three alpha shops." },
+    { "label": "01102027", "name": "Retail Beta", "train": "R1", "channel": "beta", "date": "2027-10-01", "scope": "Adds One Sites, One Store, finance and GST reports, full ledgers, onboarding automation. Ten to fifteen beta shops." },
     { "label": "01012028", "name": "Webshopify One Retail", "train": "R1", "channel": "stable", "date": "2028-01-01", "window": "2028-01-01 to 2028-03-01", "scope": "General availability for maligai kadai, departmental stores and specialty retail: single-counter POS, inventory, purchases, kadan, finance, website, online store, owner PWA." },
     { "label": "01072028", "name": "Webshopify One Restaurant", "train": "R2", "channel": "stable", "date": "2028-07-01", "window": "2028-07-01 to 2028-09-01", "scope": "Restaurant POS, tables, KOT, KDS, recipes, QR ordering, online food orders, aggregator integration through a partner." },
     { "label": "01012029", "name": "Webshopify One Hotel", "train": "R3", "channel": "stable", "date": "2029-01-01", "window": "2029-01-01 to 2029-03-01", "scope": "Hotel PMS with direct booking, HRMS and payroll, owner and inventory mobile apps." },
@@ -161,10 +161,10 @@
       "id": "M05",
       "title": "Platform Core",
       "phase": "P1",
-      "start": "2027-04-01",
-      "target": "2027-05-15",
+      "start": "2026-12-29",
+      "target": "2027-02-15",
       "release": null,
-      "status": "BACKLOG",
+      "status": "IN PROGRESS",
       "priority": "P0",
       "size": "L",
       "confidence": "Medium",
@@ -190,8 +190,8 @@
       "id": "M06",
       "title": "Catalog, Inventory & Labels",
       "phase": "P1",
-      "start": "2027-05-01",
-      "target": "2027-06-15",
+      "start": "2027-02-01",
+      "target": "2027-03-15",
       "release": null,
       "status": "BACKLOG",
       "priority": "P0",
@@ -218,9 +218,9 @@
       "id": "M07",
       "title": "Offline Windows POS, GST Billing & Alpha Pilot",
       "phase": "P1",
-      "start": "2027-05-15",
-      "target": "2027-08-31",
-      "release": "01082027",
+      "start": "2027-02-15",
+      "target": "2027-06-30",
+      "release": "01062027",
       "status": "BACKLOG",
       "priority": "P0",
       "size": "XL",
@@ -249,8 +249,8 @@
       "id": "M08",
       "title": "Website Builder, Hosting & Custom Domains",
       "phase": "P1",
-      "start": "2027-08-01",
-      "target": "2027-09-30",
+      "start": "2027-06-01",
+      "target": "2027-08-15",
       "release": null,
       "status": "BACKLOG",
       "priority": "P0",
@@ -276,8 +276,8 @@
       "id": "M09",
       "title": "Online Store & Stock Coordination",
       "phase": "P1",
-      "start": "2027-09-15",
-      "target": "2027-10-31",
+      "start": "2027-07-15",
+      "target": "2027-09-15",
       "release": null,
       "status": "BACKLOG",
       "priority": "P0",
@@ -303,8 +303,8 @@
       "id": "M10",
       "title": "Finance, GST Reports, Purchases & Ledgers",
       "phase": "P1",
-      "start": "2027-10-01",
-      "target": "2027-11-15",
+      "start": "2027-08-15",
+      "target": "2027-10-15",
       "release": null,
       "status": "BACKLOG",
       "priority": "P0",
@@ -329,9 +329,9 @@
       "id": "M11",
       "title": "Retail Beta Pilot & Production Hardening",
       "phase": "P1",
-      "start": "2027-11-01",
+      "start": "2027-10-01",
       "target": "2027-12-31",
-      "release": "01112027",
+      "release": "01102027",
       "status": "BACKLOG",
       "priority": "P0",
       "size": "XL",
@@ -627,7 +627,8 @@
       "criteria": [
         "Fifty interviews recorded against the segment quotas in Customer-Interview-Plan",
         "Customer-Interview-Report published with willingness-to-pay distribution and top five pains per segment",
-        "Interview consent recorded; no personal data in the public repository"
+        "Interview consent recorded; no personal data in the public repository",
+        "Per OD-019 not a precondition for development; evidence may come from the alpha pilot"
       ]
     },
     {
@@ -641,7 +642,8 @@
       "criteria": [
         "Five letters of intent signed (at least three grocery or departmental stores)",
         "Each pilot has named contact, hardware inventory and connectivity notes",
-        "Pilot terms (free period, support, data ownership) approved in Owner-Decision-Register"
+        "Pilot terms (free period, support, data ownership) approved in Owner-Decision-Register",
+        "Per OD-019 not a precondition for development; evidence may come from the alpha pilot"
       ]
     },
     {
@@ -734,7 +736,8 @@
       "milestone": "M04",
       "target": "2027-03-31",
       "owner": "Founder",
-      "status": "BACKLOG",
+      "status": "COMPLETED",
+      "decision": "Passed early by OD-019 on 2026-12-29 with G01–G09 outstanding; they remain review checkpoints.",
       "priority": "P0",
       "criteria": [
         "G01 to G09 passed with evidence linked from each gate issue",

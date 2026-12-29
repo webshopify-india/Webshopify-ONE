@@ -4,7 +4,7 @@
 
 Webshopify One is a proposed business operating system for Indian micro, small and medium businesses, built by [Webshopify India](https://www.webshopify.in). A shop, restaurant or small hotel gets its own website, an offline-capable billing counter, stock, customers and credit, employees and accounts in one subscription, in Tamil and English first.
 
-> **Stage: M00 — Product Discovery.** This repository holds research, requirements, architecture and plans. It contains no application code; production development begins only after gate G10 (planned 2027-03-31). See `Docs/Plan/Development-Roadmap.md`.
+> **Stage: M05 — Platform Core.** Production development was authorised early on 2026-12-29 (OD-019) and runs alongside the remaining discovery checkpoints. The v0 research, requirements, architecture and design documents here are the working baseline; application code lives under `apps/`, `libs/` and `infra/`. See `Docs/Plan/Development-Roadmap.md`.
 
 ## Releases
 
@@ -12,8 +12,8 @@ Webshopify One is a proposed business operating system for Indian micro, small a
 | --- | --- | --- | --- |
 | 01012027 | Foundation (this documentation set) | 2027-01-01 | In preparation |
 | 01042027 | Design Freeze | 2027-04-01 | Planned |
-| 01082027 | Retail Alpha | 2027-08-01 | Planned |
-| 01112027 | Retail Beta | 2027-11-01 | Planned |
+| 01062027 | Retail Alpha | 2027-06-01 | Planned |
+| 01102027 | Retail Beta | 2027-10-01 | Planned |
 | 01012028 | Webshopify One Retail (GA) | 2028-01-01 | Planned |
 | 01072028 | Webshopify One Restaurant (GA) | 2028-07-01 | Planned |
 | 01012029 | Webshopify One Hotel (GA) | 2029-01-01 | Planned |
