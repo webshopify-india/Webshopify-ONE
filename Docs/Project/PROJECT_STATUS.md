@@ -27,6 +27,7 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-29
 
 - Pull request for release 01012027; wiki home page (WSO-001, WSO-004).
 - M00 interview and pilot kit written (`Docs/Research/Interview-Kit/`, WSO-017); interviews can start 5 January once OD-017 names towns and interviewers.
+- UI design started early (WSO-018): design system v1 and the POS billing concept are live as artifacts (links in `Docs/Design/README.md`); next artboards: payment and change, shift close, admin dashboard, onboarding, website templates.
 
 ## Blocked or waiting on the owner
 
