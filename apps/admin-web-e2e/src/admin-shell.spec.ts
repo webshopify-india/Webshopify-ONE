@@ -72,6 +72,12 @@ async function expectPath(page: Page, pathname: string): Promise<void> {
   await expect.poll(() => new URL(page.url()).pathname).toBe(pathname);
 }
 
+/** The words of the first main heading in a page's HTML, without the markup and comments inside it. */
+function headingText(html: string): string {
+  const inner = /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(html)?.[1] ?? '';
+  return inner.replace(/<!--[\s\S]*?-->|<[^>]+>/g, '');
+}
+
 /** Prerendered pages are complete before JavaScript runs; wait until Angular has taken them over before clicking. */
 async function hydrated(page: Page): Promise<void> {
   await expect(page.locator('[ngh]')).toHaveCount(0);
@@ -173,7 +179,8 @@ for (const lang of LANGS) {
       // The page is complete without JavaScript: the server sends the words and the head tags.
       const served = await (await page.request.get(home)).text();
       expect(served).toMatch(new RegExp(`<html[^>]*lang="${lang}"`));
-      expect(served).toContain(e('entry.hero.title'));
+      // The heading's last words are highlighted, so its text is read without the markup around them.
+      expect(headingText(served)).toBe(e('entry.hero.title'));
       expect(served).toContain(`<link rel="canonical" href="${SITE + home}"`);
       await page.screenshot({ path: test.info().outputPath(`00-introduction-${lang}.png`), fullPage: true });
 
@@ -483,6 +490,9 @@ for (const lang of LANGS) {
 
         // Imported items are searchable in Tamil too (the page's own back link, not the nav entry of the same name).
         await page.getByRole('main').getByRole('link', { name: t('products.title'), exact: true }).click();
+        // The whole list, as the introduction page shows it: scripts/design/entry-screens.mjs makes its picture from this.
+        await expect(page.getByRole('row').filter({ hasText: 'Toor Dal' })).toHaveCount(1);
+        await page.screenshot({ path: test.info().outputPath(`entry-products-${lang}.png`) });
         await page.getByLabel(t('products.search'), { exact: true }).fill('பருப்பு');
         await expect(page.getByRole('row').filter({ hasText: 'Toor Dal' })).toHaveCount(1);
       });

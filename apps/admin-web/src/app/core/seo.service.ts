@@ -32,6 +32,12 @@ export class SeoService {
     this.meta.updateTag({ property: 'og:description', content: input.description });
     this.meta.updateTag({ property: 'og:url', content: url });
     this.meta.updateTag({ property: 'og:locale', content: LOCALE[input.lang] });
+    // The picture a messaging app shows beside the link: one per language (scripts/design/share-image.mjs).
+    this.meta.updateTag({ property: 'og:image', content: `${SITE_ORIGIN}/brand/share-${input.lang}.png` });
+    this.meta.updateTag({ property: 'og:image:width', content: '1200' });
+    this.meta.updateTag({ property: 'og:image:height', content: '630' });
+    this.meta.updateTag({ property: 'og:image:alt', content: input.title });
+    this.meta.updateTag({ name: 'twitter:card', content: 'summary_large_image' });
     this.links([
       { rel: 'canonical', href: url },
       { rel: 'alternate', hreflang: HREFLANG.en, href: SITE_ORIGIN + publicPath(input.page, 'en') },

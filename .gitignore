@@ -55,3 +55,7 @@ vitest.config.*.timestamp*
 
 # Local database backups (scripts/db/backup.mjs); never committed
 backups/
+
+# Screenshots of www.webshopify.in taken as the visual reference for the entry site (OD-027):
+# kept in the project folder, not published (the website itself is the public copy).
+Docs/Design/reference/

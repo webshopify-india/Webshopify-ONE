@@ -19,6 +19,8 @@ describe('SeoService', () => {
     expect(meta('name="robots"')).toBe('index, follow');
     expect(meta('property="og:url"')).toBe('https://one.webshopify.in/ta');
     expect(meta('property="og:locale"')).toBe('ta_IN');
+    expect(meta('property="og:image"')).toBe('https://one.webshopify.in/brand/share-ta.png');
+    expect(meta('name="twitter:card"')).toBe('summary_large_image');
     expect(links('canonical').map((l) => l.getAttribute('href'))).toEqual(['https://one.webshopify.in/ta']);
     expect(links('alternate').map((l) => [l.getAttribute('hreflang'), l.getAttribute('href')])).toEqual([
       ['en-IN', 'https://one.webshopify.in/'],

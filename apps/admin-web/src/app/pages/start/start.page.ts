@@ -19,20 +19,23 @@ import { PublicFooter, PublicHeader } from '../public/public-chrome';
   imports: [RouterLink, PublicHeader, PublicFooter],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="pub">
+    <div class="pub entry">
       <ws-public-header [lang]="i18n.lang()" [cta]="false" />
       <main id="main" tabindex="-1">
         <div class="narrow">
-          <h1 class="narrow__title">{{ t('start.title') }}</h1>
-          <p class="narrow__lead">{{ t('start.lead') }}</p>
+          <header class="narrow__head">
+            <p class="eyebrow">Webshopify One</p>
+            <h1 class="narrow__title">{{ t('start.title') }}</h1>
+            <p class="narrow__lead">{{ t('start.lead') }}</p>
+          </header>
 
           @if (offer(); as o) {
             @if (!o.signupOpen) {
-              <p class="ws-banner ws-banner--warn" style="margin-bottom: var(--space-6)">{{ t('start.closed') }}</p>
+              <p class="ws-banner ws-banner--warn" style="margin-bottom: 24px">{{ t('start.closed') }}</p>
             }
             <ul class="tiles">
               @if (o.demo; as demo) {
-                <li class="tile">
+                <li class="tile tile--featured">
                   <h2 class="tile__title">{{ t('start.demo.title', { days: demo.days }) }}</h2>
                   <p class="tile__price">{{ t('start.demo.price') }}</p>
                   <p class="tile__text">{{ t('start.demo.text', { days: demo.days }) }}</p>
@@ -55,7 +58,7 @@ import { PublicFooter, PublicHeader } from '../public/public-chrome';
             <p class="ws-help" aria-busy="true">{{ i18n.t('common.loading') }}</p>
           }
 
-          <p class="ws-help" style="margin-top: var(--space-8)">
+          <p class="narrow__foot">
             {{ t('start.haveAccount') }} <a routerLink="/sign-in">{{ t('entry.nav.signIn') }}</a> · <a [routerLink]="homePath()">{{ t('start.back') }}</a>
           </p>
         </div>

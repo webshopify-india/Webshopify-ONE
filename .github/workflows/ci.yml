@@ -82,3 +82,44 @@ jobs:
           name: playwright-report
           path: dist/.playwright/apps/admin-web-e2e/
           retention-days: 7
+
+  tile:
+    # The deployment itself (ADR-013): the production images, the gateway, the migration step and the
+    # backup service, started as one Compose application and checked the way a visitor reaches it.
+    name: Tile (images, gateway, sign-in over HTTPS, backup)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CI: 'true'
+      TILE: infra/casaos/.env.ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install (the browser check runs from the workspace)
+        run: pnpm install --frozen-lockfile
+      - name: Install Playwright browser
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Tile settings with fresh secrets
+        # On the server the gateway joins the main website's network; here an empty one of the same name stands in.
+        run: |
+          docker network create webshopify-net
+          node scripts/deploy/init-env.mjs --file "$TILE" --id webshopify-one-ci --backups "$RUNNER_TEMP/backups"
+      - name: Build the images, start the tile, check it through the gateway
+        run: node scripts/deploy/release.mjs --env-file "$TILE"
+      - name: Sign in through the gateway with a code read from the API log
+        run: node scripts/deploy/smoke.mjs --sign-in --env-file "$TILE"
+      - name: Real browser over HTTPS under the public host name
+        run: node scripts/deploy/browser-check.mjs --env-file "$TILE"
+      - name: Backup written and restored inside the tile
+        run: |
+          docker compose --env-file "$TILE" -f infra/casaos/docker-compose.yml exec -T backup node scripts/db/backup-loop.mjs --check
+          cat "$RUNNER_TEMP/backups/status.json"
+      - name: Tile logs
+        if: failure()
+        run: docker compose --env-file "$TILE" -f infra/casaos/docker-compose.yml logs --no-color --tail 200

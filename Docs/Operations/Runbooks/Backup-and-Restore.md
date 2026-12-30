@@ -1,6 +1,6 @@
 # Runbook: Database backup and restore
 
-Status: In force for development and CI since 2026-12-29 (WSO-023); staging and production settings follow the hosting decision (OD-008) · Owner: Founder
+Status: In force for development and CI since 2026-12-29 (WSO-023), and in the tile on the company's server since 2026-12-30 (WSO-030, ADR-013) · Owner: Founder
 
 ## What exists
 
@@ -13,17 +13,32 @@ Status: In force for development and CI since 2026-12-29 (WSO-023); staging and 
 
 The client tools (`pg_dump`, `pg_restore`) must match the server's major version. In development they run inside the database container (`BACKUP_EXEC_PREFIX="docker exec -i wso-postgres"`), with `BACKUP_TOOL_DATABASE_URL` as the address seen from there.
 
+## In the tile on the company's server
+
+The tile's `backup` service (`scripts/db/backup-loop.mjs`) runs the two scripts above by itself, with the database's own tools:
+
+| What | When | Where |
+| --- | --- | --- |
+| Encrypted backup | Once a day; the first one minutes after the tile starts | `/DATA/AppData/webshopify-one/backups` on the server (`WSO_BACKUP_DIR`), a different disk from Docker's |
+| Removal of old backups | After each backup | Older than 14 days (`WSO_BACKUP_KEEP_DAYS`); the newest three are always kept |
+| Restore drill | Once a week (`WSO_BACKUP_DRILL_EVERY_DAYS`) | A scratch database in the same PostgreSQL, dropped afterwards |
+| State | After each step | `status.json` in the backup folder; the service turns unhealthy when a backup is late or failed, or a drill failed |
+
+The passphrase is `WSO_BACKUP_PASSPHRASE` in the tile's settings file; keep a copy in the password manager. Commands for a backup or a drill on demand are in `Deployment.md`.
+
+Not arranged yet: a copy off the server (OD-028). Until then the daily backup protects against a mistake and against the loss of Docker's disk, not against the loss of the server.
+
 ## Targets (System-Architecture §recovery)
 
 | Target | R1 value | Covered by |
 | --- | --- | --- |
-| RPO | 15 minutes | WAL archiving to object storage on the chosen host (pending OD-008); logical dumps are the daily floor |
+| RPO | 15 minutes | WAL archiving to object storage on rented machines (planned for general availability). On the company's server the daily backup is the floor: up to 24 hours can be lost |
 | RTO | 4 hours | Restore drill measured locally at under one second for the current data size; re-measure with pilot data |
 | Drill cadence | M05 and M11, then quarterly (Security-Architecture §12) | This runbook; results go in `Docs/Project/TEST_LOG.md` |
 
 ## Daily operation (staging and production, once hosted)
 
-1. Schedule `backup.mjs` daily at 02:30 IST with `BACKUP_UPLOAD_CMD` copying to the backup bucket (object lock or versioning on; 30 days daily, 12 months monthly).
+1. On the company's server the tile's `backup` service does this (see above). On rented machines: schedule `backup.mjs` daily at 02:30 IST with `BACKUP_UPLOAD_CMD` copying to the backup bucket (object lock or versioning on; 30 days daily, 12 months monthly).
 2. Keep `BACKUP_PASSPHRASE` in the secret store only, never in the repository or the image; rotate yearly and keep the old passphrase until the dumps made with it have expired.
 3. Alert when a day passes without a new object in the bucket (uptime and alerting provider: OD-021).
 

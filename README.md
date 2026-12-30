@@ -8,7 +8,7 @@ Webshopify One is a proposed business operating system for Indian micro, small a
 
 ## The product's home
 
-`one.webshopify.in` is the product's home (OD-022): the introduction in Tamil and English, sign-in and the application all start there. A visitor can start a **5-day demo** or choose a paid plan (OD-023). The entry site, the 5-day demo and the plan page are built in this repository and tested in both languages (WSO-028). The address is not live yet: hosting, the payment partner and prices are open owner decisions, and until the last two are taken no paid plan can be bought. How everything fits together, with diagrams: [`Docs/Architecture/System-Design.md`](Docs/Architecture/System-Design.md).
+`one.webshopify.in` is the product's home (OD-022): the introduction in Tamil and English, sign-in and the application all start there. A visitor can start a **5-day demo** or choose a paid plan (OD-023). The entry site, the 5-day demo and the plan page are built in this repository and tested in both languages (WSO-028). The pages follow the look of [www.webshopify.in](https://www.webshopify.in) (OD-027). The product runs as one tile on the company's own server, behind the Cloudflare Tunnel of the main website (OD-008, ADR-013, WSO-030); the address answers once the owner adds its route in Cloudflare. Until the payment partner and prices are decided no paid plan can be bought, and until an SMS sender is registered sign-in codes are passed on by a person, which suits a pilot and not public sign-up (ADR-014). How everything fits together, with diagrams: [`Docs/Architecture/System-Design.md`](Docs/Architecture/System-Design.md).
 
 ## Releases
 
@@ -36,6 +36,7 @@ Release labels are dates written `DDMMYYYY`. Details: `Docs/Plan/Release-Plan.md
 | What must the product comply with? | `Docs/Research/Compliance-Requirements.md` |
 | Which hardware and integrations are realistic? | `Docs/Research/Hardware-Compatibility.md`, `Docs/Research/Integration-Landscape.md` |
 | How does everything work, end to end? | `Docs/Architecture/System-Design.md` |
+| How is it installed, updated and backed up on the server? | `Docs/Operations/Runbooks/Deployment.md` (one tile, ADR-013) |
 | How is the system designed and on which stack? | `Docs/Architecture/System-Architecture.md`, `Docs/Architecture/Technology-Stack.md` and the documents beside them; decisions in `Docs/Architecture/Decisions/` |
 | What does it cost and how is it priced? | `Docs/Business/Pricing-Strategy.md`, `Docs/Business/Business-Model.md`, `Docs/Business/Go-To-Market-Strategy.md` |
 | When does what happen, and how do we build it? | `Docs/Plan/Development-Roadmap.md`, `Docs/Plan/milestones.json`, `Docs/Plan/Release-Plan.md`, `Docs/Plan/Development-Plan.md` |

@@ -16,13 +16,16 @@ import { PublicFooter, PublicHeader } from '../public/public-chrome';
   imports: [RouterLink, PublicHeader, PublicFooter],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="pub">
+    <div class="pub entry">
       <ws-public-header [lang]="i18n.lang()" />
       <main id="main" tabindex="-1">
         <div class="narrow">
-          <h1 class="narrow__title">{{ t('notFound.title') }}</h1>
-          <p class="narrow__lead">{{ t('notFound.text') }}</p>
-          <p class="hero__actions">
+          <header class="narrow__head">
+            <p class="eyebrow">404</p>
+            <h1 class="narrow__title">{{ t('notFound.title') }}</h1>
+            <p class="narrow__lead">{{ t('notFound.text') }}</p>
+          </header>
+          <p class="cta-row">
             <a class="ws-btn ws-btn--primary ws-btn--lg" [routerLink]="homePath()">{{ t('notFound.home') }}</a>
           </p>
         </div>
