@@ -54,7 +54,7 @@ Only the owner of the Cloudflare account can do this; nothing on the server hold
 1. In the Cloudflare dashboard go to **Networking > Tunnels** and select the tunnel that serves `www.webshopify.in`.
 2. On the **Routes** tab choose **Add route**, then **Published application**.
 3. Hostname: subdomain `one`, domain `webshopify.in`.
-4. Service URL: `http://webshopify-one-gateway:80`
+4. Service URL: `http://webshopify-one-gateway:80` (not `http://nginx:80` like the main website's routes: that name is the main website's own gateway, which refuses this host name, and the site then answers 502).
 5. Save.
 
 Cloudflare adds the DNS record itself. The tunnel picks the route up within seconds, with no restart. `https://one.webshopify.in` then shows the introduction page. (Steps as in Cloudflare's documentation, "Add a published application route", read 2026-12-30.)
@@ -138,7 +138,7 @@ Staging gets its own identifier, port (4091), network name, address range, secre
 | `all predefined address pools have been fully subnetted` | Docker's own address pools are used up on this server. The tile names its range (`WSO_INTERNAL_SUBNET`); pick a free `/28` if that one is taken: `docker network ls -q \| xargs docker network inspect -f '{{.Name}} {{range .IPAM.Config}}{{.Subnet}}{{end}}'` |
 | `network webshopify-net ... could not be found` | The main website is not running. Start it first |
 | The tile does not start and `migrate` exited with 1 | Read it: `... logs migrate`. A failed migration changes nothing (each file is one transaction) |
-| The site shows Cloudflare error 502 or 1033 | The tunnel cannot reach the gateway: is the tile up, and is the route's service URL exactly `http://webshopify-one-gateway:80`? |
+| The site shows Cloudflare error 502 or 1033 | The tunnel cannot reach the gateway: is the tile up, and is the route's service URL exactly `http://webshopify-one-gateway:80`? What the tunnel holds can be read on the server: `curl -s http://$(docker inspect webshopify-cloudflared -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}'):20241/config` lists each host name and its service. On 2026-12-30 the route was first added with `http://nginx:80` and answered 502 for exactly this reason |
 | `429 Too many requests` when asking for codes | The gateway allows 20 code requests a minute per visitor address. Wait a minute |
 | `backup` is unhealthy | Read `status.json` in the backup folder and `... logs backup`. Disk full and a changed passphrase are the usual causes |
 

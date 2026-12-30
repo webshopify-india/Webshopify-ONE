@@ -560,10 +560,11 @@ ws-public-header.is-open .ph::before {
   height: 18px;
   color: var(--ws-faint);
 }
+/* Dims the page under the open menu. Below the header and its menu (.ph), which share this stacking context. */
 .ph__scrim {
   position: fixed;
   inset: 0;
-  z-index: 40;
+  z-index: 1;
   background: rgba(2, 3, 7, 0.5);
   opacity: 0;
   pointer-events: none;
@@ -1098,6 +1099,20 @@ html.ws-menu-open {
   }
   .shot__bar span {
     display: none;
+  }
+}
+/* The narrowest phones (360 px): the brand, the language and the menu button must all fit on one line. */
+@media (max-width: 419.98px) {
+  .ph__inner,
+  .entry .ph__brand {
+    gap: 8px;
+  }
+  .ph__name strong {
+    font-size: 0.9rem;
+    letter-spacing: 0.02em;
+  }
+  .entry .ph__lang {
+    padding: 0 12px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

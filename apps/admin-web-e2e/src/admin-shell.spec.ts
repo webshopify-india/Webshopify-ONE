@@ -96,6 +96,21 @@ async function expectNoSidewaysScroll(page: Page): Promise<void> {
   expect(overflow.pixels, `overflowing: ${overflow.culprits.join(', ')}`).toBeLessThanOrEqual(0);
 }
 
+/**
+ * Nothing may reach past the right edge of the screen. Stricter than the scroll check: a page that
+ * hides its overflow does not scroll, yet a button pushed past the edge is still cut off.
+ */
+async function expectNothingCutOff(page: Page): Promise<void> {
+  const culprits = await page.evaluate(() => {
+    const limit = document.documentElement.clientWidth;
+    return Array.from(document.querySelectorAll<HTMLElement>('body *'))
+      .filter((el) => el.getClientRects().length > 0 && el.getBoundingClientRect().right > limit + 1)
+      .slice(0, 8)
+      .map((el) => `${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]}→${Math.round(el.getBoundingClientRect().right)}px of ${limit}`);
+  });
+  expect(culprits, 'reaching past the right edge').toEqual([]);
+}
+
 test.beforeAll(async () => {
   // A run that was interrupted can leave its test plan published; the public pages would then show it.
   await asOwner((db) =>
@@ -187,7 +202,24 @@ for (const lang of LANGS) {
       // Phone width: one column, nothing scrolls sideways.
       await page.setViewportSize({ width: 390, height: 844 });
       await expectNoSidewaysScroll(page);
+      await expectNothingCutOff(page);
       await page.screenshot({ path: test.info().outputPath(`00-introduction-mobile-${lang}.png`), fullPage: true });
+
+      // The narrowest phones: the header still fits, and its menu opens over the page with every link in reach.
+      await page.setViewportSize({ width: 360, height: 740 });
+      await expectNothingCutOff(page);
+      const menuButton = page.getByRole('button', { name: e('entry.nav.openMenu'), exact: true });
+      await expect(menuButton).toHaveAttribute('aria-expanded', 'false');
+      await menuButton.click();
+      const menu = page.getByRole('navigation', { name: e('entry.nav.menu'), exact: true });
+      await expect(menu.getByRole('link')).toHaveCount(5);
+      await expect(menu.getByRole('link', { name: e('entry.nav.plans'), exact: true })).toBeVisible();
+      // The page behind is dimmed; the menu itself is not: its start button is on top and can be pressed.
+      await expect(menu.getByRole('link', { name: e('entry.nav.start'), exact: true })).toBeVisible();
+      await menu.getByRole('link', { name: e('entry.nav.start'), exact: true }).click({ trial: true });
+      await page.screenshot({ path: test.info().outputPath(`00-introduction-menu-${lang}.png`) });
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('button', { name: e('entry.nav.openMenu'), exact: true })).toBeFocused();
       await page.setViewportSize({ width: 1280, height: 800 });
 
       // The other language is a link to its own address, and back.
