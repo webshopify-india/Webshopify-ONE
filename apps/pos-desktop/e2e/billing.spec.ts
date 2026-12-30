@@ -19,6 +19,11 @@ async function start(lang: Lang, goods = 1000): Promise<Page> {
   return page;
 }
 
+/** Pictures for Docs/Design/screens/pos. They check nothing, and CI's machine cannot always draw one. */
+const capture = async (page: Page, name: string) => {
+  if (!process.env['CI']) await page.screenshot({ path: path.join(root, `dist/.playwright/pos-${name}.png`) });
+};
+
 test.beforeEach(() => {
   mkdirSync(path.join(root, 'tmp'), { recursive: true });
   dir = mkdtempSync(path.join(root, 'tmp/pos-app-'));
@@ -58,7 +63,7 @@ for (const lang of ['ta', 'en'] as const) {
     await keys.press('ArrowDown');
     await expect(page.getByRole('option').nth(1)).toHaveAttribute('aria-selected', 'true');
     const chosen = (await page.getByRole('option', { selected: true }).locator('strong').textContent()) ?? '';
-    await page.screenshot({ path: path.join(root, `dist/.playwright/pos-search-${lang}.png`) });
+    await capture(page, `search-${lang}`);
     await keys.press('Enter');
     await expect(page.locator('label[for=field]')).toContainText(chosen);
     await send('abc');
@@ -80,7 +85,7 @@ for (const lang of ['ta', 'en'] as const) {
     await field.fill('');
     await send('3');
     await expect(lines.first()).toContainText(rupees(3 * 13_447));
-    await page.screenshot({ path: path.join(root, `dist/.playwright/pos-bill-${lang}.png`) });
+    await capture(page, `bill-${lang}`);
     expect(await wide()).toBe(0);
     await keys.press('ArrowDown');
     await keys.press('Delete');
@@ -98,7 +103,7 @@ for (const lang of ['ta', 'en'] as const) {
     await expect(page.getByTestId('due')).toHaveText('₹300.00');
     await keys.type('500');
     await expect(page.getByTestId('change')).toHaveText('₹200.00');
-    await page.screenshot({ path: path.join(root, `dist/.playwright/pos-pay-${lang}.png`) });
+    await capture(page, `pay-${lang}`);
     await keys.press('F10');
     await expect(notice).toContainText(t('saved', { number: 'ITST1/27/000001' }));
     await expect(notice).toContainText(`${t('change')}: ₹200.00`);
