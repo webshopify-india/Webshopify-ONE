@@ -20,7 +20,7 @@ A bill sold over the counter is printed on 80 mm or 58 mm paper, in Tamil or Eng
 
 - No real printer has seen any of this. The tests read the bytes back with a stand-in (`testing/printer.ts`), which proves that the commands are well formed and not that a given model obeys them.
 - **No paper is not noticed.** The counter knows that the bytes were handed over, not that they were printed. Printers can be asked for their state; that needs one to try.
-- A Windows printer that is reached only through its driver (USB without a port) has no road yet; network printers and device files have.
+- A Windows printer that is reached only through its driver (USB without a port) had no road when this was written; it has one since ADR-025.
 - For the accountant (`Compliance-Requirements.md` §8, items 9 and 10): the signature line, and "Original for recipient" with the shop's own copy kept electronically.
 
 ## Alternatives

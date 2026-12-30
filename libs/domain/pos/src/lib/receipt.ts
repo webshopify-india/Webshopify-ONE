@@ -90,6 +90,23 @@ export function receiptRows(bill: KeptBill, lang: Lang): ReceiptRow[] {
   return rows;
 }
 
+/** A page to try a printer with: big and small letters, a sum at the right edge and marks at both. It is no bill. */
+export function testRows(lang: Lang, paperMm: number): ReceiptRow[] {
+  const t = (key: string, params?: Record<string, string | number>) => translate(receiptDictionaries, lang, key, params);
+  return [
+    { kind: 'text', align: 'centre', text: 'Webshopify One', bold: true, big: true },
+    { kind: 'text', align: 'centre', text: t('page.title'), bold: true },
+    { kind: 'text', align: 'centre', text: t('test') },
+    { kind: 'rule' },
+    { kind: 'pair', left: [t('page.paper')], right: `${paperMm} mm` },
+    { kind: 'pair', left: [t('total')], right: `Rs ${figure(123_456_700)}`, bold: true },
+    { kind: 'rule' },
+    { kind: 'pair', left: ['<<<'], right: '>>>' },
+    { kind: 'text', text: t('page.edges') },
+    { kind: 'text', text: t('page.cut') },
+  ];
+}
+
 /** Can the printer write it with its own letters? They are sure only for plain ASCII. */
 export const isPlain = (rows: readonly ReceiptRow[]) =>
   rows.every((r) => !/[^\x20-\x7e]/.test(r.kind === 'text' ? r.text : r.kind === 'pair' ? [...r.left, r.right].join('') : r.kind === 'table' ? [...r.head, ...r.rows.flat()].join('') : ''));

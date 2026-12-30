@@ -3,9 +3,13 @@
   <span class="counter">{{ t('counter', { name: name() }) }}</span>
   <span class="test" data-testid="test-build">{{ t('test') }}</span>
   <span class="ws-pill" [class.ws-pill--pending]="waiting() > 0" data-testid="waiting">{{ t('waiting', { count: waiting() }) }}</span>
+  <button type="button" class="ws-btn ws-btn--ghost" [disabled]="settingUp() || !!asking() || !!paying() || busy()" (click)="openSetup()">{{ t('key.setup') }} <kbd>F12</kbd></button>
   <button type="button" class="ws-btn ws-btn--ghost" (click)="switchLang()" [attr.lang]="lang() === 'ta' ? 'en' : 'ta'">{{ t('language') }}</button>
 </header>
 
+@if (settingUp()) {
+<ws-printer-setup [lang]="lang()" (closed)="closeSetup()" />
+} @else {
 <main class="work">
   <section class="bill">
     <div class="ask" [class.ask--special]="asking() || paying()">
@@ -108,3 +112,4 @@
     <button type="button" class="ws-btn ws-btn--primary ws-btn--lg finish" [disabled]="!lines().length || !!asking() || busy()" (click)="paying() ? pay() : startPaying('cash')">{{ paying() ? t('save') : t('key.pay') }} <kbd>F10</kbd></button>
   </aside>
 </main>
+}
