@@ -1,6 +1,6 @@
 # Technology Benchmark Report (M01)
 
-Status: Part 1 of the report, the counter's store; Electron, Tauri and every device are still to come · Owner: Founder · Last updated: 2026-12-30 · Plan: `Technology-Benchmark-Plan.md` · Gate: G06
+Status: Parts 1 and 2 of the report, the counter's store and the billing screen in Electron; Tauri, Windows and every device are still to come · Owner: Founder · Last updated: 2026-12-31 · Plan: `Technology-Benchmark-Plan.md` · Gate: G06
 
 ## 1. What is measured so far
 
@@ -39,4 +39,19 @@ The first run took 268 seconds to load 100,000 items: the old barcodes of an ite
 - **A power cut.** `kill -9` and torn logs come close, but whether a disk keeps what it says it has kept shows only when the plug is pulled (B9, on the PC itself).
 - **Encryption at rest.** `Offline-Sync-Architecture.md` §12 asks for it; Node's SQLite has none. Either another SQLite build with encryption, or the disk's own (BitLocker). To be decided with ADR-004 at G07.
 - **The cloud's side** is a reference written for the test, not the API. B10 has no network in it.
-- **Everything else of the plan**: Electron and Tauri, cold start, memory, installer, printing, Tamil receipts, scanner, scale, labels, drawer (B1, B5 to B7, B11 to B16).
+- **Everything else of the plan**: Tauri, a start after a reboot, memory after an hour, installer, printing, Tamil receipts, scanner, scale, labels, drawer (B1, B5 to B7, B11 to B16).
+
+## 5. The billing screen in Electron (part 2, 2026-12-31)
+
+The Angular screen in Electron 45.8.3 over the same store, with 100,000 made-up items (`apps/pos-desktop`, measured by `apps/pos-desktop/e2e/measure.ts`). Same server as above, drawn on a virtual screen without a graphics card. A step is timed inside the window, from the Enter that ends a scan to the first frame drawn after it. The scanner is played by the program: no real one was connected.
+
+| Plan | What | Asked | Measured | |
+| --- | --- | --- | --- | --- |
+| part of B1 | Program started to a field ready for the first scan, 5 times, its files already in memory | ≤ 5 s after a reboot, low-end PC | p50 0.43 s, most 0.48 s | not comparable: no reboot |
+| B2, B3 | Scan to the line and the new total on the screen, 1,750 times | p95 ≤ 100 ms and ≤ 150 ms | p50 15.0 ms, p95 16.1 ms, most 22.1 ms | holds here |
+| B4 with the screen | F10 to "saved" on the screen, 175 bills of ten lines | p95 ≤ 500 ms | p50 14.2 ms, p95 15.0 ms, most 29.5 ms | holds here |
+| part of B6 | Working set of the four processes, after the start and after 175 bills in 35 seconds | record, after one hour | 460 MB, then 550 MB; pages the processes share are counted in each | recorded; the hour was not run |
+
+The window's own process grew from 125 to 206 MB over those 175 bills. Whether it levels off is what the hour of B6 has to show.
+
+**Found by repeating a test that had failed once.** Scans typed without a pause lost an item in 10 of 24 runs, nearly always without a word: the answer to one scan emptied the field, in which the first digits of the next already stood, and the message about the broken code was wiped by the next good one. An answer does not touch the field now, and a code that is not found stays on the screen until Esc. 30 runs of 30 scans since: none lost.

@@ -148,6 +148,15 @@ export class CounterStore {
     return row ? productOf(row, [code]) : null;
   }
 
+  byId(variantId: string): CounterProduct | null {
+    const row = this.sql('SELECT * FROM product WHERE variant_id = ?').get(variantId) as ProductRow | undefined;
+    return row ? productOf(row, []) : null;
+  }
+
+  productCount(): number {
+    return (this.sql('SELECT count(*) AS n FROM product').get() as { n: number }).n;
+  }
+
   /** Items whose English or Tamil name has words that begin so, in any order. */
   search(text: string, limit = 20): CounterProduct[] {
     const words = text.normalize('NFC').match(/[\p{L}\p{N}\p{M}]+/gu);

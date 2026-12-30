@@ -1,0 +1,82 @@
+{
+  "name": "pos-desktop",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "prefix": "ws",
+  "sourceRoot": "apps/pos-desktop/src",
+  "tags": [
+    "type:app",
+    "scope:pos"
+  ],
+  "targets": {
+    "window": {
+      "executor": "@angular/build:application",
+      "outputs": [
+        "{options.outputPath}"
+      ],
+      "options": {
+        "outputPath": {
+          "base": "dist/apps/pos-desktop",
+          "browser": "window"
+        },
+        "browser": "apps/pos-desktop/src/main.ts",
+        "index": "apps/pos-desktop/src/index.html",
+        "tsConfig": "apps/pos-desktop/tsconfig.app.json",
+        "inlineStyleLanguage": "scss",
+        "assets": [
+          {
+            "glob": "**/*",
+            "input": "apps/pos-desktop/public"
+          }
+        ],
+        "styles": [
+          "apps/pos-desktop/src/styles.scss"
+        ],
+        "budgets": [
+          {
+            "type": "initial",
+            "maximumWarning": "500kb",
+            "maximumError": "1mb"
+          }
+        ],
+        "outputHashing": "all"
+      },
+      "cache": true,
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "production",
+        "^production"
+      ]
+    },
+    "build": {
+      "executor": "nx:run-commands",
+      "dependsOn": [
+        "window"
+      ],
+      "outputs": [
+        "{workspaceRoot}/dist/apps/pos-desktop/electron"
+      ],
+      "cache": true,
+      "inputs": [
+        "production",
+        "^production"
+      ],
+      "options": {
+        "command": "node apps/pos-desktop/bundle.mjs"
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": [
+        "default",
+        "^production"
+      ],
+      "options": {
+        "command": "tsc -p apps/pos-desktop/tsconfig.electron.json"
+      }
+    }
+  }
+}

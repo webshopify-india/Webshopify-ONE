@@ -1,0 +1,103 @@
+<header class="top">
+  <strong class="brand">Webshopify One</strong>
+  <span class="counter">{{ t('counter', { name: name() }) }}</span>
+  <span class="test" data-testid="test-build">{{ t('test') }}</span>
+  <span class="ws-pill" [class.ws-pill--pending]="waiting() > 0" data-testid="waiting">{{ t('waiting', { count: waiting() }) }}</span>
+  <button type="button" class="ws-btn ws-btn--ghost" (click)="switchLang()" [attr.lang]="lang() === 'ta' ? 'en' : 'ta'">{{ t('language') }}</button>
+</header>
+
+<main class="work">
+  <section class="bill">
+    <div class="ask" [class.ask--special]="asking() || paying()">
+      <label for="field">{{ ask() }} @if (!asking() && !paying()) { <kbd>F1</kbd> }</label>
+      <input #field id="field" class="ws-input" autocomplete="off" spellcheck="false" [attr.inputmode]="asking() || paying() ? 'decimal' : null" [placeholder]="asking() || paying() ? '' : t('find')" [value]="typed()" (input)="type(field.value)"
+        [attr.aria-controls]="found().length ? 'found' : null" [attr.aria-activedescendant]="found().length ? 'found-' + foundAt() : null" />
+      @if (found().length) {
+        <ul id="found" class="found" role="listbox" [attr.aria-label]="t('findShort')">
+          @for (f of found(); track f.variantId; let i = $index) {
+            <li [id]="'found-' + i" role="option" [attr.aria-selected]="i === foundAt()" (mousedown)="$event.preventDefault(); choose(f)">
+              <span><strong>{{ nameOf(f) }}</strong> <small>{{ otherName(f) }}</small></span>
+              <span class="num">{{ inr(f.pricePaise) }} / {{ unit(f) }}</span>
+            </li>
+          }
+        </ul>
+      }
+    </div>
+
+    <div class="missed" aria-live="assertive">
+      @if (missed().length) {
+        <div class="ws-banner ws-banner--error" data-testid="missed">
+          @for (m of missed(); track m) { <div>{{ t('notFound', { text: m }) }}</div> }
+          <kbd>Esc</kbd>
+        </div>
+      }
+    </div>
+
+    <div class="lines">
+      <table class="ws-table">
+        <thead>
+          <tr><th scope="col">#</th><th scope="col">{{ t('item') }}</th><th scope="col" class="is-numeric">{{ t('qty') }}</th><th scope="col" class="is-numeric">{{ t('rate') }}</th><th scope="col" class="is-numeric">{{ t('amount') }}</th></tr>
+        </thead>
+        <tbody>
+          @for (l of lines(); track $index; let i = $index) {
+            <tr [class.at]="i === at()" [attr.aria-current]="i === at() ? 'true' : null" (click)="at.set(i)" data-testid="line">
+              <td class="num">{{ i + 1 }}</td>
+              <td><strong>{{ nameOf(l.item) }}</strong> <small>{{ otherName(l.item) }}</small></td>
+              <td class="is-numeric num">{{ qty(l) }} <small>{{ unit(l.item) }}</small></td>
+              <td class="is-numeric num">{{ inr(l.item.pricePaise) }}</td>
+              <td class="is-numeric num"><strong>{{ totalOf(l) }}</strong></td>
+            </tr>
+          } @empty {
+            <tr><td colspan="5" class="none">{{ t('empty') }}</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <div class="keys">
+      <button type="button" class="ws-btn ws-btn--secondary" [disabled]="!lines().length || !!asking() || !!paying()" (click)="askQty()">{{ t('key.qty') }} <kbd>F2</kbd></button>
+      <button type="button" class="ws-btn ws-btn--secondary remove" [disabled]="!lines().length || !!asking() || !!paying()" (click)="remove()">{{ t('key.remove') }} <kbd>Del</kbd></button>
+      <span class="count">{{ t('items', { count: lines().length }) }}</span>
+    </div>
+  </section>
+
+  <aside class="money">
+    <dl class="totals" data-testid="totals">
+      <div><dt>{{ t('taxable') }}</dt><dd class="num">{{ inr(totals().taxablePaise) }}</dd></div>
+      <div><dt>{{ t('tax') }}</dt><dd class="num">{{ inr(totals().cgstPaise + totals().sgstPaise) }}</dd></div>
+      <div><dt>{{ t('roundOff') }}</dt><dd class="num">{{ inr(totals().roundOffPaise) }}</dd></div>
+      <div class="grand"><dt>{{ t('total') }}</dt><dd class="num" data-testid="total">{{ inr(totals().grandPaise) }}</dd></div>
+    </dl>
+
+    <div class="modes" role="group" [attr.aria-label]="t('key.pay')">
+      @for (m of modes; track m.mode) {
+        <button type="button" class="ws-btn ws-btn--secondary" [class.on]="paying() === m.mode" [attr.aria-pressed]="paying() === m.mode" [disabled]="!lines().length || !!asking() || busy()" (click)="startPaying(m.mode)">{{ t(m.mode) }} <kbd>{{ m.key }}</kbd></button>
+      }
+    </div>
+
+    @if (paying()) {
+      <dl class="paid" data-testid="paying">
+        @for (p of payments(); track $index) {
+          <div><dt>{{ t('paid') }}: {{ t(p.mode) }}</dt><dd class="num">{{ inr(p.amountPaise) }}</dd></div>
+        }
+        <div><dt>{{ t('due') }}</dt><dd class="num" data-testid="due">{{ inr(duePaise()) }}</dd></div>
+        @if (changePaise() !== null) {
+          <div class="change"><dt>{{ t('change') }}</dt><dd class="num" data-testid="change">{{ inr(changePaise()!) }}</dd></div>
+        }
+      </dl>
+      @if (paying() === 'upi') { <p class="hint">{{ t('upi.check') }}</p> }
+      <button type="button" class="ws-btn ws-btn--ghost" (click)="back()">{{ t('back') }} <kbd>Esc</kbd></button>
+    }
+
+    <div aria-live="assertive">
+      @if (notice(); as n) {
+        <div class="ws-banner" [class.ws-banner--error]="n.kind === 'error'" [class.ws-banner--success]="n.kind === 'done'" [class.ws-banner--info]="n.kind === 'info'" data-testid="notice">
+          {{ n.text }}
+          @if (n.change) { <strong class="give">{{ t('change') }}: {{ inr(n.change) }}</strong> }
+        </div>
+      }
+    </div>
+
+    <button type="button" class="ws-btn ws-btn--primary ws-btn--lg finish" [disabled]="!lines().length || !!asking() || busy()" (click)="paying() ? pay() : startPaying('cash')">{{ paying() ? t('save') : t('key.pay') }} <kbd>F10</kbd></button>
+  </aside>
+</main>

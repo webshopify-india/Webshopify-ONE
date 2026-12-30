@@ -45,7 +45,7 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 
 ## Next steps
 
-Tasks in `TASKS.md` on 2026-12-30: 51 in all; 24 completed (confirmed by the owner on 2026-12-30), 14 delivered and waiting for the owner's review, 1 in progress (WSO-006, the M01 benchmark), 1 ready to start (WSO-036, which needs a host name for staging), 7 blocked on a decision or on hardware, 4 in the backlog.
+Tasks in `TASKS.md` on 2026-12-30: 51 in all; 24 completed (confirmed by the owner on 2026-12-30), 14 delivered and waiting for the owner's review, 1 in progress (WSO-006, the M01 benchmark: the counter's store and, since 2026-12-31, its billing screen in Electron), 1 ready to start (WSO-036, which needs a host name for staging), 7 blocked on a decision or on hardware, 4 in the backlog.
 
 **For the owner**
 

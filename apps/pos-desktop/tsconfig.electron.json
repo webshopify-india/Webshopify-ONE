@@ -1,0 +1,1 @@
+{ "extends": "./tsconfig.json", "compilerOptions": { "outDir": "../../dist/out-tsc", "types": ["node"], "lib": ["es2022", "dom"], "noEmit": true }, "include": ["electron/**/*.ts", "e2e/**/*.ts", "playwright.config.mts"] }

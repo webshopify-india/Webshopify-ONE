@@ -18,7 +18,7 @@ On 2026-12-29 the founder authorised production development ahead of the gates. 
 
 ## Evidence gathered on 2026-12-29 (before the benchmark)
 
-- Electron 45.8.2 is current (Chromium 156, Node 24.24.0); 46 reaches stable about 2027-01-05 with Node 26; majors every eight weeks with the latest three supported. `webContents.print()` documents `silent` and `deviceName`; `getPrintersAsync()` lists system printers. Raw ESC/POS is available through `node-thermal-printer` 4.7.0 (TCP, driver-name and file interfaces) and `serialport` 13.
+- `apps/pos-desktop` is pinned to 45.8.3, the newest 45 on npm on 2026-12-31. When this record was written: Electron 45.8.2 is current (Chromium 156, Node 24.24.0); 46 reaches stable about 2027-01-05 with Node 26; majors every eight weeks with the latest three supported. `webContents.print()` documents `silent` and `deviceName`; `getPrintersAsync()` lists system printers. Raw ESC/POS is available through `node-thermal-printer` 4.7.0 (TCP, driver-name and file interfaces) and `serialport` 13.
 - Tauri 2.13.1 is current and uses WebView2 on Windows; Tauri 3 is alpha. There is no official printer plugin (proposal closed as duplicate in March 2026); the community ESC/POS plugin is single-maintainer with 31 stars.
 - No official memory or installer benchmark exists for either. The most controlled third-party Windows 11 test found idle memory near parity (about 142 MB versus 143 MB) and installer size 1 MB versus 116 MB. Installer size is Tauri's consistent win; memory is not.
 - Windows code signing is needed for either runtime; Microsoft Artifact Signing Public Trust is unavailable to Indian organisations, so an OV certificate from a CA is budgeted (`Technology-Stack.md`).

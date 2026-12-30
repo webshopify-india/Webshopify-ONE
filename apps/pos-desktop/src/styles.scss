@@ -1,0 +1,9 @@
+@use '../../../libs/shared/ui/src/styles/tokens.css';
+@use '../../../libs/shared/ui/src/styles/fonts';
+@use '../../../libs/shared/ui/src/styles/base';
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
