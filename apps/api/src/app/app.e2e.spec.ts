@@ -422,6 +422,41 @@ describe.skipIf(!hasDb)('API end to end', () => {
     const oil = ((await call('GET', '/catalogue/products?q=8901030895487', undefined, auth)).json as unknown as Json[])[0];
     expect(oil['categoryName']).toBe('Oils');
 
+    // No price above the MRP (Packaged Commodities Rules, 18(2); WSO-048): typed, changed, or imported. The dal's MRP is 150.
+    const above = (json: Json) => (json['errors'] as Json[]).map((e) => [e['row'], e['field'], e['code']]);
+    const importRows = (mode: string, list: Json[]) => call('POST', '/catalogue/products/import', { mode, rows: list }, auth);
+    const dalPrice = async () => ((await call('GET', `/catalogue/products/${dal[0]['id']}`, undefined, auth)).json['variant'] as Json)['sellingPrice'];
+    const typed = await call('POST', '/catalogue/products', { name: 'Dear', tax_class: 'GST5', selling_price: 70, mrp: 65 }, auth);
+    expect([typed.status, above(typed.json)]).toEqual([400, [[undefined, 'selling_price', 'ABOVE_MRP']]]);
+    expect((await call('PATCH', `/catalogue/products/${dal[0]['id']}`, { selling_price: 150.01 }, auth)).status).toBe(400);
+    expect((await call('PATCH', `/catalogue/products/${dal[0]['id']}`, { mrp: 144 }, auth)).status).toBe(400);
+    expect(above((await importRows('commit', [{ ...rows[0], selling_price: '151' }])).json)).toEqual([[1, 'selling_price', 'ABOVE_MRP']]);
+    // A file without an MRP keeps the MRP the item has, so the new price is held against that one; by SKU in any case, and in the check before the import too.
+    const { mrp: _unsaid, ...unsaid } = rows[0];
+    for (const mode of ['validate', 'commit']) {
+      const report = (await importRows(mode, [{ sku: 'T4', name: 'Sugar', unit: 'KG', tax_class: 'GST5', selling_price: '900' }, { ...unsaid, sku: 't1', selling_price: '151' }])).json;
+      expect([above(report), report['updated']], mode).toEqual([[[2, 'selling_price', 'ABOVE_MRP']], 0]);
+    }
+    // An item found by its barcode alone.
+    expect((await importRows('commit', [{ ...rows[1], mrp: '170' }])).json).toMatchObject({ updated: 1, errors: [] });
+    const byBarcode = { name: 'Sunflower Oil 1L', unit: 'PCS', tax_class: '5', selling_price: '171', barcode: '8901030895487' };
+    for (const mode of ['validate', 'commit']) {
+      const found = await importRows(mode, [byBarcode]);
+      expect([found.status, above(found.json)], mode).toEqual([200, [[1, 'selling_price', 'ABOVE_MRP']]]);
+    }
+    // One file that lowers an item's MRP in one row and raises its price in the next: refused whole.
+    const twice = await importRows('commit', [{ sku: 'T2', name: 'Sunflower Oil 1L', unit: 'PCS', tax_class: '5', selling_price: '165', mrp: '166' }, { ...byBarcode, selling_price: '169' }]);
+    expect([twice.status, above(twice.json)]).toEqual([400, [[2, 'selling_price', 'ABOVE_MRP']]]);
+    expect(((await call('GET', '/catalogue/products?q=8901030895487', undefined, auth)).json as unknown as Json[])[0]['variant']).toMatchObject({ mrp: 170, sellingPrice: 165 });
+    expect(await dalPrice()).toBe(145);
+    // A SKU is taken as it is written: an underscore in the file is not "any letter" and never finds another item.
+    expect((await importRows('commit', [{ sku: 'T_1', name: 'Other', unit: 'PCS', tax_class: 'GST5', selling_price: '9' }, { sku: 'TX1', name: 'Third', unit: 'PCS', tax_class: 'GST5', selling_price: '8' }])).json).toMatchObject({ created: 2, updated: 0 });
+    expect((await importRows('commit', [{ sku: '__1', name: 'Fourth', unit: 'PCS', tax_class: 'GST5', selling_price: '7' }])).json).toMatchObject({ created: 1, updated: 0 });
+    // Exactly the MRP is allowed, and so is a new MRP that covers the new price.
+    expect((await importRows('commit', [{ ...unsaid, selling_price: '150' }])).json).toMatchObject({ updated: 1, errors: [] });
+    expect((await importRows('commit', [{ ...rows[0], selling_price: '160', mrp: '165' }])).json).toMatchObject({ updated: 1, errors: [] });
+    expect((await importRows('commit', [{ ...rows[0], selling_price: '145' }])).json).toMatchObject({ updated: 1, errors: [] });
+
     // Another organisation sees none of it.
     const d = await signIn(`6${suffix}9`);
     const authD = { authorization: `Bearer ${d.token}` };

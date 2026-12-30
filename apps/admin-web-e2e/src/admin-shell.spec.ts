@@ -780,8 +780,12 @@ for (const lang of LANGS) {
         await page.getByLabel(t('products.nameTa'), { exact: true }).fill('பொன்னி அரிசி');
         await page.getByLabel(t('products.unit'), { exact: true }).selectOption('KG');
         await page.getByLabel(t('products.taxClass'), { exact: true }).selectOption('GST5');
-        await page.getByLabel(t('products.price'), { exact: true }).fill('62.50');
         await page.getByLabel(t('products.mrp'), { exact: true }).fill('65');
+        // Above the MRP: refused, and said at the field in the reader's language.
+        await page.getByLabel(t('products.price'), { exact: true }).fill('65.50');
+        await page.getByRole('button', { name: t('products.save'), exact: true }).click();
+        await expect(page.locator('.ws-error').filter({ hasText: t('products.error.ABOVE_MRP') })).toBeVisible();
+        await page.getByLabel(t('products.price'), { exact: true }).fill('62.50');
         await page.getByLabel(t('products.barcode'), { exact: true }).fill('8901030895470');
         await page.getByLabel(t('products.loose'), { exact: true }).check();
         await page.getByRole('button', { name: t('products.save'), exact: true }).click();

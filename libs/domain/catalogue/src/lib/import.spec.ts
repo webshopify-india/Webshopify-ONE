@@ -96,7 +96,7 @@ describe('parseImportRows', () => {
       ctx,
     );
     expect(errors).toEqual([
-      { row: 1, field: 'selling_price', message: 'Above MRP' },
+      { row: 1, field: 'selling_price', message: 'Above MRP', code: 'ABOVE_MRP' },
       { row: 2, field: 'barcode', message: 'Repeated in the file (row 1)' },
     ]);
   });

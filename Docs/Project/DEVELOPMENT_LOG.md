@@ -4,6 +4,26 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-30 — The tasks are on the project board
+
+- **The owner asked why nothing on the board is done.** It held the 22 milestones and 14 gates only; the tasks lived in `TASKS.md` and were never put there. `node scripts/github/sync-tasks.mjs` now puts every task on the board with its status and is run whenever `TASKS.md` changes. Milestones M02 and M03 stood in Backlog although their first documents are written; they are In progress.
+- **Why no task is "Done".** Finished tasks stand in `REVIEW` until the owner confirms them.
+
+## 2026-12-30 — No price above the MRP, also where the import file does not say one (WSO-048)
+
+- **The finding behind the task was wrong.** ISS-071 and the report to the owner said that the catalogue takes a selling price above the MRP. It never did for a price that stands beside its MRP. The search that "found" it was cut after twelve lines, and the line with the check came later. The first thing done here was a test on the unchanged code: typed, changed and imported prices were refused, as they should be.
+- **What was open.** An import row without an MRP keeps the MRP the item has, and its price was never held against that one, neither in the check nor in the import. It is now, for items found by SKU or by barcode, and once more row by row, because one row of a file can lower an MRP that a later row then passes. One such row and nothing of the file is written.
+- **Found on the way.** The import looked for a SKU as a pattern, so that `A_1` also found `AX1` and would have overwritten it (ISS-072). SKUs are compared as written now.
+- **Said in the reader's language**, at the field and in the import's list. The other field errors are still in English on Tamil screens (ISS-052).
+- **Not on the live site.** No database change.
+
+## 2026-12-30 — The batch on QR labels and the pack label released to the live site (WSO-047, WSO-044)
+
+- **On the owner's word** ("yes pannu") to the question that named both, and the merge of pull request #50 before them.
+- **What changed on the live site.** Version `2026.12.30-fc3ab32` became `2026.12.30-65ec799`, the head of `main`. No database change. 50 seconds, the site away for about 7; all checks green (TEST_LOG).
+- **Going back** is `node scripts/deploy/release.mjs --no-build --version 2026.12.30-fc3ab32`. That version does not know the setting `labels.pack_declarations`; a shop that has made its declarations keeps them and does not see them.
+- **Not tried there:** anything behind the sign-in.
+
 ## 2026-12-30 — M06 eleventh slice: the pack label (WSO-044)
 
 - **What it is.** A page that prints the label of a pack made up in advance, with what the Legal Metrology (Packaged Commodities) Rules ask of every pack (ADR-023). The rules are pure functions in the catalogue library (`pack-label.ts`); the page asks for what they need, draws what they return, and prints nothing while anything is missing or the label holds more than its paper. The first branch from `main` since the merge.
@@ -18,7 +38,7 @@ Entries are newest first. Record meaningful changes, decisions, deviations, bloc
 - **The checks run faster.** The browser suite runs in two halves side by side, Tamil and English, against servers that are already up (about 80 seconds instead of 150), and the faults in the rules all run at once on copies of the file (92 in 7 seconds, where 73 took minutes), so that the source is never touched by them. Both scripts are in the git-ignored `tmp/`; CI runs the suite as before.
 - **English only, decided while testing.** The Rules allow Hindi as well. The letters that are measured are English capitals, so a declaration in Hindi alone would have carried a promise about its height that nothing checked. It is refused, as Tamil alone is; either may stand beside the English.
 - **Limits.** Not a food label, and the page cannot tell food from other goods (OD-032). Whether an adhesive label counts as the pack's label is our reading of two rules (ISS-067). Imported goods, goods whose size matters and packs of packs must say more than it prints; the exemptions are not built, the maker is typed each time, the captions are in English only (ISS-068). Not tried on a printer (ISS-066).
-- **Seen in passing.** The item label prints an MRP, which on a maker's pack is a sticker that states one (ISS-070). The catalogue takes a selling price above the MRP (ISS-071).
+- **Seen in passing.** The item label prints an MRP, which on a maker's pack is a sticker that states one (ISS-070). That the catalogue takes a selling price above the MRP was noted here as well; it was wrong as written (ISS-071, WSO-048).
 - **Not on the live site.**
 
 ## 2026-12-30 — Everything built so far merged into main (pull requests #38 to #49)
@@ -35,7 +55,6 @@ Entries are newest first. Record meaningful changes, decisions, deviations, bloc
 - **Web only.** The scan route already answered with the batch and the date; nothing changed in the API or the database. The batches come from the route the stock list uses, which leaves out a batch whose stock is nought.
 - **Found on the way.** My test took the tea of the browser suite to have one batch in stock; it has three, from other scenarios. And a filter I had written, "only batches with stock", changed nothing when it was taken out: the route already leaves the others out. It was dead code, and is removed. The fault that leaves the expiry date out of the QR code was noticed.
 - **Limits.** Only an item kept by batch is offered batches; a label does not carry a packing date; the batch named is not checked against the stock when the label is scanned.
-- **Not on the live site.**
 
 ## 2026-12-30 — QR code or barcode on labels released to the live site (WSO-046)
 

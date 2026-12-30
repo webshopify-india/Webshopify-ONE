@@ -293,7 +293,7 @@ export class ProductsPage implements OnInit {
       this.editing.set(null);
       await this.refresh();
     } catch (error) {
-      if (error instanceof ApiError && error.errors.length) this.fieldErrors.set(Object.fromEntries(error.errors.map((e) => [e.field, e.message])));
+      if (error instanceof ApiError && error.errors.length) this.fieldErrors.set(Object.fromEntries(error.errors.map((e) => [e.field, this.said(e)])));
       this.notice.set({ kind: 'error', text: this.messageFor(error) });
     } finally {
       this.busy.set(false);
@@ -304,13 +304,18 @@ export class ProductsPage implements OnInit {
     return { name: '', name_ta: '', unit: 'PCS', tax_class: 'GST5', hsn: '', category: '', mrp: '', selling_price: '', cost_price: '', barcode: '', sku: '', is_loose: 'no', track_batches: 'no' };
   }
 
+  /** A field error in the reader's language where it is known by its code. */
+  private said(e: { message: string; code?: string }): string {
+    return e.code === 'ABOVE_MRP' ? this.t('products.error.ABOVE_MRP') : e.message;
+  }
+
   private messageFor(error: unknown): string {
     if (error instanceof ApiError) {
       if (error.code === 'ACCOUNT_READ_ONLY') return this.t('account.readOnlyAction');
       if (error.code === 'BARCODE_IN_USE') return this.t('products.error.barcodeInUse', { sku: String(error.details['sku'] ?? '') });
       if (error.status === 0) return this.t('errors.network');
       if (error.status === 403) return this.t('errors.forbidden');
-      if (error.errors.length) return error.errors.map((e) => `${e.field}: ${e.message}`).join(' · ');
+      if (error.errors.length) return error.errors.map((e) => (e.code === 'ABOVE_MRP' ? this.said(e) : `${e.field}: ${e.message}`)).join(' · ');
     }
     return this.t('errors.generic');
   }

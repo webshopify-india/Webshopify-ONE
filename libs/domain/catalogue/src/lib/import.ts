@@ -95,6 +95,8 @@ export interface ImportRowError {
   row: number;
   field: string;
   message: string;
+  /** Set for the errors a screen says in its reader's language. */
+  code?: string;
 }
 
 export interface ImportContext {
@@ -104,6 +106,14 @@ export interface ImportContext {
   taxClassCodes: ReadonlySet<string>;
   /** Unit decimals by code, to check quantities such as reorder level. */
   unitDecimals?: ReadonlyMap<string, number>;
+}
+
+/**
+ * Whether a selling price is above the item's MRP. No retail dealer may sell a packed commodity above the price on
+ * it (Legal Metrology (Packaged Commodities) Rules, 2011, rule 18(2)). Goods without an MRP, sold loose, have no such limit.
+ */
+export function aboveMrp(sellingPrice: number, mrp: number | null | undefined): boolean {
+  return mrp !== null && mrp !== undefined && sellingPrice > mrp;
 }
 
 /** Map arbitrary headers to the import columns; unknown headers are reported. */
@@ -139,7 +149,7 @@ export function parseImportRows(raw: readonly Record<string, string>[], ctx: Imp
 
   raw.forEach((r, i) => {
     const row = i + 1;
-    const fail = (field: string, message: string) => errors.push({ row, field, message });
+    const fail = (field: string, message: string, code?: string) => errors.push(code ? { row, field, message, code } : { row, field, message });
     const before = errors.length;
 
     const name = get(r, 'name');
@@ -169,7 +179,7 @@ export function parseImportRows(raw: readonly Record<string, string>[], ctx: Imp
     if (sellingPrice === undefined) fail('selling_price', 'Required, rupees with up to two decimals');
     const mrp = optionalMoney(get(r, 'mrp'), (m) => fail('mrp', m));
     const costPrice = optionalMoney(get(r, 'cost_price'), (m) => fail('cost_price', m));
-    if (mrp !== undefined && sellingPrice !== undefined && sellingPrice > mrp) fail('selling_price', 'Above MRP');
+    if (mrp !== undefined && sellingPrice !== undefined && aboveMrp(sellingPrice, mrp)) fail('selling_price', 'Above MRP', 'ABOVE_MRP');
 
     const barcodeRaw = get(r, 'barcode').replace(/\s/g, '');
     const barcode = barcodeRaw || undefined;
