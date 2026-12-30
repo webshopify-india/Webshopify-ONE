@@ -30,7 +30,7 @@ interface Created {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ws-page">
-      <header class="ws-row" style="justify-content: space-between">
+      <header class="ws-row ws-row--between">
         <div>
           <h1 class="ws-page-title">{{ t('terminals.title') }}</h1>
           <p class="ws-page-subtitle">{{ t('terminals.subtitle') }}</p>
@@ -65,7 +65,7 @@ interface Created {
             </div>
             <div class="ws-field">
               <label class="ws-label" for="code">{{ t('terminals.code') }}</label>
-              <input id="code" class="ws-input num" [value]="code()" (input)="code.set(value($event).toUpperCase())" maxlength="8" style="text-transform: uppercase" required />
+              <input id="code" class="ws-input num ws-upper" [value]="code()" (input)="code.set(value($event).toUpperCase())" maxlength="8" required />
               <span class="ws-help">{{ t('terminals.codeHelp') }}</span>
             </div>
             <div class="ws-field">

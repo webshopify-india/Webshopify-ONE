@@ -7,7 +7,7 @@
 import cookie from '@fastify/cookie';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
-import { auditLog, createDb, withTenant } from '@webshopify-one/core';
+import { auditLog, createDb, withTenant, withoutTenant } from '@webshopify-one/core';
 import { eq, sql } from 'drizzle-orm';
 import pg from 'pg';
 import { Writable } from 'node:stream';
@@ -83,6 +83,55 @@ describe.skipIf(!hasDb)('API end to end', () => {
     expect((await call('POST', '/auth/otp/verify', { challengeId: requested.json['challengeId'], code: devCode })).status).toBe(200);
     // A consumed challenge cannot be reused.
     expect((await call('POST', '/auth/otp/verify', { challengeId: requested.json['challengeId'], code: devCode })).status).toBe(401);
+  });
+
+  it('counts every wrong sign-in code and stops at five, also when they arrive together; a code works once and not after its time; a number gets five codes an hour (SB-07)', async () => {
+    const phone = `8${suffix}8`;
+    const ask = () => call('POST', '/auth/otp/request', { phone });
+    const verify = (challengeId: unknown, code: string) => call('POST', '/auth/otp/verify', { challengeId, code });
+    const other = (code: string) => (code === '000000' ? '111111' : '000000');
+
+    // Five wrong codes, one after another: after that the right code is refused too.
+    const first = await ask();
+    const firstCode = first.json['devCode'] as string;
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      const wrong = await verify(first.json['challengeId'], other(firstCode));
+      expect([attempt, wrong.status, wrong.json['message']]).toEqual([attempt, 401, 'Incorrect code']);
+    }
+    const tooLate = await verify(first.json['challengeId'], firstCode);
+    expect([tooLate.status, tooLate.json['message']]).toEqual([401, 'Too many attempts; request a new code']);
+
+    // Forty guesses at the same moment are counted one by one: five are weighed, the rest are turned away.
+    const second = await ask();
+    const secondCode = second.json['devCode'] as string;
+    const burst = await Promise.all(Array.from({ length: 40 }, () => verify(second.json['challengeId'], other(secondCode))));
+    expect(burst.map((r) => r.status).filter((status) => status !== 401)).toEqual([]);
+    expect(burst.filter((r) => r.json['message'] === 'Incorrect code')).toHaveLength(5);
+    expect((await verify(second.json['challengeId'], secondCode)).status).toBe(401);
+
+    // A code does not work after its time.
+    const third = await ask();
+    const handle = createDb(process.env['DATABASE_URL'] as string, { max: 1 });
+    try {
+      await withoutTenant(handle.db, (tx) => tx.execute(sql`UPDATE core.otp_challenge SET expires_at = now() - interval '1 second' WHERE id = ${third.json['challengeId']}`));
+    } finally {
+      await handle.close();
+    }
+    const expired = await verify(third.json['challengeId'], third.json['devCode'] as string);
+    expect([expired.status, expired.json['message']]).toEqual([401, 'Code expired or already used; request a new one']);
+
+    // The right code sent twice at the same moment signs in once.
+    const fourth = await ask();
+    const twice = await Promise.all([1, 2].map(() => verify(fourth.json['challengeId'], fourth.json['devCode'] as string)));
+    expect(twice.map((r) => r.status).sort()).toEqual([200, 401]);
+
+    // Five codes an hour for one number; the sixth request is refused.
+    expect((await ask()).status).toBe(200);
+    const sixth = await ask();
+    expect(sixth.status).toBe(429);
+    // Ten requests at the same moment for another number: five codes, not ten.
+    const together = await Promise.all(Array.from({ length: 10 }, () => call('POST', '/auth/otp/request', { phone: `8${suffix}9` })));
+    expect(together.map((r) => r.status).sort()).toEqual([200, 200, 200, 200, 200, 429, 429, 429, 429, 429]);
   });
 
   it('signs up an organisation, selects it by default, and hides it from non-members', async () => {

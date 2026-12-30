@@ -323,6 +323,14 @@ main:focus {
   gap: var(--space-3);
   flex-wrap: wrap;
 }
+/* A row whose two ends sit at the two sides: a page heading and its action. */
+.ws-row--between {
+  justify-content: space-between;
+}
+/* Text that is always capitals, such as a GSTIN while it is typed. */
+.ws-upper {
+  text-transform: uppercase;
+}
 .ws-grid {
   display: grid;
   gap: var(--space-4);

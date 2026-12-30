@@ -70,7 +70,7 @@ git pull
 node scripts/deploy/release.mjs
 ```
 
-The version is the date and the commit, for example `2026.12.30-4f152b4`. The script stops with a message if any check fails.
+The version is the date and the commit, for example `2026.12.30-4f152b4`. The script stops with a message if any check fails: first the pages and headers through the gateway (`smoke.mjs`), then the containers and the settings file against the security baseline (`baseline.mjs --tile`).
 
 **Going back** to an earlier version (its images are still on the server):
 
@@ -86,10 +86,15 @@ This changes the programs only. Database changes are forward-only: if the newer 
 node scripts/deploy/smoke.mjs                                           # on the server, through the gateway (read-only)
 node scripts/deploy/smoke.mjs --base https://one.webshopify.in           # the same from the internet, through Cloudflare
 node scripts/deploy/browser-check.mjs --public https://one.webshopify.in # a real browser in both languages (read-only)
+node scripts/security/baseline.mjs --tile                                # the containers and the settings file (read-only)
 docker compose --env-file infra/casaos/.env -f infra/casaos/docker-compose.yml ps -a
 ```
 
 `migrate` shows as exited with code 0: it is a one-time step. Every other service should be healthy.
+
+None of these writes anything. The checks that do write (`smoke.mjs --sign-in`, `browser-check.mjs` without `--public`, `baseline.mjs --limits`) are for a throwaway tile and refuse the production tile's settings file. What each check proves is listed in `Docs/Operations/Security-Baseline.md`.
+
+After a release, look at the live site with the two commands that go through Cloudflare. Cloudflare writes a small script of its own into every page (its bot check) and gives it the page's nonce; if that ever stops, or another Cloudflare feature starts writing into pages, these two commands are what will say so (ADR-016).
 
 ## Give someone a sign-in code (pilot, ADR-014)
 

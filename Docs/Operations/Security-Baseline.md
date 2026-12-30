@@ -1,0 +1,149 @@
+# Security baseline
+
+Status: In force since 2026-12-30 (WSO-034) · Owner: Founder · Checked by: CI on every change, the release script on every release, and a person for the last table
+
+This is the list of things that must be true of Webshopify One before a shop's data is trusted to it. It is the "security baseline checklist" of the M05 exit criteria. The design behind it is in `Docs/Architecture/Security-Architecture.md`; this page says what is checked, by what, and where the gaps are.
+
+**How to read it.** Every item has a number (`SB-nn`). Where a machine can prove an item, the same number is printed by the check that proves it, and the check fails the build when the item stops being true. Items only a person can check are in their own table with a name against each. Items that are not true yet are listed at the end, not hidden.
+
+## Run it
+
+| What | Command | When it runs |
+| --- | --- | --- |
+| The repository | `node scripts/security/baseline.mjs --repo` | CI, every change |
+| What the browser downloads | `node scripts/security/baseline.mjs --bundle` (after the web build) | CI, every change |
+| The database | `node scripts/security/baseline.mjs --database` (needs `DATABASE_OWNER_URL`) | CI, every change, on a database built from the migrations |
+| A running tile: containers and settings file | `node scripts/security/baseline.mjs --tile --env-file <file>` | CI on a tile built from the change; `release.mjs` on every release, production included (it only reads) |
+| The gateway's limits | `node scripts/security/baseline.mjs --limits --env-file <file>` | CI. It sends a burst of requests, so it refuses the production tile |
+| Pages and headers through the gateway | `node scripts/deploy/smoke.mjs` | CI; every release; any time, also from the internet |
+| A real browser | `node scripts/deploy/browser-check.mjs` | CI on a throwaway tile; `--public <address>` reads the live site |
+| Known advisories | `pnpm audit --prod --audit-level high`, `pnpm audit --dev --audit-level critical` | CI, every change and every Monday |
+
+The checks that sign in (`smoke.mjs --sign-in`, `browser-check.mjs` without `--public`) write a test person into the tile they are pointed at. They refuse the production tile.
+
+## 1. One shop cannot reach another's data
+
+| Item | What must be true | Proved by |
+| --- | --- | --- |
+| SB-01 | Every table that holds a shop's data enforces row-level security in the database, for the table's owner too. A new table is covered by rule: nobody has to remember to list it | `baseline --database` |
+| SB-02 | The tables that belong to no single shop are a short named list, each with its reason (below). The application can only read the plans, prices and roles, and cannot touch the list of migrations | `baseline --database` |
+| SB-03 | The application's database role is an ordinary one: it cannot bypass row-level security, create roles or databases, owns no table and can empty none; no table is open to every role | `baseline --database` |
+| SB-04 | History cannot be rewritten by the application: it can add to the audit log, the stock ledger and the purchase documents and never change or delete them; on a purchase bill it can write the cancellation and nothing else (ADR-015) | `baseline --database` |
+| SB-05 | No request reads or writes another shop's rows through the API | The isolation suite (`libs/domain/core/src/lib/db/rls.spec.ts`) and the "another shop" steps of the API suite, in CI's test step |
+| SB-06 | A role can do what its permissions say and no more; an owner-only action is refused to a manager | `apps/api/src/app/auth/permissions.spec.ts` and the API suite, in CI's test step |
+
+Tables that belong to no single shop (SB-02):
+
+| Table | Why it is not fenced by shop |
+| --- | --- |
+| `core.user` | A person, who may work in several shops. See the open items |
+| `core.session` | A signed-in person, found by a secret before any shop is selected |
+| `core.otp_challenge` | A sign-in code, asked for before the person is known |
+| `core.plan`, `core.plan_entitlement`, `core.plan_price`, `core.role_permission` | The same for every shop; read-only to the application |
+| `public.schema_migrations` | The list of applied migrations; the application has no access |
+
+A counter's registration code and its device session are also found by a secret before any shop is known. Since migration 0009 they are fenced all the same: with no shop selected the application reads them as before, and once a shop is selected only that shop's rows exist.
+
+## 2. Signing in
+
+| Item | What must be true | Proved by |
+| --- | --- | --- |
+| SB-07 | A sign-in code works once, stops working after its time (ten minutes) and after five wrong attempts, and a number gets five codes an hour. Guesses or requests that arrive at the same moment are counted one by one, so a burst cannot outrun either limit | API suite ("counts every wrong sign-in code and stops at five…"), CI's test step |
+| SB-08 | The session cookie belongs to this host only: `__Host-` name, `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, no `Domain` | `smoke.mjs --sign-in` and `browser-check.mjs`, CI's tile job |
+| SB-09 | In production a code is never part of an answer to the browser; the development sender is refused | `smoke.mjs --sign-in`; `apps/api/src/app/auth/otp-sender.spec.ts` |
+| SB-10 | Signing out ends the session on the server | `smoke.mjs --sign-in` |
+
+## 3. What the browser is told
+
+| Item | What must be true | Proved by |
+| --- | --- | --- |
+| SB-11 | The content policy allows scripts and styles from this site's own files, and the few written into a page only with that request's nonce. No `'unsafe-inline'`, no `'unsafe-eval'`. Every request gets a nonce of its own (ADR-016) | `smoke.mjs` on seven kinds of page; `baseline --repo` and `--bundle`; `browser-check.mjs` |
+| SB-12 | Pages carry HSTS, `nosniff`, no framing, a referrer policy, a permissions policy and an opener policy | `smoke.mjs` |
+| SB-13 | The server software is not named | `smoke.mjs` |
+| SB-14 | Answers of the API are never stored; pages are checked with the server on every visit | `smoke.mjs` |
+| SB-15 | Search engines are told not to list the site until launch, and never the application | `smoke.mjs` |
+| SB-16 | No request leaves the site: fonts, scripts and pictures are its own | `browser-check.mjs` |
+| SB-17 | The browser test suite runs under the same policy: the development server sends the gateway's own, and a scenario fails if the browser had to block anything | `baseline --repo`; every scenario of `apps/admin-web-e2e` |
+| SB-18 | No screen needs what the policy forbids: no style attribute, no event handler in markup, no bypass of the sanitiser, no code built from a string | `baseline --repo` |
+
+## 4. The gateway
+
+| Item | What must be true | Proved by |
+| --- | --- | --- |
+| SB-19 | Only the public host name is answered; any other gets no answer at all | `smoke.mjs` |
+| SB-20 | Requests for sign-in codes are limited per visitor address: a burst of ten, then twenty a minute, the rest told to wait | `baseline --limits` |
+| SB-21 | A request body over 2 MB is refused before it reaches the API | `baseline --limits` |
+
+## 5. The tile
+
+| Item | What must be true | Proved by |
+| --- | --- | --- |
+| SB-22 | Only the gateway publishes a port, and only on the server's own address; the tunnel is the one way in | `baseline --tile` |
+| SB-23 | PostgreSQL has no port on the server and sits on a network with no way out; only the gateway is also on the tunnel's network | `baseline --tile` |
+| SB-24 | Each program runs with no more than it needs. API and web: an unprivileged user, a read-only file system, every capability dropped. Gateway: a read-only file system and the four capabilities NGINX needs to listen and to hand requests to its unprivileged workers. Backup: a read-only file system and one capability. Nothing is privileged or holds the Docker socket | `baseline --tile` |
+| SB-25 | The API signs in to the database as the application role and holds neither the owner's password nor the backup passphrase; the web server is given no secret at all | `baseline --tile` |
+| SB-26 | The API runs with its production switches: no development sign-in codes, no test payments, no development headers | `baseline --tile` |
+
+## 6. Secrets
+
+| Item | What must be true | Proved by |
+| --- | --- | --- |
+| SB-27 | No settings file with real values is in Git; only the examples are | `baseline --repo` |
+| SB-28 | Nothing in Git has the shape of a secret: keys, tokens, or a secret setting given a real-looking value | `baseline --repo` |
+| SB-29 | The tile's settings file can be read by its owner only | `baseline --tile` |
+| SB-30 | Nothing the browser downloads names a server setting or holds a secret; no source map is served | `baseline --bundle` |
+| SB-31 | Logs carry no codes, tokens or cookies | API suite ("never logs credentials"), CI's test step |
+
+SB-28 looks for known shapes. It is a net, not a proof: a secret of an unknown shape would pass. The review of each change is still the first defence.
+
+## 7. Packages
+
+| Item | What must be true | Proved by |
+| --- | --- | --- |
+| SB-32 | An install is the locked one: CI installs with a frozen lock file | CI's install step |
+| SB-33 | No known advisory rated high or critical against a package that runs in production | `pnpm audit --prod --audit-level high` in CI |
+| SB-34 | No known critical advisory against the build and test tools | `pnpm audit --dev --audit-level critical` in CI |
+| SB-35 | The API image holds the API's own packages and nothing from the build tools | The image build stops if a package the bundle needs is missing (`infra/docker/check-bundle-modules.cjs`); the tile job starts the image |
+
+## 8. Backups
+
+| Item | What must be true | Proved by |
+| --- | --- | --- |
+| SB-36 | A backup is encrypted (AES-256) and comes with a checksum | `scripts/db/backup.mjs` in CI and in the tile |
+| SB-37 | A backup restores into an empty database with every table equal to the original, by rule and not by list | `scripts/db/restore-drill.mjs` in both CI jobs; weekly inside the tile |
+| SB-38 | The tile says so when a backup is late or a restore failed | `backup-loop.mjs --check`, the backup service's health |
+
+## 9. Checked by a person
+
+No machine here can check these. Each needs a name and a date.
+
+| Item | What must be true | Who | State on 2026-12-30 |
+| --- | --- | --- | --- |
+| SB-P1 | A copy of the tile's settings file, with the backup passphrase, is kept in the password manager | Founder | `[TBD: confirm]` |
+| SB-P2 | Backups are copied off the server | Founder | Not arranged (OD-028, WSO-033) |
+| SB-P3 | Cloudflare: HTTPS only, the tunnel's routes as documented, nobody else can change them | Founder | `[TBD: confirm]` |
+| SB-P4 | The server: who can log in, operating-system updates, the disk the data is on | Founder | `[TBD: confirm]` |
+| SB-P5 | GitHub: who can push, and whether the repository stays public (OD-020) | Founder | Public by OD-003; OD-020 pending |
+| SB-P6 | Somebody is told within minutes when the site is down or the API fails | Founder | Not arranged (OD-021, WSO-037) |
+| SB-P7 | Sign-in codes reach people by SMS, not through the operator | Founder | Not arranged (OD-029, WSO-032, ADR-014) |
+
+## 10. Not true yet
+
+Known gaps, each with where it is tracked. None of them is hidden by a passing check.
+
+| Gap | Why it matters | Tracked in |
+| --- | --- | --- |
+| The backup service runs as root inside its container (with one capability and a read-only file system) | Less than the other services have, but more than it should need | ISS-041: hand the backup folder to an unprivileged user on the server, then run the service as that user |
+| A person's record (`core.user`: name and mobile number) is not fenced by shop | A mistake in a handler could read people of other shops | ISS-042 |
+| Build and test tools have known advisories below critical | They run on developers' machines and in CI, not in the product | ISS-043; listed by `pnpm audit --dev` every Monday |
+| The browser does not report a blocked script to us | A broken or attacked page is seen only when someone looks | With error tracking (WSO-037, OD-021) |
+| Images are not scanned, and no list of their packages is published | `Security-Architecture.md` §7 asks for both | ISS-044 |
+| PostgreSQL's container has a writable file system | The stock image; its data is on a volume | ISS-044 |
+| The live site has not run under the new content policy yet; Cloudflare writes a script of its own into every page and must give it the nonce | By Cloudflare's documentation it does. If it did not, its bot check would be blocked (the pages would still work) | ISS-047: the two checks from the internet, right after the release |
+| Trusted Types are not required by the policy | A second fence against markup built from strings; SB-18 covers the same ground by reading the source | ADR-016, Limits |
+
+## History
+
+| Date | Change |
+| --- | --- |
+| 2026-12-30 | First version (WSO-034). With it: the content policy without `'unsafe-inline'` (ADR-016), row-level security on the two device tables (migration 0009), a hardened gateway container, the unused build package removed from the runtime list and the development server updated past a critical advisory. Writing down what proves SB-07 showed that the limit on sign-in attempts had never applied; it does now (ISS-045) |

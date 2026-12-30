@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test as base, type Page, type Response } from '@playwright/test';
 import { LANGS, adminDictionaries, entryDictionaries, translate, type Lang } from '@webshopify-one/i18n';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -15,6 +15,25 @@ import pg from 'pg';
  * scenarios share one database and one plan catalogue, so the file runs in
  * order in one worker.
  */
+/**
+ * Every scenario runs under the product's content policy (ADR-016): the development server
+ * sends the same policy as the gateway, with the placeholder standing for the nonce. A
+ * scenario fails if the browser had to block anything on the way: an inline style or
+ * script, an event handler in markup, a request to another site.
+ */
+const test = base.extend({
+  page: async ({ page }, use) => {
+    const blocked: string[] = [];
+    await page.addInitScript(() =>
+      document.addEventListener('securitypolicyviolation', (e) => console.error(`content policy blocked ${e.violatedDirective} ${e.blockedURI} at ${e.sourceFile ?? 'the page'}:${e.lineNumber}`)),
+    );
+    page.on('console', (message) => {
+      if (message.type() === 'error' && message.text().startsWith('content policy blocked')) blocked.push(message.text());
+    });
+    await use(page);
+    if (blocked.length > 0) throw new Error(`The content policy had to block something during this scenario:\n${blocked.join('\n')}`);
+  },
+});
 test.describe.configure({ mode: 'default' });
 
 const workspaceRoot = path.resolve(__dirname, '../../..'); // specs compile as CommonJS, hence __dirname
@@ -100,6 +119,11 @@ async function expectNoSidewaysScroll(page: Page): Promise<void> {
  * Nothing may reach past the right edge of the screen. Stricter than the scroll check: a page that
  * hides its overflow does not scroll, yet a button pushed past the edge is still cut off.
  */
+/** The content policy a page was served with; empty when there was none. */
+function policyOf(response: Response | null): string {
+  return response?.headers()['content-security-policy'] ?? '';
+}
+
 async function expectNothingCutOff(page: Page): Promise<void> {
   const culprits = await page.evaluate(() => {
     const limit = document.documentElement.clientWidth;
@@ -136,6 +160,11 @@ for (const lang of LANGS) {
   const keyboardPhone = `7${suffix}`;
   const setupPhone = `6${suffix}`;
   const cashierName = lang === 'ta' ? 'செல்வி' : 'Selvi';
+  /** What the person types or reads in the purchase scenario, in the language of the run. */
+  const typed =
+    lang === 'ta'
+      ? { supplier: 'ஸ்ரீ பாலாஜி ஏஜென்சீஸ்', rice: 'பொன்னி அரிசி', soap: 'குளியல் சோப்பு 100 கி', damp: 'ஈரமான மூட்டைகள்', why: '50-க்கு பதில் 500 என்று பதிவானது', waived: 'சில்லறை தள்ளுபடி' }
+      : { supplier: 'Sri Balaji Agencies', rice: 'Ponni Rice', soap: 'Bath Soap 100 g', damp: 'Damp bags', why: 'Typed 500 for 50', waived: 'Small change waived' };
   const ownerState = path.join(stateDir, `owner-${lang}.json`);
   const testPlanCode = `E2E${suffix}${lang === 'ta' ? 'T' : 'E'}`;
 
@@ -163,9 +192,16 @@ for (const lang of LANGS) {
 
     test('a visitor reads the introduction in their own language; the other language is one link away', async ({ page }) => {
       // The root address follows the browser: a Tamil browser is taken to /ta.
-      await page.goto('/');
+      const opened = await page.goto('/');
       await expectPath(page, home);
       await hydrated(page);
+      // The suite really runs under the content policy: no inline script or style without the nonce (ADR-016).
+      const policy = policyOf(opened);
+      expect(policy).toContain("script-src 'self' 'nonce-");
+      expect(policy).toContain("style-src 'self' 'nonce-");
+      expect(policy).not.toContain('unsafe-');
+      // And the page is styled under it: a component's own stylesheet applies.
+      expect(await page.evaluate(() => getComputedStyle(document.querySelector('ws-brand') as Element).display)).toBe('contents');
       await expect(page.locator('html')).toHaveAttribute('lang', lang);
       await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(e('entry.hero.title'));
@@ -586,9 +622,9 @@ for (const lang of LANGS) {
       });
 
       test('the owner adds a supplier, enters a bill that receives the stock, sends part of it back, pays, and cancels a bill typed wrongly', async ({ page }) => {
-        const supplierName = lang === 'ta' ? 'ஸ்ரீ பாலாஜி ஏஜென்சீஸ்' : 'Sri Balaji Agencies';
-        const riceName = lang === 'ta' ? 'பொன்னி அரிசி' : 'Ponni Rice';
-        const soapName = lang === 'ta' ? 'குளியல் சோப்பு 100 கி' : 'Bath Soap 100 g';
+        const supplierName = typed.supplier;
+        const riceName = typed.rice;
+        const soapName = typed.soap;
 
         // A supplier, with what is already owed to them.
         await page.goto('/app');
@@ -673,7 +709,7 @@ for (const lang of LANGS) {
         await expect(back).toHaveAttribute('aria-invalid', 'true');
         await back.fill('4');
         await page.getByLabel(t('returns.reference'), { exact: true }).fill('DN-1');
-        await page.getByLabel(t('returns.reason'), { exact: true }).fill(lang === 'ta' ? 'ஈரமான மூட்டைகள்' : 'Damp bags');
+        await page.getByLabel(t('returns.reason'), { exact: true }).fill(typed.damp);
         await page.getByRole('button', { name: t('returns.save'), exact: true }).click();
         await expect(page.getByText(t('returns.saved'), { exact: true })).toBeVisible();
         await expect(page.locator('ul.returns')).toContainText('DN-1');
@@ -734,7 +770,7 @@ for (const lang of LANGS) {
         const confirm = page.getByRole('button', { name: t('purchases.cancel.confirm'), exact: true });
         await expect(confirm).toBeDisabled();
         await expect(page.getByText(t('purchases.cancel.help'), { exact: true })).toBeVisible();
-        const whyText = lang === 'ta' ? '50-க்கு பதில் 500 என்று பதிவானது' : 'Typed 500 for 50';
+        const whyText = typed.why;
         await why.fill(whyText);
         await page.screenshot({ path: test.info().outputPath(`18-purchase-cancel-${lang}.png`), fullPage: true });
         await confirm.click();
@@ -771,7 +807,7 @@ for (const lang of LANGS) {
         // The owner corrects a balance with a row of its own that says why.
         await page.getByRole('button', { name: t('ledger.adjust'), exact: true }).click();
         await page.getByLabel(t('payment.amount'), { exact: true }).fill('3.50');
-        await page.getByLabel(t('ledger.adjust.note'), { exact: true }).fill(lang === 'ta' ? 'சில்லறை தள்ளுபடி' : 'Small change waived');
+        await page.getByLabel(t('ledger.adjust.note'), { exact: true }).fill(typed.waived);
         await page.getByRole('button', { name: t('ledger.adjust.save'), exact: true }).click();
         await expect(page.getByText(t('ledger.adjust.saved'), { exact: true })).toBeVisible();
         await expect(supplierRow).toContainText('₹1,380.00');

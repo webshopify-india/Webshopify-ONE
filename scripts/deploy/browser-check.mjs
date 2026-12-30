@@ -10,7 +10,7 @@
  * https://<public host>/ exactly as a visitor will, and the session cookie
  * (`__Host-`, Secure) is tested for real.
  *
- * It signs in once and creates a shop: use it on a throwaway tile only.
+ * It signs in once and creates a shop, so it refuses the production tile's settings file.
  *
  *   node scripts/deploy/browser-check.mjs --env-file infra/casaos/.env.check [--shots <folder>]
  *
@@ -45,6 +45,11 @@ const settings = live
         .filter((line) => /^[A-Z_]+=/.test(line))
         .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]),
     );
+// Without --public this check signs in and creates a shop. Never on the production tile (ISS-040).
+if (!live && (settings.WSO_APP_ID || 'webshopify-one') === 'webshopify-one') {
+  console.error(`Refused: ${path.relative(root, envFile)} is the production tile, and this check would write a test person and a test shop into the live data. Use --public <address> to look at the live site without writing, or name a throwaway tile's settings file.`);
+  process.exit(2);
+}
 const host = live ? new URL(live).hostname : settings.WSO_PUBLIC_HOST || 'one.webshopify.in';
 const edge = settings.WSO_EDGE_NETWORK || 'webshopify-net';
 const alias = settings.WSO_EDGE_ALIAS || 'webshopify-one-gateway';
@@ -152,6 +157,15 @@ try {
       return [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replace(/['"]/g, ''));
     });
     check(`[${lang}] the page's fonts come from this site and are loaded (${lang === 'ta' ? 'Noto Sans Tamil' : 'Barlow'})`, fonts.some((f) => f.startsWith(lang === 'ta' ? 'Noto Sans Tamil' : 'Barlow')), `loaded: ${[...new Set(fonts)].join(', ')}`);
+    // The content policy (ADR-016): nothing inline runs or styles the page unless it carries this request's nonce.
+    const policy = first.headers()['content-security-policy'] ?? '';
+    check(`[${lang}] the page's policy allows no script or style written into a page without the request's nonce`, /script-src 'self' 'nonce-[^']{16,}'/.test(policy) && /style-src 'self' 'nonce-[^']{16,}'/.test(policy) && !/unsafe-/.test(policy), policy);
+    // A policy that blocked the page's own styles would be just as wrong: look at what the browser applied.
+    const styled = await page.evaluate(() => ({
+      componentStyle: getComputedStyle(document.querySelector('ws-brand')).display,
+      fullStylesheet: [...document.querySelectorAll('link[rel="stylesheet"]')].every((l) => l.media === '' || l.media === 'all'),
+    }));
+    check(`[${lang}] under that policy the page is styled: a component's own styles and the full stylesheet apply`, styled.componentStyle === 'contents' && styled.fullStylesheet, JSON.stringify(styled));
     const picture = page.locator('.shot img');
     check(`[${lang}] the picture of the product is shown`, await picture.evaluate((img) => img.complete && img.naturalWidth > 0));
     if (shots) await page.screenshot({ path: path.join(shots, `tile-home-${lang}.png`) });
@@ -215,6 +229,24 @@ try {
     if (shots) await page.screenshot({ path: path.join(shots, `tile-dashboard-${lang}.png`) });
     await page.reload({ waitUntil: 'networkidle' });
     check(`[${lang}] the session survives a reload`, new URL(page.url()).pathname === '/app' && (await page.locator('.shell__notice').count()) === 1, page.url());
+
+    // Every screen of the application, each loaded afresh and so under a nonce of its own.
+    const screens = ['/app/terminals', '/app/users', '/app/products', '/app/products/import', '/app/stock', '/app/purchases', '/app/purchases/new', '/app/suppliers', '/app/subscription'];
+    const blank = [];
+    for (const screen of screens) {
+      await page.goto(`${origin}${screen}`, { waitUntil: 'networkidle' });
+      const heading = await page.locator('main h1').first().innerText({ timeout: 15000 }).catch(() => '');
+      if (!heading.trim() || new URL(page.url()).pathname !== screen) blank.push(screen);
+    }
+    check(`[${lang}] every screen of the application opens under the content policy (${screens.length} screens)`, blank.length === 0, `not shown: ${blank.join(', ')}`);
+    await page.goto(`${origin}/app/products`, { waitUntil: 'networkidle' });
+    await page.locator('td.empty').waitFor({ timeout: 15000 }).catch(() => undefined);
+    const look = await page.evaluate(() => ({
+      sharedClass: getComputedStyle(document.querySelector('.ws-row--between') ?? document.body).justifyContent,
+      screenStyle: getComputedStyle(document.querySelector('td.empty') ?? document.body).textAlign,
+    }));
+    check(`[${lang}] the application's styles apply under the policy: a shared class and a screen's own stylesheet`, look.sharedClass === 'space-between' && look.screenStyle === 'center', JSON.stringify(look));
+    if (shots) await page.screenshot({ path: path.join(shots, `tile-products-${lang}.png`) });
 
     check(`[${lang}] nothing was blocked, failed or reported as an error in the browser`, problems.length === 0, problems.join('\n      '));
     check(`[${lang}] no request left the site (fonts, scripts and pictures are its own)`, foreign.size === 0, [...foreign].join(', '));

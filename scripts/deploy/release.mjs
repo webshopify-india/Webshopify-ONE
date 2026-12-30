@@ -10,7 +10,8 @@
  *
  * What it does: writes the version into the tile's settings file, builds the images,
  * starts the tile (the migration step runs first), waits until the gateway is healthy,
- * and runs scripts/deploy/smoke.mjs through the gateway. Nothing is deleted: the images
+ * runs scripts/deploy/smoke.mjs through the gateway, and checks the containers and the
+ * settings file against the security baseline (scripts/security/baseline.mjs --tile). Nothing is deleted: the images
  * of earlier versions stay on the server, and the database volume is never touched.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -96,6 +97,13 @@ const robots = Object.hasOwn(settings, 'WSO_ROBOTS_HEADER') && settings.WSO_ROBO
 const smoke = spawnSync(process.execPath, [path.join(root, 'scripts/deploy/smoke.mjs'), '--base', `http://127.0.0.1:${settings.WSO_GATEWAY_PORT || 4090}`, '--version', version, '--robots', robots], { cwd: root, stdio: 'inherit' });
 if (smoke.status !== 0) {
   console.error(`\nThe tile is running but ${smoke.status} check(s) failed. To go back: node scripts/deploy/release.mjs --no-build --version <earlier version>`);
+  process.exit(1);
+}
+// The containers themselves and the settings file (Docs/Operations/Security-Baseline.md). Reads only.
+console.log('');
+const baseline = spawnSync(process.execPath, [path.join(root, 'scripts/security/baseline.mjs'), '--tile', '--env-file', envFile], { cwd: root, stdio: 'inherit' });
+if (baseline.status !== 0) {
+  console.error(`\nThe tile is running but ${baseline.status} item(s) of the security baseline failed. To go back: node scripts/deploy/release.mjs --no-build --version <earlier version>`);
   process.exit(1);
 }
 console.log(`\nTile "${settings.WSO_APP_ID}" is running version ${version} on http://127.0.0.1:${settings.WSO_GATEWAY_PORT || 4090}`);

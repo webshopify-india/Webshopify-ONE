@@ -13,7 +13,7 @@ import {
   type DbHandle,
   type Tx,
 } from '@webshopify-one/core';
-import { and, count, eq, gt, isNull } from 'drizzle-orm';
+import { and, count, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import { DB } from '../db/db.module';
 import { type MembershipSummary, type RequestPrincipal } from '../tenant/tenant-context';
 import { OTP_SENDER, type OtpSender } from './otp-sender';
@@ -21,6 +21,12 @@ import { LIMITS, TTL, hashSecret, newOtpCode, newToken, secretsEqual } from './t
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PHONE = /^[6-9][0-9]{9}$/;
+/** Why a sign-in code was not accepted, as the person is told. */
+const REFUSALS = {
+  expired: 'Code expired or already used; request a new one',
+  attempts: 'Too many attempts; request a new code',
+  incorrect: 'Incorrect code',
+} as const;
 
 export interface PublicUser {
   id: string;
@@ -74,6 +80,9 @@ export class AuthService {
     const phone = normalisePhone(phoneInput);
     const since = new Date(Date.now() - 60 * 60 * 1000);
     const challenge = await withoutTenant(this.handle.db, async (tx) => {
+      // One request at a time for a number: requests that arrive together are counted one after another,
+      // so the hourly limit holds for a burst as well. The lock is let go when the transaction ends.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`otp:${phone}`}, 0))`);
       const [recent] = await tx
         .select({ n: count() })
         .from(otpChallenge)
@@ -104,20 +113,31 @@ export class AuthService {
     // A new account starts in the language the person signed up in; an existing preference is never overridden here.
     const preferredLanguage = isLanguage(meta.preferredLanguage) ? meta.preferredLanguage : undefined;
 
-    return withoutTenant(this.handle.db, async (tx) => {
-      const [challenge] = await tx.select().from(otpChallenge).where(eq(otpChallenge.id, challengeId));
-      if (!challenge || challenge.consumedAt || challenge.expiresAt.getTime() < Date.now()) {
-        throw new UnauthorizedException('Code expired or already used; request a new one');
-      }
-      if (challenge.attempts >= LIMITS.otpVerifyAttempts) {
-        throw new UnauthorizedException('Too many attempts; request a new code');
-      }
-      const ok = secretsEqual(challenge.codeHash, hashSecret(this.secret, code));
-      await tx
+    // A refusal is returned from the transaction and thrown after it. Thrown inside, it would undo the
+    // transaction and with it the count of this attempt: the limit of five would never be reached (ISS-045).
+    const outcome = await withoutTenant(this.handle.db, async (tx): Promise<SignedIn | { refused: keyof typeof REFUSALS }> => {
+      // The attempt is counted before the code is weighed, in one statement: guesses that arrive
+      // together each take a count of their own, so a burst cannot outrun the limit.
+      const [challenge] = await tx
         .update(otpChallenge)
-        .set({ attempts: challenge.attempts + 1, ...(ok ? { consumedAt: new Date() } : {}) })
-        .where(eq(otpChallenge.id, challenge.id));
-      if (!ok) throw new UnauthorizedException('Incorrect code');
+        .set({ attempts: sql`${otpChallenge.attempts} + 1` })
+        .where(and(eq(otpChallenge.id, challengeId), isNull(otpChallenge.consumedAt), gt(otpChallenge.expiresAt, new Date()), lt(otpChallenge.attempts, LIMITS.otpVerifyAttempts)))
+        .returning();
+      if (!challenge) {
+        const [spent] = await tx
+          .select({ id: otpChallenge.id })
+          .from(otpChallenge)
+          .where(and(eq(otpChallenge.id, challengeId), isNull(otpChallenge.consumedAt), gt(otpChallenge.expiresAt, new Date())));
+        return { refused: spent ? 'attempts' : 'expired' };
+      }
+      if (!secretsEqual(challenge.codeHash, hashSecret(this.secret, code))) return { refused: 'incorrect' };
+      // A code works once: of two right answers at the same moment, one signs in.
+      const [used] = await tx
+        .update(otpChallenge)
+        .set({ consumedAt: new Date() })
+        .where(and(eq(otpChallenge.id, challenge.id), isNull(otpChallenge.consumedAt)))
+        .returning({ id: otpChallenge.id });
+      if (!used) return { refused: 'expired' };
 
       const [person] = await tx
         .insert(user)
@@ -140,6 +160,8 @@ export class AuthService {
       const memberships = await this.membershipsWithNames(person.id);
       return { token, expiresAt: opened.expiresAt, user: publicUser(person), memberships };
     });
+    if ('refused' in outcome) throw new UnauthorizedException(REFUSALS[outcome.refused]);
+    return outcome;
   }
 
   async logout(sessionId: string): Promise<void> {

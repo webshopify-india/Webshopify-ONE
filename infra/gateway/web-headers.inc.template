@@ -8,7 +8,17 @@ add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 add_header Cross-Origin-Opener-Policy "same-origin" always;
 # Nothing in the product uses the camera, microphone or location yet; allow each when a feature needs it.
 add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
-# Scripts, styles, fonts and requests from this origin only. 'unsafe-inline' is needed by the
-# server-rendered pages (hydration scripts and component styles); see Security-Architecture.md.
-add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+# The content policy (ADR-016). Scripts and styles come from this site's own files; the few
+# that are written into a page (the start-up scripts and the styles of what is on screen)
+# run only when they carry this request's nonce. Nothing else that is inline is allowed:
+# no 'unsafe-inline', no 'unsafe-eval', no style attributes, no event handlers in markup.
+#
+# The nonce is the request's own random id (16 random bytes, new for every request). A page
+# names it through a placeholder, written by the build on every inline script and style
+# and on the root element (apps/admin-web/src/index.html); the gateway writes the value in
+# its place. A page changed this way carries no validator, so it is never answered with
+# "not modified" and a visitor never holds a page whose nonce is not the policy's.
+sub_filter_once off;
+sub_filter 'WSO_CSP_NONCE_PLACEHOLDER' $request_id;
+add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'nonce-$request_id'; style-src 'self' 'nonce-$request_id'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
 add_header X-Robots-Tag "${WSO_ROBOTS_HEADER}" always;

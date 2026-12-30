@@ -31,7 +31,7 @@ import { PublicFooter, PublicHeader } from '../public/public-chrome';
 
           @if (offer(); as o) {
             @if (!o.signupOpen) {
-              <p class="ws-banner ws-banner--warn" style="margin-bottom: 24px">{{ t('start.closed') }}</p>
+              <p class="ws-banner ws-banner--warn closed">{{ t('start.closed') }}</p>
             }
             <ul class="tiles">
               @if (o.demo; as demo) {
@@ -66,6 +66,7 @@ import { PublicFooter, PublicHeader } from '../public/public-chrome';
       <ws-public-footer [lang]="i18n.lang()" />
     </div>
   `,
+  styles: '.closed { margin-bottom: 24px; }',
 })
 export class StartPage implements OnInit {
   protected readonly i18n = inject(I18nService);

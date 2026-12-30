@@ -39,7 +39,7 @@ const REASONS: Reason[] = ['opening', 'adjustment', 'wastage', 'count'];
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ws-page">
-      <header class="ws-row" style="justify-content: space-between">
+      <header class="ws-row ws-row--between">
         <div>
           <h1 class="ws-page-title">{{ t('stock.title') }}</h1>
           <p class="ws-page-subtitle">{{ t('stock.subtitle') }}</p>

@@ -56,7 +56,7 @@ type GstScheme = 'regular' | 'composition' | 'unregistered';
           @if (gstScheme() !== 'unregistered') {
             <div class="ws-field">
               <label class="ws-label" for="gstin">{{ t('setup.gstin') }}</label>
-              <input id="gstin" class="ws-input num" [value]="gstin()" (input)="gstin.set(value($event).toUpperCase())" maxlength="15" style="text-transform: uppercase" />
+              <input id="gstin" class="ws-input num ws-upper" [value]="gstin()" (input)="gstin.set(value($event).toUpperCase())" maxlength="15" />
               @if (fieldError('gstin'); as e) { <span class="ws-error">{{ e }}</span> }
             </div>
           }

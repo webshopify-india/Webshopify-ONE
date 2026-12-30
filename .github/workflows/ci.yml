@@ -4,6 +4,10 @@ on:
   push:
     branches: [main, 'feat/**', 'fix/**', 'docs/**', 'design/**']
   pull_request:
+  # Once a week even when nothing changed: a newly published advisory against a package the
+  # product uses is then seen within days (Docs/Operations/Security-Baseline.md, SB-33).
+  schedule:
+    - cron: '30 2 * * 1' # Mondays 08:00 in India
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -47,10 +51,19 @@ jobs:
           cache: pnpm
       - name: Install
         run: pnpm install --frozen-lockfile
+      # The security baseline (Docs/Operations/Security-Baseline.md): each step names the items it proves.
+      - name: 'Security baseline: the repository (SB-11, 17, 18, 27, 28)'
+        run: node scripts/security/baseline.mjs --repo
+      - name: 'Security baseline: known advisories against the packages that run in production (SB-33)'
+        run: pnpm audit --prod --audit-level high
+      - name: 'Security baseline: known critical advisories against the build and test tools (SB-34)'
+        run: pnpm audit --dev --audit-level critical
       - name: Create application role
         run: PGPASSWORD=wso_owner_dev psql -h 127.0.0.1 -U wso_owner -d webshopify_one -v ON_ERROR_STOP=1 -f infra/db/init/001-roles.sql
       - name: Apply migrations
         run: node scripts/db/migrate.mjs
+      - name: 'Security baseline: the database (SB-01 to SB-04)'
+        run: node scripts/security/baseline.mjs --database
       - name: Lint
         run: pnpm nx run-many -t lint
       - name: Typecheck
@@ -59,6 +72,8 @@ jobs:
         run: pnpm nx run-many -t test
       - name: Build
         run: pnpm nx run-many -t build
+      - name: 'Security baseline: what the browser downloads (SB-11, 30)'
+        run: node scripts/security/baseline.mjs --bundle
       - name: Install Playwright browser
         run: pnpm exec playwright install --with-deps chromium
       - name: End-to-end (admin web against the API and database)
@@ -120,6 +135,9 @@ jobs:
         run: |
           docker compose --env-file "$TILE" -f infra/casaos/docker-compose.yml exec -T backup node scripts/db/backup-loop.mjs --check
           cat "$RUNNER_TEMP/backups/status.json"
+      # Last, because it sends a burst of requests on purpose and the gateway then limits this address for a minute.
+      - name: 'Security baseline: the running tile and the gateway''s limits (SB-20 to SB-26, 29)'
+        run: node scripts/security/baseline.mjs --tile --limits --env-file "$TILE"
       - name: Tile logs
         if: failure()
         run: docker compose --env-file "$TILE" -f infra/casaos/docker-compose.yml logs --no-color --tail 200

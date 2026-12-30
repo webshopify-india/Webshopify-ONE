@@ -39,6 +39,8 @@ Rules:
 3. Platform-level tables (plans, tax rate catalogue, templates) have no `org_id` and are read-only to tenant sessions.
 4. A test suite attempts cross-tenant reads and writes on every table and every API route; the build fails if any succeeds.
 5. Indexes lead with `org_id` so RLS predicates stay cheap.
+6. Which tables are fenced is checked by rule, not kept as a list: on every change CI reads the database's own catalogue and fails if a table lacks forced row-level security and a policy, unless it is one of the few named tables that belong to no single shop (people, sessions, sign-in codes, plans and roles, the migration list). Those and their reasons are in `Docs/Operations/Security-Baseline.md`, items SB-01 and SB-02 (WSO-034).
+7. A table that must be found by a secret before any shop is known (a counter's registration code, a device session) is fenced as well: with no shop selected it is read as before; once a shop is selected only that shop's rows exist (migration 0009).
 
 Why this and not alternatives:
 

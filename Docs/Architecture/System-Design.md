@@ -287,14 +287,17 @@ Each shop gets a website on a platform address at sign-up and can connect its ow
 
 | Promise | How it is kept | State |
 | --- | --- | --- |
-| One shop never sees another's data | Row-level security in PostgreSQL on every tenant table; a test suite tries to break it on every change | Built |
-| History cannot be rewritten | The audit log and the stock ledger accept new rows only | Built |
+| One shop never sees another's data | Row-level security in PostgreSQL on every tenant table; a test suite tries to break it on every change, and a check reads the database's own catalogue so that no new table can be left unfenced | Built (WSO-034 for the catalogue check) |
+| History cannot be rewritten | The audit log, the stock ledger and the purchase documents accept new rows only; the database refuses the application anything else | Built (ADR-015) |
 | Tax rates are never in the code | Rates are rows with dates; the rate on a bill's date is looked up | Built (ADR-010) |
 | A bad day is recoverable | Encrypted backups; a restore drill runs on every change and compares every table | Built (WSO-023) |
 | Problems can be traced | Every request has an id that appears in logs and in error messages | Built |
 | Secrets stay secret | Codes, PINs and tokens are stored only as hashes; payment details never arrive | Built for what exists |
+| A sign-in code cannot be guessed | Six digits, ten minutes, one use, five attempts, five codes an hour per number; attempts and requests that arrive together are counted one by one | Built (corrected in WSO-034: the attempt limit had not been applied) |
+| An injected script does not run | The content policy allows this site's own files and, inside a page, only what carries that request's nonce | Built (ADR-016) |
+| The safeguards stay true | A numbered checklist; each item is proved by a named check on every change or release, or by a named person | Built (`Docs/Operations/Security-Baseline.md`) |
 
-Detail: `Security-Architecture.md`, `Database-Design.md`, `Docs/Operations/Runbooks/Backup-and-Restore.md`.
+Detail: `Security-Architecture.md`, `Database-Design.md`, `Docs/Operations/Security-Baseline.md`, `Docs/Operations/Runbooks/Backup-and-Restore.md`.
 
 ## 12. Where it runs
 
