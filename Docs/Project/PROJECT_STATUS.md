@@ -45,11 +45,11 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 
 ## Next steps
 
-Tasks in `TASKS.md` on 2026-12-30: 47 in all; 34 delivered and waiting for the owner's review, 1 ready to start (WSO-036, which needs a host name for staging), 7 blocked on a decision or on hardware, 5 in the backlog; none half-done.
+Tasks in `TASKS.md` on 2026-12-30: 48 in all; 34 delivered and waiting for the owner's review, 2 ready to start (WSO-048, prices above the MRP; WSO-036, which needs a host name for staging), 7 blocked on a decision or on hardware, 5 in the backlog; none half-done.
 
 **For the owner**
 
-0. **Say whether the batch on QR labels (WSO-047) may go to the live site.** The release changes no database; on the Labels page an item kept by batch gets a chooser for the batch its QR label names. The pack label (WSO-044) is built after it and is on a branch of its own, not yet in `main`; it would be a second release.
+0. **Say whether the batch on QR labels (WSO-047) and the pack label (WSO-044) may go to the live site.** Neither changes the database. The first is in `main`; the second is pull request #50 and is merged first. On the Labels page an item kept by batch gets a chooser for the batch its QR label names, and a new page prints the label of a pack made up in advance.
 1. Sign in once on `https://one.webshopify.in` (the first real sign-in is the last check of the live site; the security release is in place since 2026-12-30, so nothing stands in the way). It is also the first look at the Stock, Expiry, Stock counts and Branches screens with real entries: all are on the live site, none has been used there. The code is read on the server; the command is in `Docs/Operations/Runbooks/Deployment.md`, "Give someone a sign-in code".
 2. Copy `infra/casaos/.env` from the server into the password manager. Without its backup passphrase no backup can be restored.
 3. Done on 2026-12-30: pull requests #38 to #49 are merged into `main`, in order, on the owner's word. What stays with the owner is the reading behind them: the tasks are still `REVIEW` until their acceptance criteria and decisions are confirmed (item 6).
@@ -62,7 +62,7 @@ Tasks in `TASKS.md` on 2026-12-30: 47 in all; 34 delivered and waiting for the o
 
 **For engineering, with no decision needed**
 
-1. In M06 nothing is left that can be built without a decision or hardware: the food part of the pack label waits for OD-032, and label printers in their own language with the scan on two scanner models wait for the hardware of the M01 benchmark (WSO-045). Small things found on the way: exemptions and a remembered maker on the pack label (ISS-068), scale codes in the import file (ISS-064). And one that should not wait long: the catalogue takes a selling price above the item's MRP, which the law does not let a shop charge (ISS-071); it can be said at the field and in the import file now, and refused at the counter in M07.
+1. In M06 one small thing is left that needs neither a decision nor hardware, and it is the next: no selling price above the MRP, typed or imported (WSO-048). Otherwise the food part of the pack label waits for OD-032, and label printers in their own language with the scan on two scanner models wait for the hardware of the M01 benchmark (WSO-045). Small things found on the way: exemptions and a remembered maker on the pack label (ISS-068), scale codes in the import file (ISS-064).
 2. From the security baseline's open items: fence people's records by shop (ISS-042); make references between a shop's tables carry the shop, as batches now do (ISS-048); consider holding the fence between branches in the database too (ISS-057); make the restore drill independent of the live database (ISS-039); image scanning and a package list per image (ISS-044); update the build and test tools past their advisories (ISS-043).
 3. Say every field error in the reader's language: today the API's English sentence is shown on Tamil screens (ISS-052). Needed before a shop that reads only Tamil uses the product.
 3a. Keep cost prices from roles that should not see them: today every member's screens and API answers carry them (ISS-060). Needs the owner's word on which roles may see what an item cost.
