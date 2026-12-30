@@ -1,0 +1,6 @@
+{
+  "identifier": "counter",
+  "description": "The billing window may ask the counter, and nothing else",
+  "windows": ["counter"],
+  "permissions": ["allow-ask"]
+}

@@ -3,7 +3,7 @@ import { _electron, expect, test, type ElectronApplication, type Page } from '@p
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import path from 'node:path';
-import type {} from '../electron/contract';
+import type {} from '../counter/contract';
 import { product } from '@webshopify-one/pos/testing';
 import { readPrinter } from '@webshopify-one/pos/testing/printer';
 
@@ -53,6 +53,9 @@ for (const lang of ['ta', 'en'] as const) {
     };
     const wide = () => page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('body *')).filter((el) => el.getBoundingClientRect().right > innerWidth + 1).length);
     await expect(field).toBeFocused();
+    // The list reaches down to the keys, with a message above it or without.
+    const list = () => page.locator('.lines').evaluate((el) => el.getBoundingClientRect().height);
+    expect(await list()).toBeGreaterThan(400);
 
     // Soap by barcode, twice: one line of two. Item 13 costs 500 + 13 × 7919 mod 90,000 = 13,447 paise.
     await send(code(13));

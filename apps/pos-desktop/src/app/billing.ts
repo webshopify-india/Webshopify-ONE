@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, effec
 import { DOCUMENT } from '@angular/common';
 import { billTotals, type BillLineInput, type Payment } from '@webshopify-one/pos/bill';
 import { formatInr, isLang, posDictionaries, translate, type Lang } from '@webshopify-one/i18n';
-import type { CounterBridge, Item } from '../../electron/contract';
+import type { CounterBridge, Item } from '../../counter/contract';
 import { drawReceipt } from './draw';
 import { amountPaise, qtyMilli, qtyText, soldInParts } from './typed';
 
