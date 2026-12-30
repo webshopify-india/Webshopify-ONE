@@ -8,12 +8,12 @@ import { COUNTER } from './shop';
 export async function killOnce(file: string, seed: number, afterMs: number): Promise<{ faults: string[]; printed: number }> {
   const child = spawn(process.execPath, ['--no-warnings', '--import', 'tsx', path.join(__dirname, 'cashier.ts'), file, String(seed)], { stdio: ['ignore', 'pipe', 'inherit'] });
   let out = '';
-  await new Promise<void>((done, fail) => {
+  await new Promise<void>((done, reject) => {
     child.stdout.on('data', (chunk: Buffer) => {
       if (!out) setTimeout(() => child.kill('SIGKILL'), afterMs);
       out += chunk.toString();
     });
-    child.on('close', (_code, signal) => (signal === 'SIGKILL' ? done() : fail(new Error('the counter ended by itself'))));
+    child.on('close', (_code, signal) => (signal === 'SIGKILL' ? done() : reject(new Error('the counter ended by itself'))));
   });
   // A line cut in two by the kill was not said.
   const printed = out.slice(0, out.lastIndexOf('\n')).split('\n').slice(1).filter(Boolean);
