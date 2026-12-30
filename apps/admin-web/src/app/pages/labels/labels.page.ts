@@ -1,12 +1,14 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { ITEM_PREFIXES, WEIGHED_PREFIXES, labelCode, maxScaleCode, maxWeighedValue, weighedCode, weighedSale, type BarcodeScheme } from '@webshopify-one/catalogue/barcode';
-import { formatInr } from '@webshopify-one/i18n';
+import { adminDictionaries, formatInr, translate } from '@webshopify-one/i18n';
 import { ApiError, ApiService } from '../../core/api.service';
 import { BarcodeComponent, barcodeWidthMm } from '../../core/barcode.component';
+import { BranchStore, whenBranchChanges } from '../../core/branch.store';
 import { I18nService } from '../../core/i18n.service';
 import { QrComponent, qrSideMm } from '../../core/qr.component';
 import type { ProductView } from '../products/catalogue.types';
+import type { BatchRow, BatchesView } from '../stock/stock.types';
 import { LABEL_EDGE_MM, LABEL_SIDE_MM, LABEL_SIZES, MOST_LABELS, QR_MODULE_MM, type CodeKind, type LabelView, type SchemeView } from './label.types';
 
 type Kind = 'item' | 'weighed';
@@ -17,6 +19,10 @@ type Layout = '5v4' | '4v5' | '6-4' | '5-5';
 interface ItemRow {
   product: ProductView;
   copies: string;
+  /** For an item kept by batch: its batches at the branch being worked in whose stock is not nought; null while they load or when it has none. */
+  batches: BatchRow[] | null;
+  /** The batch the label names, or '' for none. */
+  batchId: string;
 }
 
 interface WeighedState {
@@ -150,7 +156,17 @@ function layoutOf(scheme: BarcodeScheme): Layout {
                     <td>
                       <strong>{{ itemName(r.product) }}</strong>
                       @if (codeKind() === 'qr') {
-                        <div class="ws-help">{{ t('labels.qrCarries', { code: itemCode(r.product) }) }}</div>
+                        <div class="ws-help num">{{ t('labels.qrCarries', { code: rowCode(r) }) }}</div>
+                        @if (r.batches; as batches) {
+                          <select class="ws-select batch" [attr.aria-label]="t('labels.batch') + ': ' + itemName(r.product)" (change)="setBatch(r, value($event))">
+                            <option value="" [selected]="r.batchId === ''">{{ t('labels.batch.none') }}</option>
+                            @for (b of batches; track b.batchId) {
+                              <option [value]="b.batchId" [selected]="r.batchId === b.batchId">{{ batchWords(b) }}</option>
+                            }
+                          </select>
+                        } @else if (r.product.trackBatches) {
+                          <div class="ws-help">{{ t('labels.batch.noneHere') }}</div>
+                        }
                       } @else if (r.product.barcodes[0]; as code) {
                         <div class="ws-help num">{{ code }}</div>
                       } @else {
@@ -160,6 +176,9 @@ function layoutOf(scheme: BarcodeScheme): Layout {
                         } @else {
                           <div class="ws-help">{{ t('labels.askManager') }}</div>
                         }
+                      }
+                      @if (codeKind() === 'barcode' && r.product.trackBatches && r.product.barcodes[0]) {
+                        <div class="ws-help">{{ t('labels.batch.barcodeHint') }}</div>
                       }
                       @if (rowProblem(r); as problem) {
                         @if (problem !== 'labels.noBarcode') {
@@ -213,6 +232,17 @@ function layoutOf(scheme: BarcodeScheme): Layout {
                   <span class="ws-help">{{ t('labels.weighed.price') }}: <strong>{{ l.price }}</strong></span>
                 }
               </div>
+              @if (codeKind() === 'qr' && weighedBatches(); as batches) {
+                <div class="ws-field">
+                  <label class="ws-label" for="lb-batch">{{ t('labels.batch') }}</label>
+                  <select id="lb-batch" class="ws-select" (change)="weighedBatchId.set(value($event))">
+                    <option value="" [selected]="weighedBatchId() === ''">{{ t('labels.batch.none') }}</option>
+                    @for (b of batches; track b.batchId) {
+                      <option [value]="b.batchId" [selected]="weighedBatchId() === b.batchId">{{ batchWords(b) }}</option>
+                    }
+                  </select>
+                </div>
+              }
               <div class="ws-field">
                 <label class="ws-label" for="lb-copies">{{ t('labels.copies') }}</label>
                 <input id="lb-copies" class="ws-input num small" inputmode="numeric" [value]="weighedCopies()" (input)="weighedCopies.set(value($event))" [attr.aria-invalid]="copiesOf(weighedCopies()) === null ? 'true' : null" />
@@ -240,6 +270,9 @@ function layoutOf(scheme: BarcodeScheme): Layout {
                   <div class="ws-sticker__name">{{ l.name }}</div>
                   @if (l.second) {
                     <div class="ws-sticker__second">{{ l.second }}</div>
+                  }
+                  @if (l.batch) {
+                    <div class="ws-sticker__batch">{{ l.batch }}</div>
                   }
                   <div class="ws-sticker__foot">
                     <span class="ws-sticker__detail"
@@ -358,6 +391,7 @@ function layoutOf(scheme: BarcodeScheme): Layout {
     .found li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
     .found li span { display: grid; }
     .small { width: 7rem; }
+    .batch { margin-top: var(--space-2); max-width: 22rem; }
     .give { margin-top: var(--space-2); }
     .empty { text-align: center; color: var(--ink-subtle); padding: var(--space-8) var(--space-4); }
     .chosen { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
@@ -372,6 +406,7 @@ export class LabelsPage implements OnInit {
   protected readonly i18n = inject(I18nService);
   private readonly api = inject(ApiService);
   private readonly route = inject(ActivatedRoute);
+  private readonly branches = inject(BranchStore);
 
   protected readonly sizes = LABEL_SIZES;
   protected readonly most = MOST_LABELS;
@@ -389,6 +424,9 @@ export class LabelsPage implements OnInit {
   protected readonly rows = signal<ItemRow[]>([]);
   protected readonly weighed = signal<ProductView | null>(null);
   protected readonly weight = signal('');
+  /** The weighed item's batches with stock at the branch being worked in, when it is kept by batch. */
+  protected readonly weighedBatches = signal<BatchRow[] | null>(null);
+  protected readonly weighedBatchId = signal('');
   protected readonly weighedCopies = signal('1');
   protected readonly scaleInput = signal('');
   protected readonly q = signal('');
@@ -451,8 +489,9 @@ export class LabelsPage implements OnInit {
     let code: string;
     if (qr) {
       // A QR code has room for the item's own code, the weight and the price: no scale code, no layout to set up.
-      const said = labelCode({ item: this.itemCode(p), quantity: value, price: sale.price });
-      if (said === null) return problem('labels.problem.qrTooMuch');
+      const named = this.batchOf(this.weighedBatches(), this.weighedBatchId());
+      const said = labelCode({ item: this.itemCode(p), quantity: value, price: sale.price, ...this.batchFacts(named) });
+      if (said === null) return problem(named ? 'labels.problem.batchChars' : 'labels.problem.qrTooMuch');
       const tooLarge = this.qrProblem(said);
       if (tooLarge) return problem(tooLarge);
       code = said;
@@ -466,7 +505,8 @@ export class LabelsPage implements OnInit {
       }
       code = made.code;
     }
-    const label = { ...this.namesOf(p), codeKind: this.codeKind(), code, detail: `${value.toFixed(p.unit.decimals)} ${this.labelUnit(p)} × ${formatInr(p.variant.sellingPrice)}`, price: formatInr(sale.price), mrp: null };
+    const batch = qr ? this.batchLine(this.batchOf(this.weighedBatches(), this.weighedBatchId())) : null;
+    const label = { ...this.namesOf(p), codeKind: this.codeKind(), code, batch, detail: `${value.toFixed(p.unit.decimals)} ${this.labelUnit(p)} × ${formatInr(p.variant.sellingPrice)}`, price: formatInr(sale.price), mrp: null };
     return { label, problem: null };
   });
 
@@ -478,8 +518,9 @@ export class LabelsPage implements OnInit {
         if (copies === null || this.rowProblem(row) !== null) continue;
         const p = row.product;
         const mrp = p.variant.mrp !== null && p.variant.mrp !== p.variant.sellingPrice ? this.t('labels.mrp', { price: formatInr(p.variant.mrp) }) : null;
-        const code = this.codeKind() === 'qr' ? this.itemCode(p) : p.barcodes[0];
-        const base = { ...this.namesOf(p), codeKind: this.codeKind(), code, detail: p.unit.decimals > 0 ? `1 ${this.labelUnit(p)}` : p.variant.sku, price: formatInr(p.variant.sellingPrice), mrp };
+        const named = this.codeKind() === 'qr' ? this.batchOf(row.batches, row.batchId) : null;
+        const code = this.codeKind() === 'qr' ? (labelCode({ item: this.itemCode(p), ...this.batchFacts(named) }) as string) : p.barcodes[0];
+        const base = { ...this.namesOf(p), codeKind: this.codeKind(), code, batch: this.batchLine(named), detail: p.unit.decimals > 0 ? `1 ${this.labelUnit(p)}` : p.variant.sku, price: formatInr(p.variant.sellingPrice), mrp };
         for (let i = 0; i < copies; i++) out.push({ ...base, key: `${p.id}:${i}` });
       }
       return out;
@@ -503,6 +544,18 @@ export class LabelsPage implements OnInit {
     return this.i18n.lang() === 'ta' && p.unit.nameTa ? p.unit.nameTa : p.unit.name;
   }
 
+  constructor() {
+    // A batch has its stock at a branch: with another branch chosen, the batches offered are that branch's.
+    whenBranchChanges(() => {
+      this.rows.update((rows) => rows.map((r) => ({ ...r, batches: null, batchId: '' })));
+      this.weighedBatches.set(null);
+      this.weighedBatchId.set('');
+      for (const r of this.rows()) void this.loadBatches(r.product);
+      const weighed = this.weighed();
+      if (weighed) void this.loadBatches(weighed);
+    });
+  }
+
   async ngOnInit(): Promise<void> {
     try {
       const view = await this.api.get<SchemeView>('/catalogue/barcode-scheme');
@@ -510,7 +563,8 @@ export class LabelsPage implements OnInit {
       const item = this.route.snapshot.queryParamMap.get('item');
       if (item) {
         const product = await this.api.get<ProductView>(`/catalogue/products/${encodeURIComponent(item)}`);
-        this.rows.set([{ product, copies: '1' }]);
+        this.rows.set([{ product, copies: '1', batches: null, batchId: '' }]);
+        void this.loadBatches(product);
       }
     } catch (error) {
       this.notice.set({ kind: 'error', text: this.messageFor(error) });
@@ -573,14 +627,74 @@ export class LabelsPage implements OnInit {
 
   protected choose(p: ProductView): void {
     if (this.kind() === 'item') {
-      if (!this.has(p)) this.rows.update((rows) => [...rows, { product: p, copies: '1' }]);
+      if (!this.has(p)) this.rows.update((rows) => [...rows, { product: p, copies: '1', batches: null, batchId: '' }]);
     } else {
       this.weighed.set(p);
       this.scaleInput.set(p.variant.scaleCode === null ? '' : String(p.variant.scaleCode));
       this.weight.set('');
+      this.weighedBatches.set(null);
+      this.weighedBatchId.set('');
     }
+    void this.loadBatches(p);
     this.q.set('');
     this.found.set([]);
+  }
+
+  /** What the QR code of a row's label says, word for word: the item's code, and its batch when one is chosen. */
+  protected rowCode(row: ItemRow): string {
+    return labelCode({ item: this.itemCode(row.product), ...this.batchFacts(this.batchOf(row.batches, row.batchId)) }) ?? this.itemCode(row.product);
+  }
+
+  protected setBatch(row: ItemRow, batchId: string): void {
+    this.rows.update((rows) => rows.map((r) => (r === row ? { ...r, batchId } : r)));
+  }
+
+  /** A batch in the chooser: its number and when it expires. */
+  protected batchWords(b: BatchRow): string {
+    return b.expiryDate ? `${b.batchNo} · ${this.t('labels.exp')} ${this.shortDate(b.expiryDate)}` : `${b.batchNo} · ${this.t('expiry.noDate')}`;
+  }
+
+  /**
+   * The batches of an item kept by batch as the stock list has them at the branch being worked in: those whose stock
+   * is not nought, first-expiring first. The first that is not past its date is proposed, as the stock itself is used.
+   */
+  private async loadBatches(p: ProductView): Promise<void> {
+    if (!p.trackBatches) return;
+    const branchId = this.branches.current()?.id;
+    if (!branchId) return;
+    try {
+      const view = await this.api.get<BatchesView>(`/inventory/batches?variantId=${p.variant.id}&branchId=${branchId}`);
+      const batches = view.batches.length > 0 ? view.batches : null;
+      const proposed = (view.batches.find((b) => b.state !== 'expired') ?? view.batches[0])?.batchId ?? '';
+      this.rows.update((rows) => rows.map((r) => (r.product.id === p.id ? { ...r, batches, batchId: proposed } : r)));
+      if (this.weighed()?.id === p.id) {
+        this.weighedBatches.set(batches);
+        this.weighedBatchId.set(proposed);
+      }
+    } catch (error) {
+      this.notice.set({ kind: 'error', text: this.messageFor(error) });
+    }
+  }
+
+  private batchOf(batches: BatchRow[] | null, batchId: string): BatchRow | null {
+    return batchId === '' ? null : (batches?.find((b) => b.batchId === batchId) ?? null);
+  }
+
+  /** What the QR code says of a batch: its number, and its expiry date when it has one. */
+  private batchFacts(b: BatchRow | null): { batch?: string; expiry?: string } {
+    return b === null ? {} : { batch: b.batchNo, ...(b.expiryDate ? { expiry: b.expiryDate } : {}) };
+  }
+
+  /** What the label says of a batch in words, the date first so that a long batch number never pushes it off. */
+  private batchLine(b: BatchRow | null): string | null {
+    if (b === null) return null;
+    const tamil = this.names() === 'ta' || (this.names() === 'both' && this.i18n.lang() === 'ta');
+    return b.expiryDate ? `${translate(adminDictionaries, tamil ? 'ta' : 'en', 'labels.exp')} ${this.shortDate(b.expiryDate)} · ${b.batchNo}` : b.batchNo;
+  }
+
+  /** A date as a label has room for it: day, month, year in two digits each. */
+  private shortDate(iso: string): string {
+    return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`;
   }
 
   protected remove(row: ItemRow): void {
@@ -599,7 +713,11 @@ export class LabelsPage implements OnInit {
 
   /** Why a row prints no label, as a dictionary key, or null. */
   protected rowProblem(row: ItemRow): string | null {
-    if (this.codeKind() === 'qr') return this.qrProblem(this.itemCode(row.product)) ?? (this.copiesOf(row.copies) === null ? 'labels.problem.copies' : null);
+    if (this.codeKind() === 'qr') {
+      const said = labelCode({ item: this.itemCode(row.product), ...this.batchFacts(this.batchOf(row.batches, row.batchId)) });
+      if (said === null) return 'labels.problem.batchChars';
+      return this.qrProblem(said) ?? (this.copiesOf(row.copies) === null ? 'labels.problem.copies' : null);
+    }
     const code = row.product.barcodes[0];
     if (!code) return 'labels.noBarcode';
     const width = barcodeWidthMm(code, this.size().moduleMm);

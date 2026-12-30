@@ -56,6 +56,8 @@ export interface LabelView {
   name: string;
   /** The name in the other language, when both are printed. */
   second: string | null;
+  /** For a label that names a batch: its expiry date and number, in words. Only a QR code has room to carry them. */
+  batch: string | null;
   code: string;
   /** Beside the price: how much at what rate, or the item's own code. */
   detail: string;

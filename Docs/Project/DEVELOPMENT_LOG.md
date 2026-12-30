@@ -4,6 +4,14 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-30 — M06 tenth slice: a batch on a QR label (WSO-047)
+
+- **What it is.** The QR format of ADR-022 had parts for a batch and its dates that no screen could fill. For an item kept by batch the Labels page now offers its batches at the branch being worked in and proposes the first that is not past its date. The label says the expiry date and the batch number in one line, date first, and the QR code carries both.
+- **Web only.** The scan route already answered with the batch and the date; nothing changed in the API or the database. The batches come from the route the stock list uses, which leaves out a batch whose stock is nought.
+- **Found on the way.** My test took the tea of the browser suite to have one batch in stock; it has three, from other scenarios. And a filter I had written, "only batches with stock", changed nothing when it was taken out: the route already leaves the others out. It was dead code, and is removed. The fault that leaves the expiry date out of the QR code was noticed.
+- **Limits.** Only an item kept by batch is offered batches; a label does not carry a packing date; the batch named is not checked against the stock when the label is scanned.
+- **Not on the live site.**
+
 ## 2026-12-30 — QR code or barcode on labels released to the live site (WSO-046)
 
 - **On the owner's word**: "okay continue pannu" to the question that named the task. Released from `fc3ab32`, the commit the question was about, after its CI runs had finished green.
