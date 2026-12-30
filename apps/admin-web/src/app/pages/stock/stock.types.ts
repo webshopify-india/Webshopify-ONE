@@ -32,6 +32,9 @@ export interface Level {
   /** Of the on-hand, what sits in batches past their date, and in batches near it. */
   expiredOnHand: number;
   expiringOnHand: number;
+  /** Sent from another branch and not yet received here. */
+  incoming: number;
+  incomingText: string;
 }
 
 export interface Movement {
@@ -43,6 +46,8 @@ export interface Movement {
   batchNo: string | null;
   /** The number of the stock count that posted this row, when one did. */
   countNo: number | null;
+  /** The number of the transfer this row belongs to, when it does. */
+  transferNo: string | null;
   by: string | null;
   createdAt: string;
 }

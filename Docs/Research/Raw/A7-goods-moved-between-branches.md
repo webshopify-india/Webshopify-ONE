@@ -48,7 +48,7 @@ Explanation 2 to that sub-rule says the consignment value is the value "declared
 | --- | --- |
 | Goods moved "for reasons other than by way of supply" may travel on a delivery challan in place of an invoice (rule 55(1)(c)) | A transfer between two branches is a document of its own, not a sale and not a purchase: it can print a delivery challan |
 | The challan has a serial number of at most sixteen characters, in one or more series, and nine stated details | The transfer's number follows the same limits as a bill number, in a series of its own; the print carries the consigner's and the consignee's name, address and GSTIN, HSN and description, quantity and taxable value. Tax rate and amount are for a movement "for supply to the consignee" and place of supply for an inter-State movement: neither applies between two branches of one registration in one State |
-| A movement for reasons other than supply needs an e-way bill above the consignment value threshold (rule 138(1)(ii)); goods on a challan are declared under rule 138 (rule 55(3)) | The product says when a transfer's value is above the shop's e-way bill threshold. It does not make the e-way bill: that is done on the government's portal (planned later, `Compliance-Requirements.md` §1.10) |
+| A movement for reasons other than supply needs an e-way bill above the consignment value threshold (rule 138(1)(ii)); goods on a challan are declared under rule 138 (rule 55(3)) | The product does not make the e-way bill: that is done on the government's portal (planned later, `Compliance-Requirements.md` §1.10). It does not yet say when a transfer needs one either: which value counts for a move between branches is not settled (ISS-059) |
 
 ## An inference, not a quotation
 

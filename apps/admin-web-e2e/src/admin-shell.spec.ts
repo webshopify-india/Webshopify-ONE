@@ -1226,6 +1226,157 @@ for (const lang of LANGS) {
         await expect(page.getByTestId('branch-line')).toHaveCount(0);
       });
 
+      test('the owner moves stock to the second branch: it leaves the first at once, shows as on the way, arrives when the other branch says so with what was short written off, prints as a challan, and comes back', async ({ page }) => {
+        const branchName = lang === 'ta' ? 'அண்ணா நகர்' : 'Anna Nagar';
+        const sugarName = lang === 'ta' ? 'சர்க்கரை' : 'Sugar';
+        const said = lang === 'ta' ? { note: 'வார இறுதி ஸ்டாக்', short: 'ஒரு பை கிழிந்துவிட்டது' } : { note: 'Stock for the weekend', short: 'One bag was torn' };
+        const figure = async (row: ReturnType<Page['locator']>) => Number(((await row.locator('.on-hand').textContent()) ?? '').trim().replace('−', '-'));
+        await page.goto('/app');
+        // A shop with one open branch has nothing to move stock between: no such entry in the menu.
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('dashboard.title'));
+        await expect(page.getByRole('link', { name: t('nav.transfers'), exact: true })).toHaveCount(0);
+        await page.getByRole('link', { name: t('nav.branches'), exact: true }).click();
+        await page.locator('tr[data-branch="ANN"]').getByRole('button', { name: t('branches.reopen'), exact: true }).click();
+        await expect(page.getByText(t('branches.reopened', { name: branchName }), { exact: true })).toBeVisible();
+        const choice = page.getByTestId('branch-choice');
+        await expect(choice.locator('option')).toHaveCount(2);
+        const firstBranch = ((await choice.locator('option').first().textContent()) ?? '').trim();
+
+        // Something to send: five more of the sugar at the first branch.
+        await page.getByRole('link', { name: t('nav.stock'), exact: true }).click();
+        const sugar = page.getByRole('row').filter({ hasText: 'Sugar' }).first();
+        await sugar.getByRole('button', { name: t('stock.adjust'), exact: true }).click();
+        await page.getByLabel(t('stock.reason'), { exact: true }).selectOption('adjustment');
+        await page.getByLabel(t('stock.quantity'), { exact: true }).fill('5');
+        await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
+        await expect(page.getByText(t('stock.saved'), { exact: true })).toBeVisible();
+        const before = await figure(sugar);
+
+        // ---- sending ----
+        await page.getByRole('link', { name: t('nav.transfers'), exact: true }).click();
+        await expectPath(page, '/app/transfers');
+        await expect(page.getByText(t('transfers.empty'), { exact: true })).toBeVisible();
+        await page.getByRole('link', { name: t('transfers.send'), exact: true }).click();
+        await expectPath(page, '/app/transfers/new');
+        // One other branch: it is chosen already.
+        await expect(page.getByLabel(t('transfers.to'), { exact: true })).toHaveValue(/.+/);
+        await page.getByLabel(t('transfers.note'), { exact: true }).fill(said.note);
+        await page.getByLabel(t('purchases.addItem'), { exact: true }).fill(sugarName);
+        await page.getByRole('button', { name: `${t('purchases.add')}: ${sugarName}`, exact: true }).click();
+        const qty = page.getByLabel(`${t('purchases.qty')}: ${sugarName}`, { exact: true });
+        // A quantity is needed: the refusal is said at the line, in the reader's language. The form is sent from the keyboard.
+        await qty.press('Enter');
+        await expect(page.getByText(t('transfers.error.qty'), { exact: true })).toBeVisible();
+        await qty.fill('2');
+        // What was marked is put right: the mark and the line that pointed at it are gone.
+        await expect(page.getByText(t('transfers.error.qty'), { exact: true })).toHaveCount(0);
+        await expect(page.getByText(t('transfers.error.check'), { exact: true })).toHaveCount(0);
+        expect(await page.locator('.ws-table-wrap').evaluate((el) => el.scrollWidth - el.clientWidth), 'the lines of the transfer scroll sideways').toBeLessThanOrEqual(1);
+        await page.screenshot({ path: test.info().outputPath(`31-transfer-send-${lang}.png`), fullPage: true });
+        await qty.press('Enter');
+
+        // ---- on its way ----
+        await expect(page.getByTestId('status')).toHaveText(t('transfers.status.in_transit'));
+        const heading = ((await page.getByRole('heading', { level: 1 }).textContent()) ?? '').trim();
+        const docNo = /T[A-Z0-9]{2,3}\/\d{2}\/000001/.exec(heading)?.[0] ?? '';
+        expect(docNo, `a transfer number in "${heading}"`).not.toBe('');
+        expect(docNo.length).toBeLessThanOrEqual(16);
+        await expect(page.getByText(`${t('transfers.note')}: ${said.note}`, { exact: true })).toBeVisible();
+        // The sample sugar has no cost price: the transfer says so and shows no total as if it were whole.
+        await expect(page.getByTestId('value')).toHaveText(t('transfers.noValue'));
+        await expectNothingCutOff(page);
+        await page.screenshot({ path: test.info().outputPath(`32-transfer-on-its-way-${lang}.png`), fullPage: true });
+        // It left the first branch at once.
+        await page.getByRole('link', { name: t('nav.stock'), exact: true }).click();
+        await expect(sugar.locator('.on-hand')).toHaveText(String(before - 2));
+        await expect(sugar.getByTestId('incoming')).toHaveCount(0);
+        // The other branch does not have it yet, and is told that it is coming: on the stock list and on the dashboard.
+        await choice.selectOption({ label: branchName });
+        await expect(page.getByTestId('branch-line')).toContainText(branchName);
+        await expect(sugar.locator('.on-hand')).toHaveText('0');
+        await expect(sugar.getByTestId('incoming')).toHaveText(t('stock.incoming', { qty: '2' }));
+        await page.getByRole('link', { name: t('nav.dashboard'), exact: true }).click();
+        await expect(page.getByTestId('incoming')).toContainText(t('dashboard.incoming.one'));
+        await page.getByRole('link', { name: t('dashboard.viewTransfers'), exact: true }).click();
+        await expectPath(page, '/app/transfers');
+        const listed = page.getByRole('row').filter({ hasText: docNo });
+        await expect(listed).toContainText(t('transfers.fromBranch', { name: firstBranch }));
+        await expect(listed).toContainText(t('transfers.status.in_transit'));
+        expect(await page.locator('.ws-page > .ws-table-wrap').evaluate((el) => el.scrollWidth - el.clientWidth), 'the list of transfers scrolls sideways').toBeLessThanOrEqual(1);
+
+        // ---- received, one short ----
+        await listed.getByRole('link', { name: docNo, exact: true }).click();
+        await page.getByRole('button', { name: t('transfers.receive'), exact: true }).click();
+        const arrived = page.getByLabel(`${t('transfers.col.arrived')}: ${sugarName}`, { exact: true });
+        await expect(arrived).toHaveValue('2');
+        await arrived.fill('3');
+        await page.getByRole('button', { name: t('transfers.receiveConfirm'), exact: true }).click();
+        await expect(page.getByText(t('transfers.error.more'), { exact: true })).toBeVisible();
+        await arrived.fill('1');
+        // Less than was sent: the reason is asked for, and is needed.
+        await page.getByRole('button', { name: t('transfers.receiveConfirm'), exact: true }).click();
+        await expect(page.getByText(t('transfers.error.shortReason'), { exact: true }).first()).toBeVisible();
+        await page.getByLabel(t('transfers.shortReason'), { exact: true }).fill(said.short);
+        await page.getByRole('button', { name: t('transfers.receiveConfirm'), exact: true }).click();
+        await expect(page.getByTestId('status')).toHaveText(t('transfers.status.received'));
+        await expect(page.getByTestId('closed')).toContainText(said.short);
+        await expect(page.getByRole('row').filter({ hasText: 'Sugar' })).toContainText(t('transfers.shortQty', { qty: '1' }));
+        await expect(page.getByRole('button', { name: t('transfers.receive'), exact: true })).toHaveCount(0);
+        await page.screenshot({ path: test.info().outputPath(`33-transfer-received-${lang}.png`), fullPage: true });
+
+        // On paper it is the challan: no menu, no buttons, every column.
+        await page.emulateMedia({ media: 'print' });
+        await expect(page.getByText(t('transfers.challan'), { exact: true })).toBeVisible();
+        await expect(page.getByText(t('transfers.signature'), { exact: true })).toBeVisible();
+        await expect(page.locator('.shell__nav')).toBeHidden();
+        await expect(page.getByRole('button', { name: t('transfers.print'), exact: true })).toBeHidden();
+        await expect(page.getByRole('columnheader', { name: t('transfers.col.value'), exact: true })).toBeVisible();
+        await expect(page.getByRole('columnheader', { name: t('transfers.col.hsn'), exact: true })).toBeVisible();
+        await page.screenshot({ path: test.info().outputPath(`34-transfer-challan-${lang}.png`), fullPage: true });
+        await page.emulateMedia({ media: 'screen' });
+
+        // What arrived is in the second branch's stock; the history names the transfer and what was short.
+        await page.getByRole('link', { name: t('nav.stock'), exact: true }).click();
+        await expect(sugar.locator('.on-hand')).toHaveText('1');
+        await expect(sugar.getByTestId('incoming')).toHaveCount(0);
+        await sugar.getByRole('button', { name: t('stock.history'), exact: true }).click();
+        const history = page.locator('table.history');
+        await expect(history.getByRole('row')).toHaveCount(3); // header, the shortage written off, the arrival
+        await expect(history).toContainText(t('stock.reason.transfer_in'));
+        await expect(history).toContainText(t('stock.reason.transfer_short'));
+        await expect(history).toContainText(docNo);
+        await expect(history).toContainText(said.short);
+
+        // ---- and back: the second branch sends what it has, the first receives it ----
+        await page.getByRole('link', { name: t('nav.transfers'), exact: true }).click();
+        await page.getByRole('link', { name: t('transfers.send'), exact: true }).click();
+        await page.getByLabel(t('purchases.addItem'), { exact: true }).fill(sugarName);
+        await page.getByRole('button', { name: `${t('purchases.add')}: ${sugarName}`, exact: true }).click();
+        await page.getByLabel(`${t('purchases.qty')}: ${sugarName}`, { exact: true }).fill('1');
+        await page.getByRole('button', { name: t('transfers.sendNow'), exact: true }).click();
+        await expect(page.getByTestId('status')).toHaveText(t('transfers.status.in_transit'));
+        await expect(page.getByRole('heading', { level: 1 })).toContainText('TANN/');
+        await choice.selectOption({ index: 0 });
+        await page.getByRole('button', { name: t('transfers.receive'), exact: true }).click();
+        await page.getByRole('button', { name: t('transfers.receiveConfirm'), exact: true }).click();
+        await expect(page.getByTestId('status')).toHaveText(t('transfers.status.received'));
+        await page.getByRole('link', { name: `← ${t('transfers.title')}`, exact: true }).click();
+        // The first branch lists both: the one it sent and the one that came to it.
+        await expect(page.getByRole('row')).toHaveCount(3);
+        await expect(page.getByRole('row').nth(1)).toContainText(t('transfers.fromBranch', { name: branchName }));
+        await expect(page.getByRole('row').nth(2)).toContainText(t('transfers.toBranch', { name: branchName }));
+        await page.getByRole('link', { name: t('nav.stock'), exact: true }).click();
+        await expect(sugar.locator('.on-hand')).toHaveText(String(before - 1)); // two went, one came back, one was lost on the way
+
+        // The second branch holds nothing and nothing is on its way: it can be closed again, and the menu forgets transfers.
+        await page.getByRole('link', { name: t('nav.branches'), exact: true }).click();
+        await page.locator('tr[data-branch="ANN"]').getByRole('button', { name: t('branches.close'), exact: true }).click();
+        await page.getByRole('button', { name: t('branches.closeConfirm'), exact: true }).click();
+        await expect(page.getByText(t('branches.closedDone', { name: branchName }), { exact: true })).toBeVisible();
+        await expect(page.getByTestId('branch-choice')).toHaveCount(0);
+        await expect(page.getByRole('link', { name: t('nav.transfers'), exact: true })).toHaveCount(0);
+      });
+
       test('when the demo ends the shop is read-only until a plan is chosen; a paid plan restores it', async ({ page }) => {
         const session = (await (await page.request.get('/api/v1/auth/me')).json()) as { memberships: Array<{ orgId: string }> };
         const orgId = session.memberships[0].orgId;

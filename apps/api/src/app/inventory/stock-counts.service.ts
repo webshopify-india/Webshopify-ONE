@@ -657,7 +657,8 @@ export class StockCountsService {
       list.push({ batchId: b.batchId, batchNo: b.batchNo, expiryDate: b.expiryDate, createdAt: b.createdAt, onHand: Number(b.qty) });
       out.batches.set(b.variantId, list);
     }
-    // The same rule as `outdatesCount`: a correction by hand, or a purchase taken back as entered by mistake.
+    // The same rule as `outdatesCount`: a correction by hand, or a purchase taken back as entered by mistake;
+    // never a row written by a transfer (what was short on arrival is wastage that the receipt itself brought in).
     const corrected = await tx
       .select({ variantId: stockMovement.variantId, batchId: stockMovement.batchId, n: sql<number>`count(*)::int` })
       .from(stockMovement)
@@ -667,6 +668,7 @@ export class StockCountsService {
           eq(stockMovement.locationId, locationId),
           inArray(stockMovement.variantId, ids),
           or(inArray(stockMovement.reason, [...CORRECTION_REASONS]), and(eq(stockMovement.reason, 'purchase'), sql`${stockMovement.qtyDelta} < 0`)),
+          sql`${stockMovement.refType} IS DISTINCT FROM 'transfer_line'`,
         ),
       )
       .groupBy(stockMovement.variantId, stockMovement.batchId);

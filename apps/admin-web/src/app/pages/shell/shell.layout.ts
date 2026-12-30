@@ -21,7 +21,7 @@ type NoticeTone = 'info' | 'warn' | 'stop';
   template: `
     <div class="shell">
       <a class="skip-link" [attr.href]="skipHref()" (click)="skipToMain($event)">{{ t('common.skip') }}</a>
-      <header class="shell__top">
+      <header class="shell__top no-print">
         <a class="shell__wordmark" routerLink="/app">{{ t('app.name') }}</a>
         <div class="shell__org">
           @if (session.memberships().length > 1) {
@@ -52,13 +52,13 @@ type NoticeTone = 'info' | 'warn' | 'stop';
         </div>
       </header>
       @if (notice(); as n) {
-        <div class="shell__notice" role="status" [class.shell__notice--warn]="n.tone === 'warn'" [class.shell__notice--stop]="n.tone === 'stop'">
+        <div class="shell__notice no-print" role="status" [class.shell__notice--warn]="n.tone === 'warn'" [class.shell__notice--stop]="n.tone === 'stop'">
           <span>{{ n.text }}</span>
           <a routerLink="/app/subscription">{{ t('account.seePlans') }}</a>
         </div>
       }
       <div class="shell__body">
-        <nav class="shell__nav" [attr.aria-label]="t('nav.dashboard')">
+        <nav class="shell__nav no-print" [attr.aria-label]="t('nav.dashboard')">
           <a routerLink="/app" routerLinkActive="is-active" [routerLinkActiveOptions]="{ exact: true }">{{ t('nav.dashboard') }}</a>
           @if (managesPeople()) {
             <a routerLink="/app/branches" routerLinkActive="is-active">{{ t('nav.branches') }}</a>
@@ -71,6 +71,9 @@ type NoticeTone = 'info' | 'warn' | 'stop';
           <a routerLink="/app/stock" routerLinkActive="is-active">{{ t('nav.stock') }}</a>
           <a routerLink="/app/expiry" routerLinkActive="is-active">{{ t('nav.expiry') }}</a>
           <a routerLink="/app/counts" routerLinkActive="is-active">{{ t('nav.counts') }}</a>
+          @if (branches.shopHasSeveral()) {
+            <a routerLink="/app/transfers" routerLinkActive="is-active">{{ t('nav.transfers') }}</a>
+          }
           @if (seesPurchases()) {
             <a routerLink="/app/purchases" routerLinkActive="is-active">{{ t('nav.purchases') }}</a>
             <a routerLink="/app/suppliers" routerLinkActive="is-active">{{ t('nav.suppliers') }}</a>

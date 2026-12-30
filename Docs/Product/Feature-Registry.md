@@ -66,7 +66,7 @@ IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in t
 | F-INV-008 | Stock count sessions: counted part by part without seeing the records, differences reviewed and posted once | R1 | P1 | AC-INV-007, AC-INV-013 |
 | F-INV-009 | CSV and Excel import with validation and sample catalogues | R1 | P0 | AC-INV-008 |
 | F-INV-010 | Label designer and printing (ZPL and Windows driver) with Legal Metrology fields for in-house packs | R1 | P0 | AC-INV-009 |
-| F-INV-011 | Branch transfer | R1 (Retail plan) | P1 | AC-INV-010 |
+| F-INV-011 | Branch transfer: sent in one step, shown as on the way, received line by line with shortages written off, taken back while on the way, printed as a delivery challan | R1 (Retail plan) | P1 | AC-INV-010, AC-INV-014 |
 | F-INV-012 | Serial numbers, IMEI, warranty | R1.1 | P1 | — |
 | F-INV-013 | GS1 Digital Link and DataMatrix parsing (GTIN, batch, expiry) | R1 | P1 | AC-POS-001 |
 | F-INV-014 | PLU and price push to label-printing scales | R1.x | P2 | — |

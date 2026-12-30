@@ -19,6 +19,8 @@ import {
   stockMovement,
   stockSnapshot,
   todayInIndia,
+  transfer,
+  transferLine,
   withoutBatch,
   type ExpiryState,
   type ManualReason,
@@ -63,6 +65,9 @@ export interface LevelRow {
   /** Of the on-hand, what sits in batches past their date, and in batches near it. */
   expiredOnHand: number;
   expiringOnHand: number;
+  /** Sent from another branch and not yet received here: in no branch's on-hand until it arrives (AC-INV-010). */
+  incoming: number;
+  incomingText: string;
 }
 
 /** A stock change to write: where, which item, by how much, why, and what it refers to. */
@@ -92,6 +97,8 @@ export interface MovementRow {
   batchNo: string | null;
   /** The number of the stock count this row was posted by, when it was (ADR-018). */
   countNo: number | null;
+  /** The number of the transfer this row belongs to, when it does (ADR-020). */
+  transferNo: string | null;
   by: string | null;
   createdAt: Date;
 }
@@ -191,7 +198,8 @@ export class InventoryService {
     if (branchId && !UUID.test(branchId)) throw new BadRequestException('branchId must be a UUID');
     const q = (query ?? '').trim().replace(/[%_]/g, '');
     return withTenant(this.handle.db, ctx, async (tx) => {
-      const here = this.access.condition(location.branchId, await this.access.within(tx, ctx, branchId));
+      const allowed = await this.access.within(tx, ctx, branchId);
+      const here = this.access.condition(location.branchId, allowed);
       const onHand = sql<string>`coalesce(sum(${stockSnapshot.qtyOnHand}), 0)`;
       const rows = await tx
         .select({
@@ -242,6 +250,15 @@ export class InventoryService {
         .groupBy(batchStock.variantId);
       const byItem = new Map(dated.map((d) => [d.variantId, d]));
 
+      // What other branches have sent here and nobody has received yet.
+      const onItsWay = await tx
+        .select({ variantId: transferLine.variantId, qty: sql<string>`sum(${transferLine.qtySent})` })
+        .from(transferLine)
+        .innerJoin(transfer, eq(transfer.id, transferLine.transferId))
+        .where(and(eq(transfer.orgId, ctx.orgId), eq(transfer.status, 'in_transit'), this.access.condition(transfer.toBranchId, allowed)))
+        .groupBy(transferLine.variantId);
+      const incoming = new Map(onItsWay.map((r) => [r.variantId, Number(r.qty)]));
+
       return rows
         .map((r) => {
           const on = Number(r.onHand);
@@ -264,6 +281,8 @@ export class InventoryService {
             batches: split?.batches ?? 0,
             expiredOnHand: Number(split?.expired ?? 0),
             expiringOnHand: Number(split?.expiring ?? 0),
+            incoming: incoming.get(r.variantId) ?? 0,
+            incomingText: formatQty(incoming.get(r.variantId) ?? 0, r.decimals),
           };
         })
         .filter((r) => (!onlyLow || r.low) && (!onlyNegative || r.negative));
@@ -279,13 +298,15 @@ export class InventoryService {
     return withTenant(this.handle.db, ctx, async (tx) => {
       const here = this.access.condition(stockMovement.branchId, await this.access.within(tx, ctx, branchId));
       const rows = await tx
-        .select({ m: stockMovement, by: user.name, decimals: unit.decimals, batchNo: batch.batchNo, countNo: stockCount.countNo })
+        .select({ m: stockMovement, by: user.name, decimals: unit.decimals, batchNo: batch.batchNo, countNo: stockCount.countNo, transferNo: transfer.docNo })
         .from(stockMovement)
         .innerJoin(unit, eq(unit.id, stockMovement.unitId))
         .leftJoin(user, eq(user.id, stockMovement.createdBy))
         .leftJoin(batch, eq(batch.id, stockMovement.batchId))
         .leftJoin(stockCountLine, and(eq(stockMovement.refType, 'stock_count_line'), eq(stockCountLine.id, stockMovement.refId)))
         .leftJoin(stockCount, eq(stockCount.id, stockCountLine.countId))
+        .leftJoin(transferLine, and(eq(stockMovement.refType, 'transfer_line'), eq(transferLine.id, stockMovement.refId)))
+        .leftJoin(transfer, eq(transfer.id, transferLine.transferId))
         .where(
           and(
             eq(stockMovement.orgId, ctx.orgId),
@@ -297,7 +318,7 @@ export class InventoryService {
         // Rows written in one step carry the same time: their ids, which grow with time, keep the order steady.
         .orderBy(desc(stockMovement.createdAt), desc(stockMovement.id))
         .limit(take);
-      return rows.map(({ m, by, decimals, batchNo, countNo }) => ({
+      return rows.map(({ m, by, decimals, batchNo, countNo, transferNo }) => ({
         id: m.id,
         reason: m.reason,
         qtyDelta: Number(m.qtyDelta),
@@ -307,6 +328,7 @@ export class InventoryService {
         batchId: m.batchId,
         batchNo,
         countNo,
+        transferNo,
         by,
         createdAt: m.createdAt,
       }));

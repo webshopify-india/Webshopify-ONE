@@ -1,7 +1,8 @@
 /**
  * PostgreSQL schema `inventory` (Database-Design §inventory): locations, the
  * append-only stock ledger and on-hand snapshots (migration 0006), batches
- * (0008), on-hand by batch (0010) and stock counts (0011), all with row-level security.
+ * (0008), on-hand by batch (0010), stock counts (0011) and transfers between
+ * branches (0013), all with row-level security.
  */
 import { sql } from 'drizzle-orm';
 import { boolean, date, index, integer, numeric, pgSchema, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
@@ -205,4 +206,74 @@ export const stockCountLine = inventory.table(
     countedAt: timestamp('counted_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex('stock_count_line_part_uq').on(t.countId, t.variantId, t.part, t.batchId), index('stock_count_line_org_count_idx').on(t.orgId, t.countId)],
+);
+
+/**
+ * Stock sent from one branch of the shop to another (ADR-020): `in_transit`
+ * from the moment it is sent, then `received` or `cancelled`. Its number is
+ * the delivery challan's: T, the source branch's prefix, the year, a sequence.
+ */
+export const transfer = inventory.table(
+  'transfer',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organisation.id),
+    docNo: text('doc_no').notNull(),
+    financialYear: text('financial_year').notNull(),
+    sequence: integer('sequence').notNull(),
+    fromBranchId: uuid('from_branch_id')
+      .notNull()
+      .references(() => branch.id),
+    toBranchId: uuid('to_branch_id')
+      .notNull()
+      .references(() => branch.id),
+    fromLocationId: uuid('from_location_id')
+      .notNull()
+      .references(() => location.id),
+    toLocationId: uuid('to_location_id')
+      .notNull()
+      .references(() => location.id),
+    status: text('status').notNull().default('in_transit'),
+    note: text('note'),
+    sentBy: uuid('sent_by').references(() => user.id),
+    sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow(),
+    closedBy: uuid('closed_by').references(() => user.id),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    closeReason: text('close_reason'),
+  },
+  (t) => [
+    uniqueIndex('transfer_doc_no_uq').on(t.orgId, t.docNo),
+    uniqueIndex('transfer_series_uq').on(t.orgId, t.fromBranchId, t.financialYear, t.sequence),
+    index('transfer_org_from_idx').on(t.orgId, t.fromBranchId, t.sentAt),
+    index('transfer_org_to_idx').on(t.orgId, t.toBranchId, t.sentAt),
+  ],
+);
+
+/** One part of an item on a transfer: what was sent, and, once it is received, what arrived. */
+export const transferLine = inventory.table(
+  'transfer_line',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organisation.id),
+    transferId: uuid('transfer_id')
+      .notNull()
+      .references(() => transfer.id),
+    lineNo: integer('line_no').notNull(),
+    variantId: uuid('variant_id')
+      .notNull()
+      .references(() => variant.id),
+    unitId: uuid('unit_id')
+      .notNull()
+      .references(() => unit.id),
+    part: text('part').notNull(),
+    batchId: uuid('batch_id').references(() => batch.id),
+    qtySent: numeric('qty_sent', { precision: 14, scale: 3 }).notNull(),
+    qtyReceived: numeric('qty_received', { precision: 14, scale: 3 }),
+    costPrice: numeric('cost_price', { precision: 14, scale: 4 }),
+  },
+  (t) => [uniqueIndex('transfer_line_part_uq').on(t.transferId, t.variantId, t.part, t.batchId), uniqueIndex('transfer_line_no_uq').on(t.transferId, t.lineNo), index('transfer_line_org_transfer_idx').on(t.orgId, t.transferId)],
 );

@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { branch, organisation, terminal, withTenant, type DbHandle, type TenantContext, type Tx } from '@webshopify-one/core';
-import { batchStock, location, stockCount, stockSnapshot } from '@webshopify-one/inventory';
-import { and, asc, count, eq, ne, sql, type SQL } from 'drizzle-orm';
+import { batchStock, location, stockCount, stockSnapshot, transfer } from '@webshopify-one/inventory';
+import { and, asc, count, eq, ne, or, sql, type SQL } from 'drizzle-orm';
 import { PermissionsService } from '../auth/permissions.service';
 import { DB } from '../db/db.module';
 import { AuditService } from '../platform/audit.service';
@@ -35,6 +35,8 @@ export interface BranchView {
 
 export interface BranchesView {
   branches: BranchView[];
+  /** How many branches the shop has open: a number only, also for someone who works at one of them (stock moves between branches only when there are two). */
+  openInShop: number;
   /** How many open branches the plan allows (null: as many as wanted) and how many are open. For whoever may add one. */
   limit: { allowed: number | null; open: number } | null;
   can: { manage: boolean; edit: boolean };
@@ -77,12 +79,13 @@ export class BranchesService {
     return withTenant(this.handle.db, ctx, async (tx) => {
       const ids = await this.access.within(tx, ctx);
       const branches = await this.views(tx, ctx.orgId, this.access.condition(branch.id, ids));
+      const openInShop = await this.openCount(tx, ctx.orgId);
       let limit: BranchesView['limit'] = null;
       if (manage) {
         const row = await this.entitlements.current(tx, ctx, 'ADMIN', 'branches');
-        limit = { allowed: row?.enabled ? (row.limitValue ?? null) : 0, open: await this.openCount(tx, ctx.orgId) };
+        limit = { allowed: row?.enabled ? (row.limitValue ?? null) : 0, open: openInShop };
       }
-      return { branches, limit, can: { manage, edit: manage || edit } };
+      return { branches, openInShop, limit, can: { manage, edit: manage || edit } };
     });
   }
 
@@ -189,6 +192,13 @@ export class BranchesService {
         .from(stockCount)
         .where(and(eq(stockCount.orgId, ctx.orgId), eq(stockCount.branchId, id), eq(stockCount.status, 'open')));
       if (counting) throw new ConflictException({ message: `Count ${counting.countNo} is still open at this branch: post or cancel it first`, code: 'COUNT_OPEN', countNo: counting.countNo });
+
+      // Goods on their way from here or to here belong to no branch yet: they arrive, or come back, first.
+      const [moving] = await tx
+        .select({ docNo: transfer.docNo })
+        .from(transfer)
+        .where(and(eq(transfer.orgId, ctx.orgId), eq(transfer.status, 'in_transit'), or(eq(transfer.fromBranchId, id), eq(transfer.toBranchId, id))));
+      if (moving) throw new ConflictException({ message: `Transfer ${moving.docNo} is still on its way from or to this branch: receive it or cancel it first`, code: 'TRANSFER_ON_ITS_WAY', docNo: moving.docNo });
 
       const [{ n: counters }] = await tx.select({ n: count() }).from(terminal).where(and(eq(terminal.orgId, ctx.orgId), eq(terminal.branchId, id), ne(terminal.status, 'deactivated')));
       if (Number(counters) > 0) throw new ConflictException({ message: `${counters} counter(s) of this branch still work: deactivate them first`, code: 'BRANCH_HAS_COUNTERS', counters: Number(counters) });

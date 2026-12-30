@@ -49,6 +49,13 @@ import { SessionStore } from '../../core/session.store';
         </article>
       </section>
 
+      @if (incoming() > 0) {
+        <div class="ws-banner ws-banner--info" role="status" data-testid="incoming">
+          {{ incoming() === 1 ? t('dashboard.incoming.one') : t('dashboard.incoming', { count: incoming() }) }} ·
+          <a routerLink="/app/transfers">{{ t('dashboard.viewTransfers') }}</a>
+        </div>
+      }
+
       @if (expiry(); as e) {
         @if (e.expired > 0 || e.expiring > 0) {
           <div class="ws-banner" role="status" [class.ws-banner--error]="e.expired > 0" [class.ws-banner--warn]="e.expired === 0">
@@ -105,11 +112,27 @@ export class DashboardPage {
   protected readonly negative = signal(0);
   /** Batches past their date, and near it within the shop's number of days; null until loaded or when it cannot be read. */
   protected readonly expiry = signal<{ expired: number; expiring: number; days: number } | null>(null);
+  /** Transfers sent to this branch that nobody has received yet. */
+  protected readonly incoming = signal(0);
   protected t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
 
   constructor() {
     // The figures are the working branch's, like the lists they lead to.
-    whenBranchChanges((branch) => void this.load(branch ? `?branchId=${branch.id}` : ''));
+    whenBranchChanges((branch) => {
+      void this.load(branch ? `?branchId=${branch.id}` : '');
+      void this.loadIncoming(branch?.id ?? null);
+    });
+  }
+
+  private async loadIncoming(branchId: string | null): Promise<void> {
+    this.incoming.set(0);
+    if (!branchId) return;
+    try {
+      const onTheWay = await this.api.get<Array<{ direction: 'in' | 'out' | null }>>(`/inventory/transfers?branchId=${branchId}&status=in_transit`);
+      this.incoming.set(onTheWay.filter((t) => t.direction === 'in').length);
+    } catch {
+      this.incoming.set(0);
+    }
   }
 
   private async load(of: string): Promise<void> {

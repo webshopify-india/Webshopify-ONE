@@ -22,6 +22,10 @@ describe('a stock count (AC-INV-007)', () => {
     for (const reason of ['sale', 'return', 'purchase_return', 'transfer_in', 'transfer_out']) expect(outdatesCount({ reason, qtyDelta: -1 })).toBe(false);
     expect(outdatesCount({ reason: 'purchase', qtyDelta: 10 })).toBe(false); // goods arrived
     expect(outdatesCount({ reason: 'purchase', qtyDelta: -10 })).toBe(true); // a bill entered by mistake was cancelled
+    // What was short of a transfer on arrival is written off by the receipt itself: goods that never reached the shelf.
+    expect(outdatesCount({ reason: 'wastage', qtyDelta: -1, refType: 'transfer_line' })).toBe(false);
+    expect(outdatesCount({ reason: 'wastage', qtyDelta: -1, refType: null })).toBe(true);
+    expect(outdatesCount({ reason: 'transfer_out', qtyDelta: 10, refType: 'transfer_line' })).toBe(false); // a transfer taken back
     // The list the database query is built from says the same.
     for (const reason of CORRECTION_REASONS) expect(outdatesCount({ reason, qtyDelta: -1 })).toBe(true);
     // A line remembers how many corrections its part had seen; one more since then, and it is counted again.

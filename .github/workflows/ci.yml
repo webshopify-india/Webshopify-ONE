@@ -80,6 +80,9 @@ jobs:
         # Playwright starts the built API and the admin dev server itself (webServer in the config);
         # Nx cannot orchestrate the continuous serve task under CI, so call Playwright directly.
         run: pnpm exec playwright test --config apps/admin-web-e2e/playwright.config.mts
+      - name: Stock figures against the ledger, after everything the suites wrote (ISS-050)
+        # Every item's on-hand, every batch's figure and every transfer, compared with the ledger rows behind them. Read-only.
+        run: node scripts/db/check-figures.mjs
       - name: Backup and restore drill
         # pg_dump/pg_restore run inside the postgres service container (the runner's client is older than the server).
         env:

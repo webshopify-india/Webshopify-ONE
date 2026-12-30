@@ -34,9 +34,12 @@ const CORRECTIONS: ReadonlySet<string> = new Set(CORRECTION_REASONS);
  * `purchase` row that takes stock out, ADR-015): the goods it stood for were
  * never on the shelf. Goods that really came or went after the count (a
  * purchase, a return to the supplier, a sale, a transfer) do not: they moved
- * the shelf and the records alike.
+ * the shelf and the records alike. Nor does what was short of a transfer on
+ * arrival, though it is written off as wastage: those goods never reached the
+ * shelf, and the same receipt brought them into the records (ADR-020).
  */
-export function outdatesCount(movement: { reason: string; qtyDelta: number }): boolean {
+export function outdatesCount(movement: { reason: string; qtyDelta: number; refType?: string | null }): boolean {
+  if (movement.refType === 'transfer_line') return false;
   return CORRECTIONS.has(movement.reason) || (movement.reason === 'purchase' && movement.qtyDelta < 0);
 }
 

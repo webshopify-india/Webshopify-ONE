@@ -38,6 +38,8 @@ export interface BranchLimit {
 
 interface BranchesView {
   branches: BranchView[];
+  /** Open branches in the whole shop: a number only, also for someone who works at one of them. */
+  openInShop: number;
   limit: BranchLimit | null;
   can: { manage: boolean; edit: boolean };
 }
@@ -63,6 +65,9 @@ export class BranchStore {
   /** The plan's limit, for whoever may add a branch. */
   readonly limit = signal<BranchLimit | null>(null);
   readonly can = signal<{ manage: boolean; edit: boolean }>({ manage: false, edit: false });
+  /** How many branches the shop has open, whether or not this person works at them: stock can move between branches only when there are two. */
+  readonly openInShop = signal(0);
+  readonly shopHasSeveral = computed(() => this.openInShop() > 1);
   /** True once the selected shop's branches have been read, or could not be. */
   readonly loaded = signal(false);
   private readonly chosen = signal<string | null>(null);
@@ -90,7 +95,7 @@ export class BranchStore {
   async load(orgId: string | null = this.org.selectedOrgId()): Promise<void> {
     this.loaded.set(false);
     if (!orgId) {
-      this.set({ branches: [], limit: null, can: { manage: false, edit: false } }, null);
+      this.set({ branches: [], openInShop: 0, limit: null, can: { manage: false, edit: false } }, null);
       return;
     }
     await this.read(orgId);
@@ -116,7 +121,7 @@ export class BranchStore {
   }
 
   private async read(orgId: string, keepOnFailure = false): Promise<void> {
-    let view: BranchesView = { branches: [], limit: null, can: { manage: false, edit: false } };
+    let view: BranchesView = { branches: [], openInShop: 0, limit: null, can: { manage: false, edit: false } };
     try {
       view = await this.api.get<BranchesView>('/branches');
     } catch {
@@ -131,6 +136,7 @@ export class BranchStore {
 
   private set(view: BranchesView, chosen: string | null): void {
     this.branches.set(view.branches);
+    this.openInShop.set(view.openInShop ?? 0);
     this.limit.set(view.limit);
     this.can.set(view.can);
     this.chosen.set(chosen);

@@ -46,7 +46,7 @@ An FSSAI number is fourteen digits or nothing (AC-ADMIN-002). An address is opti
 
 Bills, stock, counters and people's access point at a branch, so it is never deleted (the application's database role cannot; baseline SB-04). A branch the shop no longer runs is **closed**:
 
-- It cannot be closed while it is the only open branch, while a stock count is open there, while a counter there still works (it is deactivated first, so that nobody is cut off by surprise), or while the records show stock there: an item's figure or a batch's figure that is not zero. Stock does not sit at a place that is closed; it is moved or written off first, by entries that say where it went.
+- It cannot be closed while it is the only open branch, while a stock count is open there, while a transfer is on its way from it or to it (since WSO-041, ADR-020), while a counter there still works (it is deactivated first, so that nobody is cut off by surprise), or while the records show stock there: an item's figure or a batch's figure that is not zero. Stock does not sit at a place that is closed; it is moved or written off first, by entries that say where it went.
 - After that nothing new is entered for it by a person: no stock entry, no count, no purchase bill, no cancellation or return of one of its bills, no new counter (`BRANCH_CLOSED`). What it holds stays readable.
 - It can be opened again, within the plan's limit.
 - An entry at a branch and the closing of that branch wait for each other in the database (the entry holds the branch's row until it is written), so a branch never closes with an entry on its way, and never receives one after it closed.
@@ -81,7 +81,7 @@ A person who works at one open branch sees no choice and no mention of branches:
 - **The list of people is the shop's.** A manager limited to a branch sees the names of everyone with access, and can change only the people of their own branches.
 - **Lowering a plan below the number of open branches** is not handled here: the branches stay open and no further one can be added. What a change of plan does to them is not decided (OD-031).
 - **No "all branches" view** on the stock and purchase screens. The API gives one (a list without a branch) to whoever may see every branch; the screens always name the working branch.
-- **Moving stock between branches** is two entries by hand until transfers exist (WSO-041).
+- **Moving stock between branches** was two entries by hand when this was written; transfers do it since WSO-041 (ADR-020).
 - **A counter's code** may be up to eight characters today, while the bill number has room for two (ISS-056). The series is settled when the counter is built.
 - **Section 22 and 25 of the CGST Act were read as they stood on 30 September 2020**; later amendments were not checked (A6).
 
