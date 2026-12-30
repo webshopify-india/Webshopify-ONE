@@ -73,12 +73,13 @@ The API image is refused at build time if its bundle loads a package that was no
 | Host names | Answers for the public host and for `localhost` and `127.0.0.1` (checks made on the server). Any other host name gets no answer at all. The web server is always shown the public host name |
 | Visitor's address | Taken from Cloudflare's `CF-Connecting-IP`, which a visitor cannot forge through Cloudflare; passed on as the only forwarded address |
 | Limits | Asking for a sign-in code: 20 a minute per visitor address. The API as a whole: 30 a second per address. Over the limit: HTTP 429 |
-| Headers on pages | HSTS, no framing, no content-type guessing, referrer policy, permissions policy, and a content policy that allows scripts, styles, fonts and requests from this site only |
+| Headers on pages | HSTS, no framing, no content-type guessing, referrer policy, permissions policy, and a content policy that allows scripts, styles, fonts and requests from this site only; a script or style written into a page needs that request's nonce (ADR-016, since WSO-034) |
 | Caching | Files with a hash in their name: one year. Other files: one hour. Pages and API answers: never stored |
 | Language of `/` and `/pricing` | Chosen before any page is sent: the language chosen on this device (cookie `wso_lang`), otherwise Tamil if the browser lists it, otherwise English. This closes ISS-025 |
 | One address per page | An address with a trailing slash goes to the one without |
 | Search engines | `X-Robots-Tag: noindex, nofollow` on everything until the owner opens the site (one line in the settings file). Staging keeps it for good |
-| Request ids | One id per request, the same in the gateway's log and the API's |
+| Request ids | One id per request, the same in the gateway's log and the API's; for a page it is also the nonce of its content policy (ADR-016) |
+| The gateway's own container | Since WSO-034: a read-only file system, every capability dropped except the four NGINX needs, no new privileges |
 
 ### 6. Staging beside production
 
@@ -117,7 +118,7 @@ The backups are on this server only. Where the off-server copy goes is OD-028.
 - **One server.** One machine, one power line, one internet line. When it is off, the site and the back office are off. The targets in `System-Architecture.md` (99.5 percent availability, at most 15 minutes of lost data) are not met by this setup: a failure can lose up to a day of data until backups are more frequent or write-ahead logs are archived. This is right for development, demonstrations and pilots. Moving to rented machines in an India region is decided again before general availability, or earlier when a paying shop depends on it; the tile moves as it is.
 - **Shared tunnel.** If the tunnel is down, both sites are down.
 - **Depends on the main website's network.** The tile starts only when `webshopify-net` exists. If the main website's stack is ever removed together with its network, start it again first.
-- **Content policy.** Scripts and styles written into the page by the server need `'unsafe-inline'` today, as on the main website. A stricter policy with per-page nonces is a follow-up in `Security-Architecture.md`.
+- **Content policy.** Closed by ADR-016 (WSO-034, 2026-12-30): a nonce for every request, written into each page by the gateway; `'unsafe-inline'` is gone. When this record was written the pages still needed it.
 - **Not yet on the tile's link in the 6DAiNAS-OS dashboard.** The tile is bound to the loopback address like the main website's, so its link opens only on the server itself. The public address is the way in.
 
 ## Verification

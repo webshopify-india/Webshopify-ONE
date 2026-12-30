@@ -13,7 +13,7 @@ import type { BillSummary } from './purchase.types';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ws-page">
-      <header class="ws-row" style="justify-content: space-between">
+      <header class="ws-row ws-row--between">
         <div>
           <h1 class="ws-page-title">{{ t('purchases.title') }}</h1>
           <p class="ws-page-subtitle">{{ t('purchases.subtitle') }}</p>

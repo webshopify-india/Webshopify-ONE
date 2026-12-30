@@ -20,7 +20,7 @@ const SCHEMES: GstScheme[] = ['unregistered', 'regular', 'composition'];
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ws-page">
-      <header class="ws-row" style="justify-content: space-between">
+      <header class="ws-row ws-row--between">
         <div>
           <h1 class="ws-page-title">{{ t('suppliers.title') }}</h1>
           <p class="ws-page-subtitle">{{ t('suppliers.subtitle') }}</p>
@@ -60,7 +60,7 @@ const SCHEMES: GstScheme[] = ['unregistered', 'regular', 'composition'];
             @if (form().gstScheme !== 'unregistered') {
               <div class="ws-field">
                 <label class="ws-label" for="sup-gstin">{{ t('setup.gstin') }}</label>
-                <input id="sup-gstin" class="ws-input num" maxlength="15" style="text-transform: uppercase" [value]="form().gstin" (input)="set('gstin', value($event).toUpperCase())" [attr.aria-invalid]="fieldError('gstin') ? 'true' : null" />
+                <input id="sup-gstin" class="ws-input num ws-upper" maxlength="15" [value]="form().gstin" (input)="set('gstin', value($event).toUpperCase())" [attr.aria-invalid]="fieldError('gstin') ? 'true' : null" />
                 @if (fieldError('gstin'); as e) { <span class="ws-error">{{ e }}</span> }
               </div>
             } @else {

@@ -37,7 +37,7 @@ const PREVIEW = 10;
 
       @if (rows().length) {
         <section class="ws-card ws-stack">
-          <div class="ws-row" style="justify-content: space-between">
+          <div class="ws-row ws-row--between">
             <strong>{{ t('import.rows', { count: rows().length }) }}</strong>
             <div class="ws-row">
               <button type="button" class="ws-btn ws-btn--secondary" (click)="check()" [disabled]="busy()">{{ busy() && stage() === 'checking' ? t('import.checking') : t('import.check') }}</button>

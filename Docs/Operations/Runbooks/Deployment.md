@@ -70,7 +70,7 @@ git pull
 node scripts/deploy/release.mjs
 ```
 
-The version is the date and the commit, for example `2026.12.30-4f152b4`. The script stops with a message if any check fails.
+The version is the date and the commit, for example `2026.12.30-4f152b4`. The script stops with a message if any check fails: first the pages and headers through the gateway (`smoke.mjs`), then the containers and the settings file against the security baseline (`baseline.mjs --tile`).
 
 **Going back** to an earlier version (its images are still on the server):
 
@@ -86,10 +86,15 @@ This changes the programs only. Database changes are forward-only: if the newer 
 node scripts/deploy/smoke.mjs                                           # on the server, through the gateway (read-only)
 node scripts/deploy/smoke.mjs --base https://one.webshopify.in           # the same from the internet, through Cloudflare
 node scripts/deploy/browser-check.mjs --public https://one.webshopify.in # a real browser in both languages (read-only)
+node scripts/security/baseline.mjs --tile                                # the containers and the settings file (read-only)
 docker compose --env-file infra/casaos/.env -f infra/casaos/docker-compose.yml ps -a
 ```
 
 `migrate` shows as exited with code 0: it is a one-time step. Every other service should be healthy.
+
+None of these writes anything. The checks that do write (`smoke.mjs --sign-in`, `browser-check.mjs` without `--public`, `baseline.mjs --limits`) are for a throwaway tile and refuse the production tile's settings file. What each check proves is listed in `Docs/Operations/Security-Baseline.md`.
+
+After a release, look at the live site with the two commands that go through Cloudflare. Cloudflare writes a small script of its own into every page (its bot check) and gives it the page's nonce; if that ever stops, or another Cloudflare feature starts writing into pages, these two commands are what will say so (ADR-016).
 
 ## Give someone a sign-in code (pilot, ADR-014)
 
@@ -148,6 +153,6 @@ Staging gets its own identifier, port (4091), network name, address range, secre
 
 Checked on the server on 2026-12-30 (details in `Docs/Project/TEST_LOG.md`, WSO-030): the tile through its gateway; a real browser over HTTPS under the public host name with a local stand-in for Cloudflare, including sign-in and the session cookie; every container replaced with the data intact; the limit on code requests; the database closed to the server and to the internet; a backup and its restore drill.
 
-The route through Cloudflare was added on 2026-12-30 and checked from the internet the same day: the gateway checks and a real browser in both languages, read-only.
+The route through Cloudflare was added on 2026-12-30 and checked from the internet the same day: the gateway checks and a real browser in both languages, read-only. The same day the stricter content policy (ADR-016) went live and was checked the same way: Cloudflare's own script carries the page's nonce and the browser blocks nothing.
 
 Not checked on the live site: a sign-in (it writes a person and a shop into the live data). The first sign-in by the owner is that check: open `https://one.webshopify.in`, start the demo, and read the code as described under "Give someone a sign-in code".

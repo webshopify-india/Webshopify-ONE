@@ -6,15 +6,18 @@
  * Usage:
  *   node scripts/deploy/smoke.mjs                              production tile on 127.0.0.1:4090
  *   node scripts/deploy/smoke.mjs --base http://127.0.0.1:4091 another tile
+ *   node scripts/deploy/smoke.mjs --env-file <f>               the tile of that settings file, on its own port
  *   node scripts/deploy/smoke.mjs --base https://one.webshopify.in the same checks from the internet, through Cloudflare
  *   --robots noindex|index      what search engines must be told (default noindex: staging and before launch)
  *   --version <v>               the version the API must report
  *   --sign-in --env-file <f>    also sign in once with a code read from the API's log. This creates a
- *                               person in the tile's database: use it on a throwaway tile only.
+ *                               person in the tile's database, so it is refused for the production tile
+ *                               and for any address that is not that settings file's own tile.
  *
  * Read-only unless --sign-in is given.
  */
 import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
@@ -27,10 +30,20 @@ const value = (name, fallback) => {
   const at = args.indexOf(`--${name}`);
   return at >= 0 && args[at + 1] ? args[at + 1] : fallback;
 };
-const base = new URL(value('base', 'http://127.0.0.1:4090'));
+const envFile = value('env-file', 'infra/casaos/.env');
+/** The settings of the tile named by --env-file (its id and port); empty when the file is not on this machine. */
+const tile = existsSync(path.resolve(root, envFile))
+  ? Object.fromEntries(
+      readFileSync(path.resolve(root, envFile), 'utf8')
+        .split('\n')
+        .filter((line) => /^WSO_(APP_ID|GATEWAY_PORT)=/.test(line))
+        .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1).trim()]),
+    )
+  : {};
+// A settings file names its own tile: without --base, that tile is the one checked.
+const base = new URL(value('base', `http://127.0.0.1:${args.includes('--env-file') && tile.WSO_GATEWAY_PORT ? tile.WSO_GATEWAY_PORT : 4090}`));
 const robots = value('robots', 'noindex');
 const expectedVersion = value('version', null);
-const envFile = value('env-file', 'infra/casaos/.env');
 const secure = base.protocol === 'https:';
 /** On the server itself the gateway is asked directly; from the internet Cloudflare stands in between. */
 const direct = ['127.0.0.1', 'localhost'].includes(base.hostname);
@@ -59,6 +72,24 @@ function request(pathname, { method = 'GET', headers = {}, body } = {}) {
     if (payload) req.write(payload);
     req.end();
   });
+}
+
+// Signing in writes a person into the tile's data. Refused before any request is made unless the
+// address is the very tile whose log will be read, and that tile is not production (ISS-040).
+if (flag('sign-in')) {
+  const why = !args.includes('--env-file')
+    ? '--sign-in needs --env-file <the settings file of a throwaway tile>'
+    : !tile.WSO_APP_ID
+      ? `${envFile} was not found or names no tile`
+      : tile.WSO_APP_ID === 'webshopify-one'
+        ? 'this is the production tile: a sign-in would write a test person into the live data'
+        : !['127.0.0.1', 'localhost'].includes(base.hostname) || String(base.port || 80) !== String(tile.WSO_GATEWAY_PORT || 4090)
+          ? `${base.origin} is not the tile of ${envFile} (port ${tile.WSO_GATEWAY_PORT || 4090}): the code would be asked of one tile and looked for in another`
+          : null;
+  if (why) {
+    console.error(`Refused: ${why}.`);
+    process.exit(2);
+  }
 }
 
 let failures = 0;
@@ -123,7 +154,17 @@ let home;
   check('pages are checked with the server on every visit', header(home, 'cache-control') === 'no-cache', `cache-control: ${header(home, 'cache-control')}`);
   const csp = header(home, 'content-security-policy');
   check("content policy: this origin only, no framing", csp.includes("default-src 'self'") && csp.includes("frame-ancestors 'none'") && csp.includes("object-src 'none'"), csp);
-  check('security headers on pages', header(home, 'x-content-type-options') === 'nosniff' && header(home, 'x-frame-options') === 'DENY' && header(home, 'strict-transport-security').startsWith('max-age=') && header(home, 'referrer-policy') !== '', JSON.stringify(home.headers));
+  check(
+    'security headers on pages: HTTPS only, no content-type guessing, no framing, a referrer policy, a permissions policy, an opener policy',
+    header(home, 'x-content-type-options') === 'nosniff' &&
+      header(home, 'x-frame-options') === 'DENY' &&
+      header(home, 'strict-transport-security').startsWith('max-age=') &&
+      header(home, 'referrer-policy') === 'strict-origin-when-cross-origin' &&
+      /camera=\(\)/.test(header(home, 'permissions-policy')) &&
+      /geolocation=\(\)/.test(header(home, 'permissions-policy')) &&
+      header(home, 'cross-origin-opener-policy') === 'same-origin',
+    JSON.stringify(Object.fromEntries(['x-content-type-options', 'x-frame-options', 'strict-transport-security', 'referrer-policy', 'permissions-policy', 'cross-origin-opener-policy'].map((name) => [name, header(home, name)]))),
+  );
   check('the server software is not named', !/nginx\/|express/i.test(`${header(home, 'server')} ${header(home, 'x-powered-by')}`), `server: ${header(home, 'server')} x-powered-by: ${header(home, 'x-powered-by')}`);
   const told = header(home, 'x-robots-tag');
   if (robots === 'index') check('search engines may list the public pages', !/noindex/i.test(told), `x-robots-tag: ${told}`);
@@ -163,6 +204,41 @@ for (const page of ['/start', '/sign-in', '/setup', '/app', '/app/products']) {
 {
   const res = await request('/no-such-page');
   check('an address that does not exist answers 404', res.status === 404, `${res.status}`);
+}
+
+// ---- The content policy (ADR-016) -----------------------------------------------
+/**
+ * What the policy asks of a page: scripts and styles from this site's own files, or written
+ * into the page with this request's nonce, and nothing inline besides. Returns what is wrong.
+ */
+function policyFaults(res) {
+  const faults = [];
+  const csp = header(res, 'content-security-policy');
+  const nonce = /script-src 'self' 'nonce-([A-Za-z0-9+/_=-]{16,})'/.exec(csp)?.[1];
+  if (!nonce) faults.push(`script-src names no nonce: ${csp || 'no policy at all'}`);
+  if (/unsafe-(inline|eval|hashes)/.test(csp)) faults.push('the policy allows an unsafe source');
+  if (nonce && !csp.includes(`style-src 'self' 'nonce-${nonce}'`)) faults.push('style-src does not name the same nonce');
+  if (res.text.includes('WSO_CSP_NONCE_PLACEHOLDER')) faults.push('the placeholder reached the visitor');
+  // Every script that would run (not data such as JSON) and every style block.
+  const inline = [...res.text.matchAll(/<(script|style)\b([^>]*)>/g)].filter(([, tag, attrs]) => tag === 'style' || (!/\bsrc=/.test(attrs) && !/type="application\/(ld\+)?json"/.test(attrs)));
+  if (inline.length === 0) faults.push('no inline script or style in the page: this check looked at nothing');
+  for (const [, tag, attrs] of inline) if (nonce && !attrs.includes(`nonce="${nonce}"`)) faults.push(`a <${tag}> without this request's nonce`);
+  if (/<[a-z][^>]*\sstyle="/i.test(res.text)) faults.push('a style attribute in the markup');
+  if (/<[a-z][^>]*\son[a-z]+="/i.test(res.text)) faults.push('an event handler in the markup');
+  return { nonce, faults };
+}
+{
+  // Pages built ahead, the application's shell, and the page for an address that does not exist.
+  const pages = ['/', '/ta', '/pricing', '/sign-in', '/app', '/app/purchases', '/no-such-page'];
+  const nonces = new Set();
+  for (const page of pages) {
+    const res = await request(page, { headers: english });
+    const { nonce, faults } = policyFaults(res);
+    check(`${page}: scripts and styles run only from this site's files or with this request's nonce`, faults.length === 0, faults.join('; '));
+    if (nonce) nonces.add(nonce);
+  }
+  check('every request gets a nonce of its own', nonces.size === pages.length, `${nonces.size} different nonces in ${pages.length} requests`);
+  check('a page carries no validator, so it cannot be answered "not modified" under another nonce', header(home, 'etag') === '' && header(home, 'last-modified') === '', `etag: ${header(home, 'etag')} last-modified: ${header(home, 'last-modified')}`);
 }
 for (const [file, type] of [
   ['/robots.txt', 'text/plain'],

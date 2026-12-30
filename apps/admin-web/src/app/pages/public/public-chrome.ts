@@ -19,7 +19,8 @@ import { publicPath, type PublicPage } from '../../core/site';
       }
     </span>
   `,
-  host: { style: 'display: contents' },
+  // In the component's stylesheet, not as a style attribute: the content policy allows no inline style (ADR-016).
+  styles: ':host { display: contents; }',
 })
 export class Brand {
   /** The small line under the name; left out where the link's name must be the product's name alone. */
