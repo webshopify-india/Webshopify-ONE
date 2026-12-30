@@ -28,7 +28,9 @@
       ],
       "@webshopify-one/inventory": ["./libs/domain/inventory/src/index.ts"],
       "@webshopify-one/purchase": ["./libs/domain/purchase/src/index.ts"],
-      "@webshopify-one/pos": ["./libs/domain/pos/src/index.ts"]
+      "@webshopify-one/pos": ["./libs/domain/pos/src/index.ts"],
+      "@webshopify-one/pos/bill": ["./libs/domain/pos/src/lib/bill.ts"],
+      "@webshopify-one/pos/testing": ["./libs/domain/pos/src/testing/shop.ts"]
     }
   },
   "exclude": ["node_modules", "tmp"]

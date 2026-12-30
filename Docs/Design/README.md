@@ -34,7 +34,7 @@ Design lives in two Claude artifacts (private to the owner until shared) with th
 
 | Area | Artboards | Status |
 | --- | --- | --- |
-| POS | Billing (done as concept), payment and change, hold and resume, returns, shift open and close, offline and attention queue, settings and printer test | 1 of 7 |
+| POS | Billing (built as a test build in `apps/pos-desktop`, WSO-006; captures in `Docs/Design/screens/pos/`; without the concept's quick keys, number pad, discount, hold and customer so far), payment and change, hold and resume, returns, shift open and close, offline and attention queue, settings and printer test | 1 of 7 |
 | Admin | Dashboard, products and import, inventory and labels, purchases, customers and kadan, GST reports, settings and users | 0 of 7 |
 | Onboarding | Signup, business setup, product import, printer wizard, domain connect | 0 of 5 |
 | Sites | Grocery, general retail and restaurant templates at phone and desktop widths | 0 of 3 |

@@ -1,8 +1,17 @@
 # Development Log
 
-Status: Living record · Owner: Founder · Last updated: 2026-12-30
+Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
+
+## 2026-12-31 — The billing screen, in its own window (WSO-006, part 2)
+
+- **What there is.** `apps/pos-desktop`: scan or search, quantity or weight, total with tax, cash, UPI and card (also in parts), change, save. Tamil and English, the whole bill by keyboard. A bill that was being made is there again after the counter is cut off.
+- **The window may ask five things and no more** (`electron/contract.ts`). It names items and quantities; prices come from the counter's store, so nothing in the window can sell at another price. It has no Node, loads nothing from outside and runs no script but its own.
+- **A lost scan, found by not believing a passing test.** One run in many showed 29 lines for 30 scans. Repeated without the probe, 10 of 24 runs lost one, nearly always silently. Cause and repair in `Technology-Benchmark-Report.md` §5.
+- **Electron's program is fetched only on purpose** (`node node_modules/electron/install.js`, in CI one step): neither an install nor the images of the live tile download it. The cache can be kept in the project with `electron_config_cache`.
+- **It is a test build and says so on the screen**: made-up goods, a fixed counter name, no sign-in, nothing sent to the cloud. Not in it yet: kadan and customers, discount, hold, quick keys, returns, weight barcodes, PIN, printing, an installer.
+- Pull request #56 (part 1) was merged into `main` on the owner's word; CI on `main` was green. No release: the live product does not use it.
 
 ## 2026-12-30 — M01 begins: a billing counter that loses no bill (WSO-006, part 1)
 

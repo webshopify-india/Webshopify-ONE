@@ -73,6 +73,8 @@
     "@vitest/ui": "^5.1.0",
     "angular-eslint": "22.6.0",
     "drizzle-kit": "^0.31.11",
+    "electron": "45.8.3",
+    "esbuild": "0.28.2",
     "eslint": "^10.9.1",
     "eslint-config-prettier": "^10.0.0",
     "eslint-plugin-playwright": "^1.6.2",

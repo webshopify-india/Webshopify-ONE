@@ -1,0 +1,340 @@
+import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import { billTotals, type BillLineInput, type Payment } from '@webshopify-one/pos/bill';
+import { formatInr, isLang, posDictionaries, translate, type Lang } from '@webshopify-one/i18n';
+import type { CounterBridge, Item } from '../../electron/contract';
+import { amountPaise, qtyMilli, qtyText, soldInParts } from './typed';
+
+interface ShownLine {
+  item: Item;
+  qtyMilli: number;
+}
+type Mode = Payment['mode'] & ('cash' | 'upi' | 'card');
+const MODES: ReadonlyArray<{ mode: Mode; key: string }> = [{ mode: 'cash', key: 'F6' }, { mode: 'upi', key: 'F7' }, { mode: 'card', key: 'F8' }];
+
+/**
+ * The billing screen. One field takes everything: a scan, a name, a quantity, an amount; the keyboard never has to be
+ * left for the mouse. What is typed goes through one queue, so that scans faster than the screen stay in their order.
+ */
+@Component({
+  selector: 'ws-billing',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(document:keydown)': 'key($event)' },
+  templateUrl: './billing.html',
+  styleUrl: './billing.scss',
+})
+export class BillingScreen implements OnInit {
+  private readonly counter = inject(DOCUMENT).defaultView?.counter as CounterBridge;
+  private readonly page = inject(DOCUMENT);
+  private readonly field = viewChild<ElementRef<HTMLInputElement>>('field');
+  protected readonly modes = MODES;
+
+  protected readonly lang = signal<Lang>(startLang());
+  protected readonly name = signal('');
+  private readonly roundToRupee = signal(true);
+  protected readonly waiting = signal(0);
+  protected readonly lines = signal<ShownLine[]>([]);
+  protected readonly at = signal(0);
+  protected readonly found = signal<Item[]>([]);
+  protected readonly foundAt = signal(0);
+  /** An item whose quantity is being asked: a new one, or the line at that place. */
+  protected readonly asking = signal<{ item: Item; line: number | null } | null>(null);
+  protected readonly paying = signal<Mode | null>(null);
+  protected readonly payments = signal<Payment[]>([]);
+  protected readonly typed = signal('');
+  protected readonly notice = signal<{ kind: 'error' | 'done' | 'info'; text: string; change?: number } | null>(null);
+  /** Codes and names that were not found. They stay until Esc: the next good scan must not hide that an item is not on the bill. */
+  protected readonly missed = signal<string[]>([]);
+  protected readonly busy = signal(false);
+  private queue: Promise<void> = Promise.resolve();
+  private searchNo = 0;
+  /** The text the shown items were found for: Enter on newer text must not take one of them. */
+  private foundFor = '';
+  /** Told when the question for a quantity is answered or dropped: scans behind it wait. */
+  private answered: (() => void) | null = null;
+
+  protected readonly totals = computed(() => billTotals(this.lines().map(lineOf), this.roundToRupee()));
+  protected readonly duePaise = computed(() => this.totals().grandPaise - this.payments().reduce((n, p) => n + p.amountPaise, 0));
+  /** What goes back to the buyer for the cash typed; null while there is none to give. */
+  protected readonly changePaise = computed(() => {
+    const got = amountPaise(this.typed());
+    return this.paying() === 'cash' && got !== null && got >= this.duePaise() ? got - this.duePaise() : null;
+  });
+  protected readonly ask = computed(() => {
+    const asking = this.asking();
+    if (asking) return this.t('qty.ask', { unit: this.unit(asking.item), name: this.nameOf(asking.item) });
+    return this.paying() ? this.t('tendered') : this.t('findShort');
+  });
+
+  constructor() {
+    effect(() => {
+      this.page.documentElement.lang = this.lang();
+      this.page.defaultView?.localStorage.setItem('wso.lang', this.lang());
+    });
+    // The field is always ready: whatever was clicked, the next scan lands in it.
+    effect(() => {
+      for (const changed of [this.lines, this.paying, this.asking, this.notice, this.lang, this.busy]) changed();
+      untracked(() => queueMicrotask(() => this.focus()));
+    });
+  }
+
+  async ngOnInit(): Promise<void> {
+    const s = await this.counter.state().catch(() => null);
+    if (!s) return this.stopped();
+    this.name.set(s.counter);
+    this.roundToRupee.set(s.roundToRupee);
+    this.waiting.set(s.waiting);
+    if (s.draft.length > 0) {
+      this.lines.set(s.draft);
+      this.at.set(s.draft.length - 1);
+      this.notice.set({ kind: 'info', text: this.t('recovered') });
+    }
+  }
+
+  protected t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, this.lang(), key, params);
+  protected inr = (paise: number) => formatInr(paise / 100);
+  protected nameOf(item: Item): string {
+    return this.lang() === 'ta' && item.nameTa ? item.nameTa : item.name;
+  }
+  protected otherName(item: Item): string | null {
+    return this.lang() === 'ta' ? (item.nameTa ? item.name : null) : item.nameTa;
+  }
+  protected unit(item: Item): string {
+    return this.t(`unit.${item.unit}`);
+  }
+  protected qty(line: ShownLine): string {
+    return qtyText(line.qtyMilli);
+  }
+  protected totalOf = (line: ShownLine) => this.inr(billTotals([lineOf(line)], false).grandPaise);
+
+  protected switchLang(): void {
+    this.lang.update((l) => (l === 'ta' ? 'en' : 'ta'));
+  }
+
+  // ---- what is typed ----
+
+  protected type(value: string): void {
+    this.typed.set(value);
+    if (this.notice()?.kind === 'error') this.notice.set(null);
+    if (this.asking() || this.paying()) return;
+    // A name is looked for as it is typed; a barcode only when it is whole.
+    const no = ++this.searchNo;
+    if (!/\p{L}/u.test(value)) return this.found.set([]);
+    void this.counter.search(value).then((items) => {
+      if (no !== this.searchNo) return;
+      this.found.set(items);
+      this.foundFor = value.trim();
+      this.foundAt.set(0);
+    }, () => this.stopped());
+  }
+
+  /** Enter: whatever the field holds is taken away at once and dealt with after what came before it. */
+  protected enter(): void {
+    const value = this.typed().trim();
+    const chosen = this.foundFor === value ? this.found()[this.foundAt()] : undefined;
+    if (this.paying()) return void this.pay();
+    const asking = this.asking();
+    if (asking) return this.answerQty(asking, value);
+    if (!value) return;
+    this.clearField();
+    if (chosen) return this.add(chosen);
+    // A question that fails is said, and does not hold up the scans behind it.
+    this.queue = this.queue.then(async () => {
+      const item = (await this.counter.scan(value)) ?? only(/\p{L}/u.test(value) ? await this.counter.search(value) : []);
+      if (item) {
+        this.missed.update((all) => all.filter((m) => m !== value));
+        this.add(item);
+        if (this.asking()) await new Promise<void>((done) => (this.answered = done));
+      }
+      else this.missed.update((all) => [...all.filter((m) => m !== value), value]);
+    }).catch(() => this.stopped());
+  }
+
+  /** Taken from the list with the mouse. */
+  protected choose(item: Item): void {
+    this.clearField();
+    this.add(item);
+  }
+
+  /** Never touches the field: when a scan is answered, the first digits of the next one are already in it. */
+  private add(item: Item): void {
+    this.notice.set(null);
+    if (soldInParts(item.unit)) return this.asking.set({ item, line: null });
+    // The same packet again is one more of it.
+    const same = this.lines().findIndex((l) => l.item.variantId === item.variantId);
+    if (same >= 0) {
+      this.lines.update((all) => all.map((l, i) => (i === same ? { ...l, qtyMilli: l.qtyMilli + 1000 } : l)));
+      this.at.set(same);
+    } else this.append({ item, qtyMilli: 1000 });
+    this.keep();
+  }
+
+  private answerQty(asking: { item: Item; line: number | null }, value: string): void {
+    const qty = qtyMilli(value, asking.item.unit);
+    if (qty === null) return this.notice.set({ kind: 'error', text: this.t('qty.wrong', { unit: this.unit(asking.item) }) });
+    this.notice.set(null);
+    if (asking.line === null) this.append({ item: asking.item, qtyMilli: qty });
+    else this.lines.update((all) => all.map((l, i) => (i === asking.line ? { ...l, qtyMilli: qty } : l)));
+    this.endAsking();
+    this.clearField();
+    this.keep();
+  }
+
+  private append(line: ShownLine): void {
+    this.lines.update((all) => [...all, line]);
+    this.at.set(this.lines().length - 1);
+  }
+
+  /** The bill as it stands goes to the disk: a power cut loses no line. */
+  private keep(): void {
+    void this.counter.draft(this.lines().map(({ item, qtyMilli: qty }) => ({ variantId: item.variantId, qtyMilli: qty }))).catch(() => this.stopped());
+  }
+
+  /** The store did not answer: nothing on this screen can be trusted to be kept. */
+  private stopped(): void {
+    this.notice.set({ kind: 'error', text: this.t('stopped') });
+  }
+
+  // ---- the keys ----
+
+  protected key(event: KeyboardEvent): void {
+    const act = this.actionFor(event);
+    if (!act) return;
+    event.preventDefault();
+    if (!this.busy()) act();
+  }
+
+  /** What was scanned before the key belongs to the bill. */
+  private afterScans(work: () => void): void {
+    this.queue = this.queue.then(work);
+  }
+
+  private actionFor(event: KeyboardEvent): (() => void) | null {
+    const idle = !this.asking() && !this.paying();
+    const mode = MODES.find((m) => m.key === event.key)?.mode;
+    if (mode) return this.lines().length > 0 && !this.asking() ? () => this.afterScans(() => this.startPaying(mode)) : null;
+    switch (event.key) {
+      case 'Enter': return (event.target as HTMLElement).tagName === 'BUTTON' ? null : () => this.enter();
+      case 'Escape': return () => this.back();
+      case 'F1': return () => this.back();
+      case 'F2': return idle ? () => this.afterScans(() => this.askQty()) : null;
+      case 'F10': return () => (this.paying() ? void this.pay() : this.afterScans(() => this.startPaying('cash')));
+      case 'Delete': return idle && !this.typed() ? () => this.afterScans(() => this.remove()) : null;
+      case 'ArrowDown': return () => this.move(1);
+      case 'ArrowUp': return () => this.move(-1);
+      default: return null;
+    }
+  }
+
+  private move(by: number): void {
+    const within = (n: number, length: number) => Math.max(0, Math.min(length - 1, n));
+    if (this.found().length > 0) this.foundAt.update((n) => within(n + by, this.found().length));
+    else if (!this.paying() && !this.asking()) this.at.update((n) => within(n + by, this.lines().length));
+  }
+
+  protected askQty(): void {
+    const line = this.lines()[this.at()];
+    if (!line) return;
+    this.clearField();
+    this.asking.set({ item: line.item, line: this.at() });
+  }
+
+  protected remove(): void {
+    if (!this.lines()[this.at()]) return;
+    this.lines.update((all) => all.filter((_, i) => i !== this.at()));
+    this.at.update((n) => Math.max(0, Math.min(n, this.lines().length - 1)));
+    this.keep();
+  }
+
+  private endAsking(): void {
+    this.asking.set(null);
+    this.answered?.();
+    this.answered = null;
+  }
+
+  protected back(): void {
+    this.endAsking();
+    this.paying.set(null);
+    this.payments.set([]);
+    this.missed.set([]);
+    this.clearField();
+    if (this.notice()?.kind === 'error') this.notice.set(null);
+  }
+
+  // ---- the money ----
+
+  protected startPaying(mode: Mode): void {
+    if (this.lines().length === 0 || this.asking()) return;
+    this.paying.set(mode);
+    this.found.set([]);
+    this.notice.set(null);
+    // Cash is counted; a card or UPI is asked for what is still to come.
+    this.fill(mode === 'cash' ? '' : (this.duePaise() / 100).toFixed(2));
+    this.field()?.nativeElement.select();
+  }
+
+  /** Enter or F10 while paying: a part leaves the rest to come, the whole ends the bill. */
+  protected async pay(): Promise<void> {
+    const mode = this.paying();
+    if (!mode || this.busy()) return;
+    const due = this.duePaise();
+    const typed = this.typed().trim();
+    // Nothing typed for cash means the exact amount was handed over.
+    const got = typed === '' && mode === 'cash' ? due : amountPaise(typed);
+    if (got === null || got <= 0) return this.notice.set({ kind: 'error', text: this.t('amount.wrong') });
+    if (mode !== 'cash' && got > due) return this.notice.set({ kind: 'error', text: this.t('amount.much') });
+    const payments = [...this.payments(), { mode, amountPaise: Math.min(got, due) }];
+    if (got < due) {
+      this.payments.set(payments);
+      this.startPaying(mode === 'cash' ? 'upi' : 'cash');
+      return;
+    }
+    this.busy.set(true);
+    try {
+      const result = await this.counter.save(this.lines().map(({ item, qtyMilli: qty }) => ({ variantId: item.variantId, qtyMilli: qty })), payments);
+      if (!result.ok) {
+        const known = ['ABOVE_MRP', 'ITEM_GONE', 'PAYMENT_TOTAL'].find((p) => (result.problems as string[]).includes(p));
+        this.back();
+        return this.notice.set({ kind: 'error', text: this.t(`problem.${known ?? 'other'}`) });
+      }
+      this.lines.set([]);
+      this.at.set(0);
+      this.back();
+      this.waiting.set(result.waiting);
+      this.notice.set({ kind: 'done', text: this.t('saved', { number: result.number }), change: got - Math.min(got, due) });
+    } catch {
+      this.back();
+      this.notice.set({ kind: 'error', text: this.t('problem.other') });
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** At once in the field itself, not when the screen is drawn next: what is typed before that would be mixed with it. */
+  private fill(text: string): void {
+    const field = this.field()?.nativeElement;
+    if (field) field.value = text;
+    this.typed.set(text);
+  }
+
+  private clearField(): void {
+    this.fill('');
+    this.found.set([]);
+    this.searchNo++;
+  }
+
+  private focus(): void {
+    this.field()?.nativeElement.focus();
+  }
+}
+
+function lineOf({ item, qtyMilli: qty }: ShownLine): BillLineInput {
+  return { variantId: item.variantId, name: item.name, hsnCode: item.hsnCode, qtyMilli: qty, pricePaise: item.pricePaise, mrpPaise: item.mrpPaise, discountPaise: 0, ratePercent: item.ratePercent, cessPercent: item.cessPercent };
+}
+
+const only = (items: Item[]): Item | null => (items.length === 1 ? items[0] : null);
+
+function startLang(): Lang {
+  const kept = localStorage.getItem('wso.lang');
+  return isLang(kept) ? kept : navigator.languages.some((l) => l.startsWith('ta')) ? 'ta' : 'en';
+}
