@@ -45,7 +45,7 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 
 ## Next steps
 
-Tasks in `TASKS.md` on 2026-12-30: 49 in all; 24 completed (confirmed by the owner on 2026-12-30), 12 delivered and waiting for the owner's review, 1 ready to start (WSO-036, which needs a host name for staging), 7 blocked on a decision or on hardware, 5 in the backlog; none half-done.
+Tasks in `TASKS.md` on 2026-12-30: 50 in all; 24 completed (confirmed by the owner on 2026-12-30), 13 delivered and waiting for the owner's review, 1 ready to start (WSO-036, which needs a host name for staging), 7 blocked on a decision or on hardware, 5 in the backlog; none half-done.
 
 **For the owner**
 
@@ -65,7 +65,7 @@ Tasks in `TASKS.md` on 2026-12-30: 49 in all; 24 completed (confirmed by the own
 1. In M06 nothing is left that can be built without a decision or hardware: the food part of the pack label waits for OD-032, and label printers in their own language with the scan on two scanner models wait for the hardware of the M01 benchmark (WSO-045). Small things found on the way: exemptions and a remembered maker on the pack label (ISS-068), scale codes in the import file (ISS-064).
 2. From the security baseline's open items: fence people's records by shop (ISS-042); make references between a shop's tables carry the shop, as batches now do (ISS-048); consider holding the fence between branches in the database too (ISS-057); make the restore drill independent of the live database (ISS-039); image scanning and a package list per image (ISS-044); update the build and test tools past their advisories (ISS-043).
 3. Done with WSO-049: every field error in the reader's language (ISS-052).
-3a. Keep cost prices from roles that should not see them: today every member's screens and API answers carry them (ISS-060). Needs the owner's word on which roles may see what an item cost.
+3a. Done with WSO-050: cost prices only for owner, manager and accountant (OD-034).
 4. Measure the remaining lists (people, counters, suppliers, purchases) at laptop width in Tamil, as the product, stock and expiry lists are now measured (ISS-053).
 5. Read CGST Act s.16(1) from an official site and close ISS-037.
 

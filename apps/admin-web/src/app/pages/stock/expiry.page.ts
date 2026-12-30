@@ -56,16 +56,20 @@ const WINDOWS = [0, 7, 30, 60, 90];
             <span class="stat__label">{{ t('expiry.summary.expired') }}</span>
             <span class="stat__value num" [class.stat__value--alarm]="v.expired.batches > 0">{{ v.expired.batches }}</span>
             <span class="stat__note">
-              {{ t('expiry.atCost', { amount: inr(v.expired.value) }) }}
-              @if (v.expired.unvalued > 0) { · {{ t('expiry.unvalued', { count: v.expired.unvalued }) }} }
+              @if (seesCost()) {
+                {{ t('expiry.atCost', { amount: inr(v.expired.value) }) }}
+                @if (v.expired.unvalued > 0) { · {{ t('expiry.unvalued', { count: v.expired.unvalued }) }} }
+              }
             </span>
           </article>
           <article class="ws-card stat">
             <span class="stat__label">{{ t('expiry.summary.expiring') }}</span>
             <span class="stat__value num">{{ v.expiring.batches }}</span>
             <span class="stat__note">
-              {{ t('expiry.atCost', { amount: inr(v.expiring.value) }) }}
-              @if (v.expiring.unvalued > 0) { · {{ t('expiry.unvalued', { count: v.expiring.unvalued }) }} }
+              @if (seesCost()) {
+                {{ t('expiry.atCost', { amount: inr(v.expiring.value) }) }}
+                @if (v.expiring.unvalued > 0) { · {{ t('expiry.unvalued', { count: v.expiring.unvalued }) }} }
+              }
             </span>
           </article>
         </section>
@@ -81,7 +85,9 @@ const WINDOWS = [0, 7, 30, 60, 90];
               <th scope="col">{{ t('stock.batch') }}</th>
               <th scope="col">{{ t('stock.expiry') }}</th>
               <th scope="col" class="is-numeric">{{ t('stock.onHand') }}</th>
-              <th scope="col" class="is-numeric hide-md">{{ t('expiry.value') }}</th>
+              @if (seesCost()) {
+                <th scope="col" class="is-numeric hide-md">{{ t('expiry.value') }}</th>
+              }
               <th scope="col"><span class="visually-hidden">{{ t('expiry.writeOff') }}</span></th>
             </tr>
           </thead>
@@ -98,7 +104,9 @@ const WINDOWS = [0, 7, 30, 60, 90];
                   <span class="ws-pill" [class.ws-pill--danger]="r.state === 'expired'" [class.ws-pill--pending]="r.state === 'expiring'">{{ words(r.daysLeft) }}</span>
                 </td>
                 <td class="is-numeric one-line"><strong class="num">{{ r.onHandText }}</strong> <span class="unit">{{ unitName(r) }}</span></td>
-                <td class="is-numeric num hide-md">{{ r.value === null ? '—' : inr(r.value) }}</td>
+                @if (seesCost()) {
+                  <td class="is-numeric num hide-md">{{ r.value === null ? '—' : inr(r.value) }}</td>
+                }
                 <td class="is-numeric act">
                   @if (canAdjust() && r.state === 'expired') {
                     <button type="button" class="ws-btn ws-btn--ghost" (click)="ask(r)">{{ t('expiry.writeOff') }}</button>
@@ -170,6 +178,7 @@ export class ExpiryPage {
   /** The batch whose write-off is being confirmed. */
   protected readonly asking = signal<string | null>(null);
   protected readonly note = signal('');
+  protected readonly seesCost = this.session.seesCost;
   protected readonly isOwner = computed(() => this.session.selected()?.role === 'owner');
   protected readonly canAdjust = computed(() => ['owner', 'manager'].includes(this.session.selected()?.role ?? ''));
   protected readonly windows = computed(() => {

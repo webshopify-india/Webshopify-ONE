@@ -45,6 +45,8 @@ export class SessionStore {
     const id = this.selectedOrgId();
     return this.memberships().find((m) => m.orgId === id) ?? null;
   });
+  /** Whether cost prices are shown to this person: the API sends them to no one else (`catalogue.cost.view`). */
+  readonly seesCost = computed(() => ['owner', 'manager', 'accountant'].includes(this.selected()?.role ?? ''));
   /** The selected organisation's plan and what the account may do right now (ADR-012). */
   readonly account = signal<AccountView | null>(null);
 

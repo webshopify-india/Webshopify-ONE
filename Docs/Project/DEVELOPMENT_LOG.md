@@ -4,13 +4,22 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-30 — Cost prices only for those who may see them (WSO-050)
+
+- **What it was.** Every member of a shop could read every cost price through the API, and the screens showed values at cost to the counter (ISS-060).
+- **How.** A permission, `catalogue.cost.view` (owner, manager, accountant: OD-034), and one interceptor over the catalogue and inventory controllers that sets every cost in an answer to null for anyone without it. Set over the whole controller, so a new route is covered from its first day.
+- **Proved by walking every road.** A test reads the GET routes out of the controllers' source, calls each as every role, and looks for costs by name and for the figures themselves. A route added later fails the test until it is given an address in it.
+- **Counts were safe already:** a count shows its differences only to those who review it.
+- **Known edge.** Null also means "no cost is known"; the screens go by the role to tell the two apart. A challan printed by staff carries no value.
+- **Not on the live site.** The release applies migration 0015 (two rows in `core.role_permission`).
+
 ## 2026-12-30 — What the API refuses at a field is said in Tamil (WSO-049)
 
 - **What it was.** Field errors came from the API in English and stood so on Tamil screens (ISS-052).
 - **How.** One table holds the Tamil, with the API's own sentence as the key, and `ApiService` looks it up once for every answer; no screen and no API route had to change its errors. A summary names the field in words ("வரி 2, அளவு") and no longer by its name in the code, in English as well.
 - **What keeps it whole.** A test reads the API's source with the TypeScript parser, collects every sentence that can stand at a field, and fails for one without Tamil. On its first run it found nine that my own search had missed.
 - **The price of it.** Changing an English sentence in the API means changing the key. The same test says so.
-- **Not on the live site.** No database change.
+- **On the live site** since the same day, version `2026.12.30-48c5b9b`, on the owner's word. Going back: `node scripts/deploy/release.mjs --no-build --version 2026.12.30-a8465f7`.
 
 ## 2026-12-30 — The tasks are on the project board
 

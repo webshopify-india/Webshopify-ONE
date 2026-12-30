@@ -41,7 +41,9 @@ import type { BranchName, TransferSummary } from './transfer.types';
               <th scope="col">{{ t('transfers.col.branch') }}</th>
               <th scope="col" class="hide-sm">{{ t('transfers.col.sent') }}</th>
               <th scope="col" class="is-numeric hide-md">{{ t('transfers.col.items') }}</th>
-              <th scope="col" class="is-numeric hide-md">{{ t('transfers.col.value') }}</th>
+              @if (seesCost()) {
+                <th scope="col" class="is-numeric hide-md">{{ t('transfers.col.value') }}</th>
+              }
               <th scope="col">{{ t('transfers.col.status') }}</th>
             </tr>
           </thead>
@@ -57,7 +59,9 @@ import type { BranchName, TransferSummary } from './transfer.types';
                   }
                 </td>
                 <td class="is-numeric num hide-md">{{ r.lines }}</td>
-                <td class="is-numeric num hide-md">{{ inr(r.value) }}</td>
+                @if (seesCost()) {
+                  <td class="is-numeric num hide-md">{{ inr(r.value) }}</td>
+                }
                 <td>
                   <span class="ws-pill" [class.ws-pill--pending]="r.status === 'in_transit'" [class.ws-pill--online]="r.status === 'received'" [class.ws-pill--muted]="r.status === 'cancelled'">{{ t('transfers.status.' + r.status) }}</span>
                 </td>
@@ -87,6 +91,7 @@ export class TransfersPage {
   protected readonly loading = signal(true);
   protected readonly error = signal<string | null>(null);
   /** Sending changes stock: owners and managers, when there is another branch to send to. The API enforces the same. */
+  protected readonly seesCost = this.session.seesCost;
   protected readonly canSend = computed(() => ['owner', 'manager'].includes(this.session.selected()?.role ?? '') && this.destinations().length > 0);
 
   protected t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
