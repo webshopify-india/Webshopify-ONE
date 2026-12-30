@@ -1,6 +1,7 @@
 import { posDictionaries, translate, type Lang } from '@webshopify-one/i18n';
 import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { createServer, type AddressInfo } from 'node:net';
 import path from 'node:path';
 import type {} from '../counter/contract';
@@ -19,6 +20,19 @@ async function start(lang: Lang, ...more: string[]): Promise<Page> {
   if ((await page.evaluate(() => document.documentElement.lang)) !== lang) await page.getByRole('button', { name: lang === 'ta' ? 'தமிழ்' : 'English', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', lang);
   return page;
+}
+
+/** What reaches past the right edge, as the window is and at the least width it can be given. */
+async function pastTheEdge(page: Page): Promise<string[]> {
+  const out = () => page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('body *')).filter((el) => el.getBoundingClientRect().right > innerWidth + 1).map((el) => `${innerWidth}: ${el.tagName}.${el.className}`));
+  const size = (width: number) => app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setContentSize(w, 700), width);
+  const [before, now] = [await page.evaluate(() => innerWidth), await out()];
+  await size(1024);
+  await page.waitForFunction(() => innerWidth <= 1024);
+  const narrow = await out();
+  await size(before);
+  await page.waitForFunction((w) => innerWidth === w, before);
+  return [...now, ...narrow];
 }
 
 /** Pictures for Docs/Design/screens/pos. They check nothing, and CI's machine cannot always draw one. */
@@ -51,11 +65,14 @@ for (const lang of ['ta', 'en'] as const) {
       await keys.type(text);
       await keys.press('Enter');
     };
-    const wide = () => page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('body *')).filter((el) => el.getBoundingClientRect().right > innerWidth + 1).length);
     await expect(field).toBeFocused();
     // The list reaches down to the keys, with a message above it or without.
-    const list = () => page.locator('.lines').evaluate((el) => el.getBoundingClientRect().height);
-    expect(await list()).toBeGreaterThan(400);
+    const [gapToKeys, gapBelow] = await page.evaluate(() => {
+      const [list, keys] = ['.lines', '.keys'].map((s) => (document.querySelector(s) as HTMLElement).getBoundingClientRect());
+      return [keys.top - list.bottom, innerHeight - keys.bottom];
+    });
+    expect(gapToKeys).toBeLessThan(20);
+    expect(gapBelow).toBeLessThan(24);
 
     // Soap by barcode, twice: one line of two. Item 13 costs 500 + 13 × 7919 mod 90,000 = 13,447 paise.
     await send(code(13));
@@ -91,7 +108,7 @@ for (const lang of ['ta', 'en'] as const) {
     await send('3');
     await expect(lines.first()).toContainText(rupees(3 * 13_447));
     await capture(page, `bill-${lang}`);
-    expect(await wide()).toBe(0);
+    expect(await pastTheEdge(page)).toEqual([]);
     await keys.press('ArrowDown');
     await keys.press('Delete');
     await expect(lines).toHaveCount(1);
@@ -109,6 +126,7 @@ for (const lang of ['ta', 'en'] as const) {
     await keys.type('500');
     await expect(page.getByTestId('change')).toHaveText('₹200.00');
     await capture(page, `pay-${lang}`);
+    expect(await pastTheEdge(page)).toEqual([]);
     await keys.press('F10');
     await expect(notice).toContainText(t('saved', { number: 'ITST1/27/000001' }));
     await expect(notice).toContainText(`${t('change')}: ₹200.00`);
@@ -222,7 +240,7 @@ test('a bill that was being made is there again after the counter is cut off, an
   await expect(page.getByTestId('line')).toHaveCount(0);
 });
 
-test('the window reaches the counter by its seven questions and nothing else', async () => {
+test('the window reaches the counter by its eleven questions and nothing else', async () => {
   const page = await start('en');
   const seen = await page.evaluate(async () => {
     const out: Record<string, unknown> = { bridge: Object.keys(window.counter).sort(), node: typeof (window as unknown as { require?: unknown }).require, process: typeof (window as unknown as { process?: unknown }).process };
@@ -233,11 +251,14 @@ test('the window reaches the counter by its seven questions and nothing else', a
     out['mode'] = await refused(() => window.counter.save([{ variantId: 'V0000013', qtyMilli: 1000 }], [{ mode: 'kadan', amountPaise: 13_400 }]));
     out['gone'] = await window.counter.save([{ variantId: 'nothing', qtyMilli: 1000 }], []);
     out['outside'] = await refused(() => fetch('app://counter/..%2F..%2F..%2Fpackage.json'));
+    // A file is no printer the window may name: it could write anywhere.
+    out['file'] = await window.counter.usePrinter({ address: 'file:/tmp/x', paper: 80 });
+    out['printer'] = (await window.counter.setup()).printer.address;
     out['bills'] = (await window.counter.state()).waiting;
     return out;
   });
   expect(seen).toEqual({
-    bridge: ['draft', 'print', 'receipt', 'save', 'scan', 'search', 'state'], node: 'undefined', process: 'undefined', web: 'refused',
+    bridge: ['draft', 'print', 'printTest', 'receipt', 'save', 'scan', 'search', 'setup', 'state', 'testPage', 'usePrinter'], file: false, printer: null, node: 'undefined', process: 'undefined', web: 'refused',
     price: { ok: false, problems: ['PAYMENT_TOTAL'] }, lines: 'refused', mode: 'refused', gone: { ok: false, problems: ['ITEM_GONE'] }, outside: 'refused', bills: 0,
   });
 });
@@ -351,4 +372,166 @@ test('a shop under composition asks for no tax, and a large bill is refused unti
   await expect(page.getByTestId('notice')).toHaveText(translate(posDictionaries, 'en', 'problem.RECIPIENT'));
   await expect(page.getByTestId('line')).toHaveCount(1);
   await expect(page.getByTestId('waiting')).toHaveText('Bills waiting for the cloud: 1');
+});
+
+/** A stand-in for a printer on the network: each receipt it was sent. */
+async function networkPrinter() {
+  const jobs: Buffer[] = [];
+  const server = createServer({ allowHalfOpen: true }, (socket) => {
+    const parts: Buffer[] = [];
+    socket.on('data', (d) => parts.push(d)).on('end', () => {
+      jobs.push(Buffer.concat(parts));
+      socket.end();
+    });
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  return { jobs, port: (server.address() as AddressInfo).port, stop: () => new Promise((done) => server.close(done)) };
+}
+
+for (const lang of ['ta', 'en'] as const) {
+  test(`the printer is chosen without the mouse, tried, kept, and the bill waits meanwhile (${lang})`, async () => {
+    const t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, lang, key, params);
+    const printer = await networkPrinter();
+    try {
+      let page = await start(lang);
+      const keys = page.keyboard;
+      await keys.type(`${code(13)}\n`);
+      await expect(page.getByTestId('line')).toHaveCount(1);
+      // F9 without a printer says where to set one.
+      await keys.press('F9');
+      await expect(page.getByTestId('notice')).toHaveText(t('print.none'));
+      await keys.press('F12');
+      const radio = (key: string) => page.getByRole('radio', { name: t(key), exact: true });
+      await expect(radio('setup.none')).toBeChecked();
+      await expect(radio('setup.none')).toBeFocused();
+      // The keys of the bill do nothing here.
+      await keys.press('F10');
+      await keys.press('Delete');
+      // Up from "none" to the network, then to its address; a barcode scanned here is no address.
+      await keys.press('ArrowUp');
+      await expect(radio('setup.network')).toBeChecked();
+      // Seen first, as a person would: a Tab within the same frame would pass it by.
+      await expect(page.locator('#address')).toBeVisible();
+      await keys.press('Tab');
+      await expect(page.locator('#address')).toBeFocused();
+      const told = page.getByTestId('told');
+      await keys.type(`${code(13)}\n`);
+      await expect(told).toHaveText(t('setup.wrong'));
+      await page.locator('#address').fill('');
+      await keys.type(`127.0.0.1:${printer.port}`);
+      await keys.press('Tab');
+      await expect(page.getByRole('radio', { name: t('setup.mm', { mm: 80 }) })).toBeFocused();
+      await keys.press('ArrowDown');
+      await keys.press('Tab');
+      await keys.press('Tab');
+      await expect(page.getByRole('button', { name: t('setup.test') })).toBeFocused();
+      await keys.press('Enter');
+      await expect(told).toHaveText(t('setup.printed'));
+      await capture(page, `printer-${lang}`);
+      expect(await pastTheEdge(page)).toEqual([]);
+      const tried = readPrinter(printer.jobs[0], 32);
+      expect([tried.drawer, tried.cuts, tried.dotsAcross]).toEqual([0, 1, lang === 'ta' ? 384 : 0]);
+      if (lang === 'en') expect(tried.lines.map((l) => l.text).join('\n')).toMatch(/PRINTER TEST[^]*TEST - NOT A BILL[^]*58 mm/);
+      // Back to the bill, which is as it was, and whose receipt goes to that printer.
+      await keys.press('Escape');
+      await expect(page.locator('#field')).toBeFocused();
+      await expect(page.getByTestId('line')).toHaveCount(1);
+      await expect(page.getByTestId('waiting')).toHaveText(t('waiting', { count: 0 }));
+      await keys.press('F10');
+      await keys.press('F10');
+      await expect(page.getByTestId('notice')).toContainText('ITST1/27/000001');
+      await expect.poll(() => printer.jobs.length).toBe(2);
+      // Kept for the next day.
+      await app.close();
+      page = await start(lang);
+      await page.keyboard.press('F9');
+      await expect.poll(() => printer.jobs.length).toBe(3);
+      expect(readPrinter(printer.jobs[2], 32).dotsAcross).toBe(lang === 'ta' ? 384 : 0);
+      await page.keyboard.press('F12');
+      await expect(page.locator('#address')).toHaveValue(`127.0.0.1:${printer.port}`);
+      await expect(page.getByRole('radio', { name: t('setup.mm', { mm: 58 }) })).toBeChecked();
+    } finally {
+      await printer.stop();
+    }
+  });
+}
+
+test('a printer that does not answer the test page is kept and said to be silent', async () => {
+  const printer = await networkPrinter();
+  await printer.stop();
+  const page = await start('en', `--printer=tcp:127.0.0.1:${printer.port}`);
+  await page.keyboard.press('F12');
+  await page.getByRole('button', { name: 'Save and print a test page' }).click();
+  await expect(page.getByTestId('told')).toHaveText(translate(posDictionaries, 'en', 'setup.failed'));
+});
+
+/**
+ * With real print queues of Windows, which `.github/workflows/pos-windows.yml` makes: the port of each is a file, so what
+ * the spooler passes on to a printer can be read, byte by byte. No printer is behind them.
+ */
+const queues = JSON.parse(process.env['WSO_TEST_QUEUES'] ?? 'null') as { good: string; paper: string; newer?: string; newerPaper?: string; paused: string } | null;
+test.describe('printers installed in Windows', () => {
+  test.skip(!queues, 'no print queues here');
+  test.describe.configure({ mode: 'serial' });
+  const { good, paper, newer, newerPaper, paused } = queues ?? { good: '', paper: '', paused: '' };
+  const jobsIn = (name: string) => Number(execFileSync('powershell', ['-NoProfile', '-Command', '@(Get-PrintJob -PrinterName $env:WSO_Q).Count'], { env: { ...process.env, WSO_Q: name } }).toString());
+  const choose = async (page: Page, name: string) => {
+    await page.keyboard.press('F12');
+    await page.getByRole('radio', { name: 'A printer installed in Windows' }).check();
+    await page.locator('#name').selectOption(name);
+    await page.getByRole('button', { name: 'Save and print a test page' }).click();
+  };
+  const text = (file: string) => readPrinter(receipts(file), 48).lines.map((l) => l.text).join('\n');
+  test.beforeEach(() => {
+    for (const file of [paper, newerPaper]) if (file) rmSync(file, { force: true });
+  });
+
+  test('a receipt goes through the queue as it is, in letters and as a picture', async () => {
+    const page = await start('en');
+    await choose(page, good);
+    await expect(page.getByTestId('told')).toHaveText(translate(posDictionaries, 'en', 'setup.printed'), { timeout: 15_000 });
+    await expect.poll(() => receipts(paper).length).toBeGreaterThan(0);
+    expect(text(paper)).toContain('PRINTER TEST');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'தமிழ்', exact: true }).click();
+    // The field takes keys again some 10 ms after a click: sooner than a hand, later than this program.
+    await expect(page.locator('#field')).toBeFocused();
+    rmSync(paper, { force: true });
+    await pay(page, 13, 15);
+    await expect.poll(() => receipts(paper).length, { timeout: 15_000 }).toBeGreaterThan(10_000);
+    await expect.poll(() => jobsIn(good)).toBe(0);
+    const got = readPrinter(receipts(paper), 48);
+    expect([got.dotsAcross, got.drawer, got.cuts]).toEqual([576, 1, 1]);
+    await expect(page.getByTestId('unprinted')).toHaveCount(0);
+  });
+
+  test('a driver of the newer kind passes the receipt on too', async () => {
+    test.skip(!newer, 'no such driver here');
+    const page = await start('en');
+    await choose(page, newer as string);
+    await expect(page.getByTestId('told')).toHaveText(translate(posDictionaries, 'en', 'setup.printed'), { timeout: 15_000 });
+    await expect.poll(() => receipts(newerPaper as string).length).toBeGreaterThan(0);
+    expect(text(newerPaper as string)).toContain('PRINTER TEST');
+  });
+
+  test('a receipt that stays in the queue is said, taken out, and comes once from the next printer', async () => {
+    const page = await start('en');
+    await choose(page, paused);
+    await expect(page.getByTestId('told')).toHaveText(translate(posDictionaries, 'en', 'setup.failed'), { timeout: 15_000 });
+    expect(jobsIn(paused)).toBe(0);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#field')).toBeFocused();
+    await pay(page, 13);
+    await expect(page.getByTestId('unprinted')).toContainText('ITST1/27/000001', { timeout: 15_000 });
+    expect(jobsIn(paused)).toBe(0);
+    await choose(page, good);
+    await expect(page.getByTestId('told')).toHaveText(translate(posDictionaries, 'en', 'setup.printed'), { timeout: 15_000 });
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#field')).toBeFocused();
+    rmSync(paper, { force: true });
+    await page.keyboard.press('F9');
+    await expect.poll(() => receipts(paper).length, { timeout: 15_000 }).toBeGreaterThan(0);
+    await expect(page.getByTestId('unprinted')).toHaveCount(0);
+    expect(text(paper)).toContain('ORIGINAL FOR RECIPIENT');
+  });
 });

@@ -4,6 +4,7 @@ import { billTotals, type BillLineInput, type Payment } from '@webshopify-one/po
 import { formatInr, isLang, posDictionaries, translate, type Lang } from '@webshopify-one/i18n';
 import type { CounterBridge, Item } from '../../counter/contract';
 import { drawReceipt } from './draw';
+import { PrinterSetup } from './setup';
 import { amountPaise, qtyMilli, qtyText, soldInParts } from './typed';
 
 interface ShownLine {
@@ -19,6 +20,7 @@ const MODES: ReadonlyArray<{ mode: Mode; key: string }> = [{ mode: 'cash', key: 
  */
 @Component({
   selector: 'ws-billing',
+  imports: [PrinterSetup],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:keydown)': 'key($event)' },
   templateUrl: './billing.html',
@@ -34,6 +36,8 @@ export class BillingScreen implements OnInit {
   protected readonly name = signal('');
   private readonly roundToRupee = signal(true);
   protected readonly printer = signal(false);
+  /** The printer's page is open; the bill waits behind it. */
+  protected readonly settingUp = signal(false);
   /** Saved bills whose receipt did not come, the oldest first. They stay until printed or put aside with Esc. */
   protected readonly unprinted = signal<Array<{ id: string; number: string }>>([]);
   protected readonly waiting = signal(0);
@@ -78,7 +82,7 @@ export class BillingScreen implements OnInit {
     });
     // The field is always ready: whatever was clicked, the next scan lands in it.
     effect(() => {
-      for (const changed of [this.lines, this.paying, this.asking, this.notice, this.lang, this.busy]) changed();
+      for (const changed of [this.lines, this.paying, this.asking, this.notice, this.lang, this.busy, this.field]) changed();
       untracked(() => queueMicrotask(() => this.focus()));
     });
   }
@@ -204,6 +208,7 @@ export class BillingScreen implements OnInit {
   // ---- the keys ----
 
   protected key(event: KeyboardEvent): void {
+    if (this.settingUp()) return;
     const act = this.actionFor(event);
     if (!act) return;
     event.preventDefault();
@@ -226,6 +231,7 @@ export class BillingScreen implements OnInit {
       case 'F2': return idle ? () => this.afterScans(() => this.askQty()) : null;
       case 'F9': return () => void this.printAgain();
       case 'F10': return () => (this.paying() ? void this.pay() : this.afterScans(() => this.startPaying('cash')));
+      case 'F12': return () => this.afterScans(() => this.openSetup());
       case 'Delete': return idle && !this.typed() ? () => this.afterScans(() => this.remove()) : null;
       case 'ArrowDown': return () => this.move(1);
       case 'ArrowUp': return () => this.move(-1);
@@ -274,6 +280,19 @@ export class BillingScreen implements OnInit {
     this.payments.set([]);
     this.clearField();
     if (this.notice()?.kind === 'error') this.notice.set(null);
+  }
+
+  // ---- the printer's page ----
+
+  protected openSetup(): void {
+    if (this.asking() || this.paying() || this.busy()) return;
+    this.clearField();
+    this.settingUp.set(true);
+  }
+
+  protected closeSetup(): void {
+    this.settingUp.set(false);
+    void this.counter.state().then((s) => this.printer.set(s.printer), () => this.stopped());
   }
 
   // ---- the money ----

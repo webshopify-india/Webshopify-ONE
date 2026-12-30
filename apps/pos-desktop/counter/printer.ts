@@ -1,9 +1,10 @@
 import { open } from 'node:fs/promises';
 import { connect } from 'node:net';
+import { windowsPrinter } from './windows-printer';
 
-/** Where receipts go. The one place that knows how a printer is reached (ADR-002); a Windows printer queue comes here. */
+/** Where receipts go. The one place that knows how a printer is reached (ADR-002). */
 export interface Printer {
-  /** Resolves when every byte was handed over, which is not yet a printed receipt: no paper is not noticed here. Rejects when it was not. */
+  /** Resolves when every byte was handed over, which is not yet a printed receipt: over the network no paper is not noticed. Rejects when it was not. */
   send(bytes: Uint8Array): Promise<void>;
 }
 
@@ -40,11 +41,21 @@ function toFile(path: string): Printer {
   };
 }
 
-/** `tcp:192.168.1.50`, `tcp:192.168.1.50:9100` or `file:/dev/usb/lp0`; one receipt at a time. */
+/** An address the settings screen may give: a printer of Windows by its name, or one on the network. A file is named only at the start. */
+export function isAddress(address: string): boolean {
+  if (/^queue:[^\p{Cc}]{1,220}$/u.test(address)) return true;
+  const [, host, port] = /^tcp:([^:]+)(?::(\d{1,5}))?$/.exec(address) ?? [];
+  if (!host || (port !== undefined && (Number(port) < 1 || Number(port) > 65_535))) return false;
+  // Four numbers, or a name with a letter in it: a barcode scanned into the field is neither.
+  return /^\d+(\.\d+){3}$/.test(host) ? host.split('.').every((n) => Number(n) <= 255) : /^(?=.*[a-z])[a-z\d]([a-z\d.-]*[a-z\d])?$/i.test(host);
+}
+
+/** `queue:<name in Windows>`, `tcp:192.168.1.50`, `tcp:192.168.1.50:9100` or `file:/dev/usb/lp0`; one receipt at a time. */
 export function printerAt(address: string): Printer {
-  const [, kind, rest] = /^(tcp|file):(.+)$/.exec(address) ?? [];
+  const [, kind, rest] = /^(tcp|file|queue):(.+)$/.exec(address) ?? [];
   let printer: Printer;
   if (kind === 'file') printer = toFile(rest);
+  else if (kind === 'queue') printer = windowsPrinter(rest);
   else {
     const [, host, port] = /^([^:]+)(?::(\d{1,5}))?$/.exec(rest ?? '') ?? [];
     if (kind !== 'tcp' || !host) throw new Error(`not a printer: ${address}`);
