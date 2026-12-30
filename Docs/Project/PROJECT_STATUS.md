@@ -62,6 +62,7 @@ Tasks in `TASKS.md` on 2026-12-30: 42 in all; 25 delivered and waiting for the o
 1. WSO-034: the security baseline checklist and a stricter content policy (M05 exit).
 2. Then in M06: batches and expiry (WSO-039, which builds on the batches that purchases now create), stock counts (WSO-040), transfers (WSO-041), barcodes and labels (WSO-042).
 3. Read CGST Act s.16(1) from an official site and close ISS-037.
+4. Make the restore drill independent of the live database: checksums taken with the backup and kept in its manifest (ISS-039).
 
 **Already planned**
 

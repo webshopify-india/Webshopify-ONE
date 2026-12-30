@@ -7,7 +7,7 @@ Status: In force for development and CI since 2026-12-29 (WSO-023), and in the t
 | Piece | Where | What it does |
 | --- | --- | --- |
 | Backup | `node scripts/db/backup.mjs` | `pg_dump` custom format (compressed) of the platform database, encrypted with AES-256 (openssl, PBKDF2) when `BACKUP_PASSPHRASE` is set, written to `BACKUP_DIR/<db>-<UTC stamp>.dump[.enc]` with a `.sha256` manifest. Prints one JSON line. Optional `BACKUP_UPLOAD_CMD` runs after the file is written (`$FILE` is the path). |
-| Restore drill | `node scripts/db/restore-drill.mjs [file] [--keep]` | Checks the manifest, creates `<db>_drill_<stamp>`, decrypts and `pg_restore`s into it, compares every `core` table (row count and an order-independent checksum) with the live database, drops the scratch database, prints a JSON report; exit 1 on any mismatch. |
+| Restore drill | `node scripts/db/restore-drill.mjs [file] [--keep]` | Checks the manifest, creates `<db>_drill_<stamp>`, decrypts and `pg_restore`s into it, compares every table of the application, in every schema, with the live database (row count and an order-independent checksum; since WSO-038 this covers the catalogue, stock, purchases and whatever a later migration adds, not only `core`), drops the scratch database, prints a JSON report; exit 1 on any mismatch. |
 | CI | `.github/workflows/ci.yml`, step "Backup and restore drill" | Runs both on every push against the migrated service database, so a change that breaks restore fails the build. |
 | Settings | `.env.example` | `BACKUP_DIR`, `BACKUP_PASSPHRASE`, `BACKUP_EXEC_PREFIX`, `BACKUP_TOOL_DATABASE_URL`, `BACKUP_UPLOAD_CMD`. |
 
