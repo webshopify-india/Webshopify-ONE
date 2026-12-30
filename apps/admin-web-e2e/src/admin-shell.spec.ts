@@ -348,6 +348,12 @@ async function measurePackLetters(page: Page, heightClass: string): Promise<Pack
   };
 }
 
+/** One part of an answer, made as long as `long` has it; what is no text or number there stays as it is. An empty Tamil name or GST number is filled in. */
+function swollen(long: Record<string, unknown>, key: string, part: unknown): unknown {
+  if (!(key in long)) return part;
+  return part === null || typeof part === typeof long[key] ? long[key] : part;
+}
+
 async function hydrated(page: Page): Promise<void> {
   await expect(page.locator('[ngh]')).toHaveCount(0);
 }
@@ -2405,6 +2411,68 @@ for (const lang of LANGS) {
             expect(space.right, said).toBeGreaterThanOrEqual(2);
           }
         });
+      });
+
+      test('every list fits a laptop screen in both languages: nothing in a table is pushed out of sight', async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 800 });
+        const wide: string[] = [];
+        /** Every table on the page as it stands: how many pixels of it lie outside its frame. */
+        const measure = async (what: string) => {
+          // Rows of the list itself: a table that still says "loading", or has nothing in it, fits any screen and proves nothing.
+          await expect(page.locator('.ws-table-wrap tbody tr:not(:has(td.empty))').first(), `${what}: a row`).toBeVisible();
+          await page.evaluate(() => document.fonts.ready.then(() => undefined));
+          const over = await page.locator('.ws-table-wrap').evaluateAll((frames) => frames.map((el) => el.scrollWidth - el.clientWidth));
+          wide.push(...over.filter((px) => px > 1).map((px) => `${what}: ${px} px`));
+          await expectNothingCutOff(page);
+        };
+        const opens = async (path: string, row: string | RegExp) => {
+          await page.goto(path);
+          await expect(page.getByRole('row').filter({ hasText: row }).first()).toBeVisible();
+          await measure(path);
+        };
+        await opens('/app/users', cashierName);
+        await opens('/app/terminals', /T1/);
+        await opens('/app/suppliers', typed.supplier);
+        await page.getByRole('button', { name: new RegExp(`^${t('suppliers.statement')}`) }).first().click();
+        await expect(page.getByRole('columnheader', { name: t('ledger.entry'), exact: true })).toBeVisible();
+        await measure('a supplier with the statement open');
+        await opens('/app/purchases', typed.supplier);
+        await page.locator('tbody a[href*="/app/purchases/"]').first().click();
+        await expect(page.getByRole('columnheader', { name: t('purchases.lineTotal'), exact: true })).toBeVisible();
+        await measure('a bill');
+        const bill = page.url();
+        for (const path of ['/app/branches', '/app/products', '/app/stock', '/app/expiry', '/app/counts', '/app/transfers']) {
+          await page.goto(path);
+          await measure(path);
+        }
+        // Again with what a real shop has: long names, a GST number, a bill number of sixteen characters, amounts in crores.
+        const long: Record<string, unknown> = {
+          name: 'Sri Venkateswara Wholesale Provisions and General Merchants', nameTa: 'ஸ்ரீ வெங்கடேஸ்வரா மொத்த மளிகை மற்றும் பொதுப் பொருட்கள் விற்பனையாளர்கள்',
+          supplierName: 'Sri Venkateswara Wholesale Provisions and General Merchants', supplierNameTa: 'ஸ்ரீ வெங்கடேஸ்வரா மொத்த மளிகை மற்றும் பொதுப் பொருட்கள் விற்பனையாளர்கள்',
+          gstin: '33AAPFU0939F1ZV', supplierInvoiceNo: 'SVW/2026-27/9999', dues: 12345678.9, grandTotal: 12345678.9, returnedTotal: 2345678.9, lineTotal: 12345678.9, taxableValue: 12345678.9, unitCost: 1234567.8901, balance: 12345678.9, mrp: 123456.5, sellingPrice: 123456.5,
+        };
+        const swell = (node: unknown): unknown => JSON.parse(JSON.stringify(node), function (this: unknown, key: string, part: unknown) {
+          // A unit and a tax class keep their names: they come from a fixed list, with a code and no status of their own.
+          const fixed = typeof this === 'object' && this !== null && 'code' in this && !('status' in this);
+          return [swollen(long, key, part), part][Number(fixed)];
+        });
+        await page.route(/\/api\/v1\/(users|terminals|purchases|branches|inventory|catalogue\/products)/, async (route) => {
+          const answer = await route.fetch();
+          await route.fulfill({ response: answer, json: swell(await answer.json()) as object });
+        });
+        await page.goto(bill);
+        await expect(page.getByRole('columnheader', { name: t('purchases.lineTotal'), exact: true })).toBeVisible();
+        await measure('a bill with long names and large amounts');
+        await page.getByRole('button', { name: t('returns.start'), exact: true }).click();
+        await measure('a bill with goods going back');
+        for (const path of ['/app/users', '/app/terminals', '/app/suppliers', '/app/purchases', '/app/branches', '/app/products', '/app/stock', '/app/expiry', '/app/counts', '/app/transfers']) {
+          await page.goto(path);
+          await measure(`${path} with long names and large amounts`);
+          await page.screenshot({ path: test.info().outputPath(`wide${path.split('/').join('-')}-${lang}.png`), scale: 'css' });
+        }
+        await page.unrouteAll({ behavior: 'wait' });
+        console.log(`too wide ${lang}: ${wide.length} [${wide.join('; ')}]`);
+        expect(wide).toEqual([]);
       });
 
       test('when the demo ends the shop is read-only until a plan is chosen; a paid plan restores it', async ({ page }) => {
