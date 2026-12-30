@@ -1,12 +1,13 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
-import { ITEM_PREFIXES, WEIGHED_PREFIXES, maxScaleCode, maxWeighedValue, weighedCode, weighedSale, type BarcodeScheme } from '@webshopify-one/catalogue/barcode';
+import { ITEM_PREFIXES, WEIGHED_PREFIXES, labelCode, maxScaleCode, maxWeighedValue, weighedCode, weighedSale, type BarcodeScheme } from '@webshopify-one/catalogue/barcode';
 import { formatInr } from '@webshopify-one/i18n';
 import { ApiError, ApiService } from '../../core/api.service';
 import { BarcodeComponent, barcodeWidthMm } from '../../core/barcode.component';
 import { I18nService } from '../../core/i18n.service';
+import { QrComponent, qrSideMm } from '../../core/qr.component';
 import type { ProductView } from '../products/catalogue.types';
-import { LABEL_SIDE_MM, LABEL_SIZES, MOST_LABELS, type LabelView, type SchemeView } from './label.types';
+import { LABEL_EDGE_MM, LABEL_SIDE_MM, LABEL_SIZES, MOST_LABELS, QR_MODULE_MM, type CodeKind, type LabelView, type SchemeView } from './label.types';
 
 type Kind = 'item' | 'weighed';
 type Names = 'both' | 'ta' | 'en';
@@ -57,7 +58,7 @@ function layoutOf(scheme: BarcodeScheme): Layout {
  */
 @Component({
   selector: 'ws-labels-page',
-  imports: [BarcodeComponent],
+  imports: [BarcodeComponent, QrComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ws-page">
@@ -87,6 +88,13 @@ function layoutOf(scheme: BarcodeScheme): Layout {
             </select>
           </div>
           <div class="ws-field">
+            <label class="ws-label" for="lb-code">{{ t('labels.code') }}</label>
+            <select id="lb-code" class="ws-select" (change)="setCodeKind(value($event))" aria-describedby="lb-code-help">
+              <option value="barcode" [selected]="codeKind() === 'barcode'">{{ t('labels.code.barcode') }}</option>
+              <option value="qr" [selected]="codeKind() === 'qr'">{{ t('labels.code.qr') }}</option>
+            </select>
+          </div>
+          <div class="ws-field">
             <label class="ws-label" for="lb-names">{{ t('labels.names') }}</label>
             <select id="lb-names" class="ws-select" (change)="setNames(value($event))">
               <option value="both" [selected]="names() === 'both'">{{ t('labels.names.both') }}</option>
@@ -96,9 +104,10 @@ function layoutOf(scheme: BarcodeScheme): Layout {
           </div>
         </div>
         <p class="ws-help">{{ kind() === 'item' ? t('labels.kind.itemHelp') : t('labels.kind.weighedHelp') }}</p>
+        <p id="lb-code-help" class="ws-help" data-testid="code-help">{{ codeKind() === 'qr' ? t('labels.code.qrHelp') : t('labels.code.barcodeHelp') }}</p>
       </section>
 
-      @if (kind() === 'weighed' && weighedOff()) {
+      @if (kind() === 'weighed' && codeKind() === 'barcode' && weighedOff()) {
         <p class="ws-banner ws-banner--info" data-testid="weighed-off">{{ t(canManage() ? 'labels.weighedOffManage' : 'labels.weighedOff') }}</p>
       } @else {
         @if (kind() === 'item' || !weighed()) {
@@ -140,7 +149,9 @@ function layoutOf(scheme: BarcodeScheme): Layout {
                   <tr>
                     <td>
                       <strong>{{ itemName(r.product) }}</strong>
-                      @if (r.product.barcodes[0]; as code) {
+                      @if (codeKind() === 'qr') {
+                        <div class="ws-help">{{ t('labels.qrCarries', { code: itemCode(r.product) }) }}</div>
+                      } @else if (r.product.barcodes[0]; as code) {
                         <div class="ws-help num">{{ code }}</div>
                       } @else {
                         <div class="ws-error">{{ t('labels.noBarcode') }}</div>
@@ -180,7 +191,7 @@ function layoutOf(scheme: BarcodeScheme): Layout {
               <button type="button" class="ws-btn ws-btn--ghost" (click)="weighed.set(null)">{{ t('labels.weighed.change') }}</button>
             </div>
             <div class="ws-grid">
-              <div class="ws-field">
+              <div class="ws-field" [hidden]="codeKind() === 'qr'">
                 <label class="ws-label" for="lb-scale">{{ t('labels.scaleCode') }}</label>
                 @if (canManage()) {
                   <div class="inline">
@@ -222,21 +233,41 @@ function layoutOf(scheme: BarcodeScheme): Layout {
         }
         <div class="ws-stickers" data-testid="label-sheet">
           @for (l of labels(); track l.key) {
-            <div class="ws-sticker ws-sticker--{{ size().id }}" data-testid="label">
-              <div class="ws-sticker__name">{{ l.name }}</div>
-              @if (l.second) {
-                <div class="ws-sticker__second">{{ l.second }}</div>
-              }
-              <div class="ws-sticker__code"><ws-barcode [code]="l.code" [module]="size().moduleMm" [height]="size().barsMm" /></div>
-              <div class="ws-sticker__foot">
-                <span class="ws-sticker__detail"
-                  >{{ l.detail }}@if (l.mrp) {
-                    <span class="ws-sticker__mrp">{{ l.mrp }}</span>
-                  }</span
-                >
-                <span class="ws-sticker__price">{{ l.price }}</span>
+            @if (l.codeKind === 'qr') {
+              <div class="ws-sticker ws-sticker--{{ size().id }} ws-sticker--qr" data-testid="label">
+                <div class="ws-sticker__qr"><ws-qr [code]="l.code" [module]="qrModule" /></div>
+                <div class="ws-sticker__words">
+                  <div class="ws-sticker__name">{{ l.name }}</div>
+                  @if (l.second) {
+                    <div class="ws-sticker__second">{{ l.second }}</div>
+                  }
+                  <div class="ws-sticker__foot">
+                    <span class="ws-sticker__detail"
+                      >{{ l.detail }}@if (l.mrp) {
+                        <span class="ws-sticker__mrp">{{ l.mrp }}</span>
+                      }</span
+                    >
+                    <span class="ws-sticker__price">{{ l.price }}</span>
+                  </div>
+                </div>
               </div>
-            </div>
+            } @else {
+              <div class="ws-sticker ws-sticker--{{ size().id }}" data-testid="label">
+                <div class="ws-sticker__name">{{ l.name }}</div>
+                @if (l.second) {
+                  <div class="ws-sticker__second">{{ l.second }}</div>
+                }
+                <div class="ws-sticker__code"><ws-barcode [code]="l.code" [module]="size().moduleMm" [height]="size().barsMm" /></div>
+                <div class="ws-sticker__foot">
+                  <span class="ws-sticker__detail"
+                    >{{ l.detail }}@if (l.mrp) {
+                      <span class="ws-sticker__mrp">{{ l.mrp }}</span>
+                    }</span
+                  >
+                  <span class="ws-sticker__price">{{ l.price }}</span>
+                </div>
+              </div>
+            }
           }
         </div>
         <div class="actions">
@@ -351,6 +382,9 @@ export class LabelsPage implements OnInit {
   protected readonly kind = signal<Kind>('item');
   protected readonly sizeId = signal(LABEL_SIZES[0].id);
   protected readonly names = signal<Names>('both');
+  /** Bars, which every scanner reads, or a QR code, which says more and needs a scanner that reads them. */
+  protected readonly codeKind = signal<CodeKind>('barcode');
+  protected readonly qrModule = QR_MODULE_MM;
   protected readonly view = signal<SchemeView | null>(null);
   protected readonly rows = signal<ItemRow[]>([]);
   protected readonly weighed = signal<ProductView | null>(null);
@@ -404,8 +438,9 @@ export class LabelsPage implements OnInit {
     const problem = (key: string, params?: Record<string, string | number>): WeighedState => ({ label: null, problem: { key, params } });
     const p = this.weighed();
     const scheme = this.view()?.scheme;
+    const qr = this.codeKind() === 'qr';
     if (!p || !scheme) return none;
-    if (p.variant.scaleCode === null) return problem('labels.problem.noScaleCode');
+    if (!qr && p.variant.scaleCode === null) return problem('labels.problem.noScaleCode');
     const text = this.weight().trim();
     if (!text) return none;
     const value = Number(text);
@@ -413,14 +448,25 @@ export class LabelsPage implements OnInit {
     const sale = weighedSale({ value, valueIs: 'weight' }, { sellingPrice: p.variant.sellingPrice, unitDecimals: p.unit.decimals });
     if ('error' in sale) return problem('labels.problem.fine', { decimals: p.unit.decimals });
     if (!(sale.price > 0)) return problem('labels.problem.noPrice');
-    const made = weighedCode(scheme, p.variant.scaleCode, scheme.weighedValue === 'price' ? sale.price : value);
-    if (!('code' in made)) {
-      if (made.error === 'VALUE_TOO_LARGE') return problem('labels.problem.tooLarge', { most: maxWeighedValue(scheme).toFixed(scheme.weighedDecimals) });
-      if (made.error === 'VALUE_TOO_FINE') return problem('labels.problem.fineForCode', { decimals: scheme.weighedDecimals });
-      if (made.error === 'SCALE_CODE_TOO_LONG') return problem('labels.problem.scaleCodeLong');
-      return problem('labels.problem.weight');
+    let code: string;
+    if (qr) {
+      // A QR code has room for the item's own code, the weight and the price: no scale code, no layout to set up.
+      const said = labelCode({ item: this.itemCode(p), quantity: value, price: sale.price });
+      if (said === null) return problem('labels.problem.qrTooMuch');
+      const tooLarge = this.qrProblem(said);
+      if (tooLarge) return problem(tooLarge);
+      code = said;
+    } else {
+      const made = weighedCode(scheme, p.variant.scaleCode as number, scheme.weighedValue === 'price' ? sale.price : value);
+      if (!('code' in made)) {
+        if (made.error === 'VALUE_TOO_LARGE') return problem('labels.problem.tooLarge', { most: maxWeighedValue(scheme).toFixed(scheme.weighedDecimals) });
+        if (made.error === 'VALUE_TOO_FINE') return problem('labels.problem.fineForCode', { decimals: scheme.weighedDecimals });
+        if (made.error === 'SCALE_CODE_TOO_LONG') return problem('labels.problem.scaleCodeLong');
+        return problem('labels.problem.weight');
+      }
+      code = made.code;
     }
-    const label = { ...this.namesOf(p), code: made.code, detail: `${value.toFixed(p.unit.decimals)} ${this.labelUnit(p)} × ${formatInr(p.variant.sellingPrice)}`, price: formatInr(sale.price), mrp: null };
+    const label = { ...this.namesOf(p), codeKind: this.codeKind(), code, detail: `${value.toFixed(p.unit.decimals)} ${this.labelUnit(p)} × ${formatInr(p.variant.sellingPrice)}`, price: formatInr(sale.price), mrp: null };
     return { label, problem: null };
   });
 
@@ -432,14 +478,15 @@ export class LabelsPage implements OnInit {
         if (copies === null || this.rowProblem(row) !== null) continue;
         const p = row.product;
         const mrp = p.variant.mrp !== null && p.variant.mrp !== p.variant.sellingPrice ? this.t('labels.mrp', { price: formatInr(p.variant.mrp) }) : null;
-        const base = { ...this.namesOf(p), code: p.barcodes[0], detail: p.unit.decimals > 0 ? `1 ${this.labelUnit(p)}` : p.variant.sku, price: formatInr(p.variant.sellingPrice), mrp };
+        const code = this.codeKind() === 'qr' ? this.itemCode(p) : p.barcodes[0];
+        const base = { ...this.namesOf(p), codeKind: this.codeKind(), code, detail: p.unit.decimals > 0 ? `1 ${this.labelUnit(p)}` : p.variant.sku, price: formatInr(p.variant.sellingPrice), mrp };
         for (let i = 0; i < copies; i++) out.push({ ...base, key: `${p.id}:${i}` });
       }
       return out;
     }
     const label = this.weighedState().label;
     const copies = this.copiesOf(this.weighedCopies());
-    if (label && copies !== null && !this.weighedOff()) for (let i = 0; i < copies; i++) out.push({ ...label, key: `w:${i}` });
+    if (label && copies !== null && (this.codeKind() === 'qr' || !this.weighedOff())) for (let i = 0; i < copies; i++) out.push({ ...label, key: `w:${i}` });
     return out;
   });
   protected readonly canPrint = computed(() => this.labels().length > 0 && this.labels().length <= MOST_LABELS);
@@ -475,6 +522,23 @@ export class LabelsPage implements OnInit {
     this.q.set('');
     this.found.set([]);
     this.notice.set(null);
+  }
+
+  protected setCodeKind(value: string): void {
+    this.codeKind.set(value === 'qr' ? 'qr' : 'barcode');
+    this.notice.set(null);
+  }
+
+  /** What stands for the item in a QR code: a barcode it holds, or its SKU, which every item has. */
+  protected itemCode(p: ProductView): string {
+    return p.barcodes[0] ?? p.variant.sku;
+  }
+
+  /** Why a QR code cannot be on this label, as a dictionary key, or null. */
+  private qrProblem(text: string): string | null {
+    const side = qrSideMm(text, QR_MODULE_MM);
+    if (side === null) return 'labels.problem.qrTooMuch';
+    return side > this.size().heightMm - 2 * LABEL_EDGE_MM ? 'labels.problem.qrTooLarge' : null;
   }
 
   protected setNames(value: string): void {
@@ -535,6 +599,7 @@ export class LabelsPage implements OnInit {
 
   /** Why a row prints no label, as a dictionary key, or null. */
   protected rowProblem(row: ItemRow): string | null {
+    if (this.codeKind() === 'qr') return this.qrProblem(this.itemCode(row.product)) ?? (this.copiesOf(row.copies) === null ? 'labels.problem.copies' : null);
     const code = row.product.barcodes[0];
     if (!code) return 'labels.noBarcode';
     const width = barcodeWidthMm(code, this.size().moduleMm);

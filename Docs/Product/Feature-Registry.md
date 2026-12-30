@@ -59,13 +59,13 @@ IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in t
 | F-INV-001 | Products, categories, Tamil and English names, HSN and tax class, images | R1 | P0 | AC-INV-001 |
 | F-INV-002 | Variants (size, colour) with SKU and pricing | R1 | P0 | AC-INV-001 |
 | F-INV-003 | Units and conversions; loose goods | R1 | P0 | AC-INV-002 |
-| F-INV-004 | Barcodes: EAN/UPC, internal Code 128 and EAN-13 restricted-circulation, weight-embedded scheme per store. Built in WSO-042: the shop's own numbers as EAN-13 under 04, weighed barcodes in the shop's layout, one answer to what a scanned code stands for; Code 128 is printed for a barcode that is not a number | R1 | P0 | AC-INV-003, AC-INV-015 |
+| F-INV-004 | Barcodes: EAN/UPC, internal Code 128 and EAN-13 restricted-circulation, weight-embedded scheme per store. Built in WSO-042: the shop's own numbers as EAN-13 under 04, weighed barcodes in the shop's layout, one answer to what a scanned code stands for; Code 128 is printed for a barcode that is not a number. Since WSO-046 a label may carry a QR code in the shop's own format instead (ADR-022) | R1 | P0 | AC-INV-003, AC-INV-015, AC-INV-016 |
 | F-INV-005 | Batches and expiry with FEFO suggestions, stock by batch, the expiry list and write-off | R1 | P1 | AC-INV-004, AC-INV-011, AC-INV-012 |
 | F-INV-006 | Stock ledger, adjustments with reasons, projected stock on terminals | R1 | P0 | AC-INV-005 |
 | F-INV-007 | Reorder levels and low-stock alerts | R1 | P0 | AC-INV-006 |
 | F-INV-008 | Stock count sessions: counted part by part without seeing the records, differences reviewed and posted once | R1 | P1 | AC-INV-007, AC-INV-013 |
 | F-INV-009 | CSV and Excel import with validation and sample catalogues | R1 | P0 | AC-INV-008 |
-| F-INV-010 | Label designer and printing (ZPL and Windows driver) with Legal Metrology fields for in-house packs. Built in WSO-042: item labels and weighed labels in two fixed layouts through the printer's driver. To come: the pack label with its declarations (WSO-044), ZPL and TSPL and the scan test (WSO-045); no free designer yet | R1 | P0 | AC-INV-009, AC-INV-015 |
+| F-INV-010 | Label designer and printing (ZPL and Windows driver) with Legal Metrology fields for in-house packs. Built in WSO-042: item labels and weighed labels in two fixed layouts through the printer's driver. To come: the pack label with its declarations (WSO-044), ZPL and TSPL and the scan test (WSO-045); no free designer yet. Since WSO-046 the person printing chooses a barcode or a QR code | R1 | P0 | AC-INV-009, AC-INV-015, AC-INV-016 |
 | F-INV-011 | Branch transfer: sent in one step, shown as on the way, received line by line with shortages written off, taken back while on the way, printed as a delivery challan | R1 (Retail plan) | P1 | AC-INV-010, AC-INV-014 |
 | F-INV-012 | Serial numbers, IMEI, warranty | R1.1 | P1 | — |
 | F-INV-013 | GS1 Digital Link and DataMatrix parsing (GTIN, batch, expiry) | R1 | P1 | AC-POS-001 |

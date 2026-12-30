@@ -1,4 +1,5 @@
 import { gs1CheckDigit, hasGs1CheckDigit, verifierDigit } from './check-digit';
+import { readLabelCode, type LabelFacts } from './label-code';
 
 /**
  * A shop's own barcodes (F-INV-004, AC-INV-003, ADR-021).
@@ -160,11 +161,18 @@ export type ScanReading =
   | { kind: 'plain'; code: string }
   /** A weight or price barcode: the item by its scale code, and what the barcode carries. */
   | { kind: 'weighed'; code: string; scaleCode: number; value: number; valueIs: WeighedValue }
-  /** Looks like a weight or price barcode and its verifier digit does not agree: misread or of another layout. */
-  | { kind: 'damaged'; code: string; reason: 'VERIFIER_MISMATCH' };
+  /** The QR code of one of the shop's own labels: the item's code and what else the label says. */
+  | { kind: 'label'; code: string; facts: LabelFacts }
+  /**
+   * Looks like a weight or price barcode and its verifier digit does not agree, or starts as one of the shop's
+   * labels and does not hold together: misread, cut short or of another making.
+   */
+  | { kind: 'damaged'; code: string; reason: 'VERIFIER_MISMATCH' | 'LABEL_NOT_READ' };
 
-/** Read what a scanner sent. Spaces are dropped; nothing else is corrected. */
+/** Read what a scanner sent. Spaces are dropped, except inside a label's own text; nothing else is corrected. */
 export function readScan(scheme: BarcodeScheme, scanned: string): ScanReading {
+  const label = readLabelCode(scanned.trim());
+  if (label !== null) return 'facts' in label ? { kind: 'label', code: scanned.trim(), facts: label.facts } : { kind: 'damaged', code: scanned.trim(), reason: label.error };
   const code = scanned.replace(/\s/g, '');
   if (scheme.weighedPrefix === null || !/^\d{13}$/.test(code) || !code.startsWith(scheme.weighedPrefix) || !hasGs1CheckDigit(code)) return { kind: 'plain', code };
   const item = code.slice(2, 2 + scheme.weighedItemDigits);

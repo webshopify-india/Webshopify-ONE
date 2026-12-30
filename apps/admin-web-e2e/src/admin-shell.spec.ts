@@ -106,7 +106,7 @@ function headingText(html: string): string {
 const zxingWasm = readFileSync(require.resolve('zxing-wasm/reader/zxing_reader.wasm'));
 prepareZXingModule({ overrides: { wasmBinary: zxingWasm.buffer.slice(zxingWasm.byteOffset, zxingWasm.byteOffset + zxingWasm.byteLength) as ArrayBuffer } });
 async function barcodesIn(png: Buffer): Promise<string[]> {
-  const found = await readBarcodes(png, { formats: ['EAN-13', 'EAN-8', 'Code128'], tryHarder: true });
+  const found = await readBarcodes(png, { formats: ['EAN-13', 'EAN-8', 'Code128', 'QRCode'], tryHarder: true });
   return found.filter((r) => r.isValid).map((r) => `${r.format} ${r.text}`);
 }
 
@@ -1408,18 +1408,26 @@ for (const lang of LANGS) {
               Array.from(document.querySelectorAll<HTMLElement>('.ws-sticker')).flatMap((label, n) => {
                 const box = label.getBoundingClientRect();
                 const out: string[] = [];
-                const parts = Array.from(label.children).map((el) => ({ name: String(el.getAttribute('class')), box: el.getBoundingClientRect() }));
-                for (let i = 1; i < parts.length; i++) {
-                  if (parts[i].box.top < parts[i - 1].box.bottom - 0.5) out.push(`label ${n}: ${parts[i].name} lies over ${parts[i - 1].name}`);
+                const boxes = (of: Element) => Array.from(of.children).map((el) => ({ name: String(el.getAttribute('class')), box: el.getBoundingClientRect() }));
+                // A barcode label is a pile of parts; a QR label is the code beside a pile of words.
+                const words = label.querySelector('.ws-sticker__words');
+                const pile = boxes(words ?? label);
+                for (let i = 1; i < pile.length; i++) {
+                  if (pile[i].box.top < pile[i - 1].box.bottom - 0.5) out.push(`label ${n}: ${pile[i].name} lies over ${pile[i - 1].name}`);
+                }
+                if (words) {
+                  const [code, beside] = boxes(label);
+                  if (beside.box.left < code.box.right - 0.5) out.push(`label ${n}: the words lie over the QR code`);
                 }
                 const bars = label.querySelector('svg');
-                const holder = label.querySelector('.ws-sticker__code');
+                const holder = label.querySelector('.ws-sticker__code, .ws-sticker__qr');
                 if (bars && holder && (bars.getBoundingClientRect().top < holder.getBoundingClientRect().top - 0.5 || bars.getBoundingClientRect().bottom > holder.getBoundingClientRect().bottom + 0.5)) out.push(`label ${n}: the bars reach out of their place`);
                 for (const el of Array.from(label.querySelectorAll<HTMLElement>('*'))) {
                   const r = el.getBoundingClientRect();
                   if (r.width === 0 && r.height === 0) continue;
                   if (r.left < box.left - 0.5 || r.right > box.right + 0.5 || r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5) out.push(`label ${n}: ${el.tagName.toLowerCase()}.${String(el.getAttribute('class') ?? '').split(' ')[0]} reaches past the label`);
                   if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'visible') out.push(`label ${n}: ${el.className} is cut short`);
+                  if (el.scrollHeight > el.clientHeight + 1 && getComputedStyle(el).overflowY === 'hidden' && el !== label) out.push(`label ${n}: ${el.className} is cut short below`);
                 }
                 return out;
               }),
@@ -1569,6 +1577,52 @@ for (const lang of LANGS) {
           await expectNothingCutOff(page);
           await expectNoSidewaysScroll(page);
           await page.screenshot({ path: test.info().outputPath(`38-labels-weighed-${lang}.png`), fullPage: true, scale: 'css' });
+
+          // ---- the same label with a QR code: it says the item, the weight and the price itself ----
+          const code = page.getByLabel(t('labels.code'), { exact: true });
+          await expect(page.getByTestId('code-help')).toHaveText(t('labels.code.barcodeHelp'));
+          await code.selectOption('qr');
+          await expect(page.getByTestId('code-help')).toHaveText(t('labels.code.qrHelp'));
+          await expect(labels).toHaveCount(2);
+          // The dal has no barcode: its SKU stands for it. A quarter kilogram for ₹35.00, in the label's own words.
+          expect(await read(0)).toEqual(['QRCode W1*T1*Q0.25*P35.00']);
+          // Eighteen capitals and digits: the smallest QR code, 21 modules with four empty ones on every side, at 0.5 mm.
+          const square = (await labels.first().locator('svg').boundingBox()) as { width: number; height: number };
+          expect(mm(square.width)).toBeCloseTo(14.5, 1);
+          expect(mm(square.height)).toBeCloseTo(14.5, 1);
+          await expect(labels.first()).toContainText('₹35.00');
+          expect(await fits()).toEqual([]);
+          // What the QR code says is what the counter will be told, with no scale code and no layout behind it.
+          const said = (await (await page.request.get(`/api/v1/catalogue/scan?code=${encodeURIComponent('W1*T1*Q0.25*P35.00')}`)).json()) as { how: string; quantity: number; price: number; priceNow: number; product: { name: string } };
+          expect([said.how, said.product.name, said.quantity, said.price, said.priceNow]).toEqual(['label', 'Toor Dal', 0.25, 35, 35]);
+          await labels.first().screenshot({ path: test.info().outputPath(`42-label-qr-${lang}.png`) });
+
+          // Item labels with a QR code: the same number a barcode would carry, and the SKU for an item that has none.
+          await page.getByLabel(t('labels.kind.item'), { exact: true }).check();
+          await expect(labels).toHaveCount(4);
+          expect(await read(0)).toEqual(['QRCode 8901030895500']);
+          expect(await read(3)).toEqual(['QRCode 0400000000015']);
+          await page.getByLabel(t('labels.addItem'), { exact: true }).fill('Sugar');
+          await page.getByRole('button', { name: `${t('purchases.add')}: ${lang === 'ta' ? 'சர்க்கரை' : 'Sugar'}`, exact: true }).click();
+          const sugarRow = page.getByRole('row').filter({ hasText: lang === 'ta' ? 'சர்க்கரை' : 'Sugar' });
+          await expect(sugarRow).toContainText(t('labels.qrCarries', { code: 'T3' }));
+          await expect(sugarRow).not.toContainText(t('labels.noBarcode'));
+          await expect(labels).toHaveCount(5);
+          expect(await read(4)).toEqual(['QRCode T3']);
+          expect(await fits()).toEqual([]);
+          await expectNothingCutOff(page);
+          await page.screenshot({ path: test.info().outputPath(`41-labels-qr-${lang}.png`), fullPage: true, scale: 'css' });
+          // On paper the same: each label at the corner of its own page, the QR code whole.
+          await page.emulateMedia({ media: 'print' });
+          const first = (await labels.first().boundingBox()) as { x: number; y: number };
+          expect([Math.round(first.x), Math.round(first.y)]).toEqual([0, 0]);
+          for (let i = 0; i < 5; i++) expect(await read(i), `QR label ${i} as printed`).toEqual([i < 3 ? 'QRCode 8901030895500' : i === 3 ? 'QRCode 0400000000015' : 'QRCode T3']);
+          await page.emulateMedia({ media: 'screen' });
+          // Back to bars: the item without a barcode has no label again, and the page says why.
+          await code.selectOption('barcode');
+          await expect(sugarRow).toContainText(t('labels.noBarcode'));
+          await expect(labels).toHaveCount(4);
+          expect(await read(0)).toEqual(['EAN13 8901030895500']);
 
           // ---- from the list of products straight to the label of one item ----
           await page.getByRole('link', { name: t('nav.products'), exact: true }).click();

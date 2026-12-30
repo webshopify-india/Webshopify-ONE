@@ -198,6 +198,50 @@ main:focus {
 .ws-sticker--50x38 .ws-sticker__price {
   font-size: 5.2mm;
 }
+/* A QR code is square: it stands beside the words, not above them. */
+.ws-sticker--qr {
+  flex-direction: row;
+  align-items: stretch;
+  gap: 1mm;
+}
+.ws-sticker--qr > .ws-sticker__qr {
+  display: flex;
+  align-items: center;
+}
+.ws-sticker--qr > .ws-sticker__words {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+.ws-sticker__words > * {
+  flex: 0 0 auto;
+}
+/* The name has less width here and may take two lines; a little room above and below keeps Tamil signs whole. */
+.ws-sticker--qr .ws-sticker__name {
+  display: -webkit-box;
+  overflow: hidden;
+  padding-block: 0.3mm;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.ws-sticker--qr .ws-sticker__foot {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0;
+}
+.ws-sticker--qr .ws-sticker__detail {
+  max-width: 100%;
+}
+.ws-qr {
+  display: inline-flex;
+}
+.ws-qr svg {
+  display: block;
+  fill: #000;
+}
 .ws-barcode {
   display: inline-flex;
   flex-direction: column;

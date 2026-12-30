@@ -5,5 +5,7 @@
  * API does.
  */
 export * from './lib/barcode/check-digit';
+export * from './lib/barcode/label-code';
+export * from './lib/barcode/qr';
 export * from './lib/barcode/scheme';
 export * from './lib/barcode/symbol';
