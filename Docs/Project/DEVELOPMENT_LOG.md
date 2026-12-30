@@ -4,6 +4,14 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-30 — QR code or barcode on labels released to the live site (WSO-046)
+
+- **On the owner's word**: "okay continue pannu" to the question that named the task. Released from `fc3ab32`, the commit the question was about, after its CI runs had finished green.
+- **What changed on the live site.** Version `2026.12.30-1ebc0a6` became `2026.12.30-fc3ab32`. No database change. The Labels page offers the choice of barcode or QR code, and the scan route reads a label's QR text.
+- **How it went.** A backup before; 46 seconds, the site away for about 7⅓; the script's checks, a backup and a restore drill, and the checks from the internet green (TEST_LOG).
+- **Going back** is `node scripts/deploy/release.mjs --no-build --version 2026.12.30-1ebc0a6`: that version prints barcodes only and does not read a label's QR text; nothing in the database depends on the newer one.
+- **Not tried there:** anything behind the sign-in.
+
 ## 2026-12-30 — M06 ninth slice: a QR code on labels, as the person printing chooses (WSO-046)
 
 - **The owner's decision** (OD-033): the person printing a label chooses a barcode or a QR code. It replaces the choice in ADR-021 to leave QR codes for later; ADR-022 records the format.
