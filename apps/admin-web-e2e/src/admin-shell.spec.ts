@@ -163,8 +163,8 @@ for (const lang of LANGS) {
   /** What the person types or reads in the purchase scenario, in the language of the run. */
   const typed =
     lang === 'ta'
-      ? { supplier: 'ஸ்ரீ பாலாஜி ஏஜென்சீஸ்', rice: 'பொன்னி அரிசி', soap: 'குளியல் சோப்பு 100 கி', damp: 'ஈரமான மூட்டைகள்', why: '50-க்கு பதில் 500 என்று பதிவானது', waived: 'சில்லறை தள்ளுபடி' }
-      : { supplier: 'Sri Balaji Agencies', rice: 'Ponni Rice', soap: 'Bath Soap 100 g', damp: 'Damp bags', why: 'Typed 500 for 50', waived: 'Small change waived' };
+      ? { supplier: 'ஸ்ரீ பாலாஜி ஏஜென்சீஸ்', rice: 'பொன்னி அரிசி', soap: 'குளியல் சோப்பு 100 கி', damp: 'ஈரமான மூட்டைகள்', tea: 'தேயிலை 250 கி', past: 'தேதி கடந்தது', why: '50-க்கு பதில் 500 என்று பதிவானது', waived: 'சில்லறை தள்ளுபடி' }
+      : { supplier: 'Sri Balaji Agencies', rice: 'Ponni Rice', soap: 'Bath Soap 100 g', damp: 'Damp bags', tea: 'Tea 250 g', past: 'Past its date', why: 'Typed 500 for 50', waived: 'Small change waived' };
   const ownerState = path.join(stateDir, `owner-${lang}.json`);
   const testPlanCode = `E2E${suffix}${lang === 'ta' ? 'T' : 'E'}`;
 
@@ -579,7 +579,7 @@ for (const lang of LANGS) {
         await page.getByLabel(t('stock.reason'), { exact: true }).selectOption('opening');
         await page.getByLabel(t('stock.quantity'), { exact: true }).fill('12');
         await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
-        await expect(dal.getByRole('cell', { name: '12', exact: true })).toBeVisible();
+        await expect(dal.locator('.on-hand')).toHaveText('12');
         await expect(dal).toContainText(t('stock.ok'));
 
         // Wastage 1.5 → 10.5; a count of 10 → 10.
@@ -587,12 +587,12 @@ for (const lang of LANGS) {
         await page.getByLabel(t('stock.reason'), { exact: true }).selectOption('wastage');
         await page.getByLabel(t('stock.quantity'), { exact: true }).fill('1.5');
         await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
-        await expect(dal.getByRole('cell', { name: '10.5', exact: true })).toBeVisible();
+        await expect(dal.locator('.on-hand')).toHaveText('10.5');
         await dal.getByRole('button', { name: t('stock.adjust'), exact: true }).click();
         await page.getByLabel(t('stock.reason'), { exact: true }).selectOption('count');
         await page.getByLabel(t('stock.quantity'), { exact: true }).fill('10');
         await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
-        await expect(dal.getByRole('cell', { name: '10', exact: true })).toBeVisible();
+        await expect(dal.locator('.on-hand')).toHaveText('10');
 
         // Blocking refuses a movement below zero; warning allows it and marks the item.
         await page.getByLabel(t('stock.negativeMode'), { exact: true }).selectOption('block');
@@ -604,7 +604,7 @@ for (const lang of LANGS) {
         await page.getByLabel(t('stock.negativeMode'), { exact: true }).selectOption('warn');
         await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
         await expect(dal).toContainText(t('stock.negative'));
-        await expect(dal.getByRole('cell', { name: '−90', exact: true })).toBeVisible();
+        await expect(dal.locator('.on-hand')).toHaveText('−90');
 
         // The ledger explains every change, newest first.
         await dal.getByRole('button', { name: t('stock.history'), exact: true }).click();
@@ -814,6 +814,182 @@ for (const lang of LANGS) {
         await expect(statement.getByRole('row')).toHaveCount(8);
         await expect(statement.getByRole('row').last()).toContainText('₹1,380.00');
         await page.screenshot({ path: test.info().outputPath(`15-suppliers-${lang}.png`), fullPage: true });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expectNoSidewaysScroll(page);
+        await page.setViewportSize({ width: 1280, height: 800 });
+      });
+
+      test('the owner keeps an item by batch: a bill brings two batches, stock shows them first-expiring first, and the one past its date is written off from the expiry list', async ({ page }) => {
+        const teaName = typed.tea;
+        const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+        const dayFrom = (offset: number) => new Date(Date.parse(`${today}T00:00:00Z`) + offset * 86_400_000).toISOString().slice(0, 10);
+
+        // "Kept by batch" came with the sample file for the tea, and is a switch on any product.
+        await page.goto('/app');
+        await page.getByRole('link', { name: t('nav.products'), exact: true }).click();
+        const teaProduct = page.getByRole('row').filter({ hasText: 'Tea 250 g' });
+        await expect(teaProduct).toContainText(t('products.byBatch'));
+        const paste = page.getByRole('row').filter({ hasText: 'Toothpaste 150 g' });
+        await expect(paste).not.toContainText(t('products.byBatch'));
+        await paste.getByRole('button', { name: t('products.edit'), exact: true }).click();
+        await expect(page.getByText(t('products.trackBatchesHelp'), { exact: true })).toBeVisible();
+        await page.getByLabel(t('products.trackBatches'), { exact: true }).check();
+        await page.getByRole('button', { name: t('products.save'), exact: true }).click();
+        await expect(paste).toContainText(t('products.byBatch'));
+        expect(await page.locator('.ws-table-wrap').evaluate((el) => el.scrollWidth - el.clientWidth), 'the product list scrolls sideways').toBeLessThanOrEqual(1);
+
+        // One delivery, two batches of the same tea: one already past its date, one with ten days left.
+        await page.getByRole('link', { name: t('nav.purchases'), exact: true }).click();
+        await page.getByRole('link', { name: t('purchases.new'), exact: true }).click();
+        await page.getByLabel(t('purchases.supplier'), { exact: true }).selectOption({ label: typed.supplier });
+        await page.getByLabel(t('purchases.invoiceNo'), { exact: true }).fill('INV-201');
+        const addTea = async () => {
+          await page.getByLabel(t('purchases.addItem'), { exact: true }).fill('Tea');
+          await page.getByRole('button', { name: `${t('purchases.add')}: ${teaName}`, exact: true }).click();
+        };
+        const field = (key: string) => page.getByLabel(`${t(key)}: ${teaName}`, { exact: true });
+        await addTea();
+        await field('purchases.qty').fill('6');
+        // An item kept by batch cannot be received without its batch number: the field says so.
+        await page.getByRole('button', { name: t('purchases.save'), exact: true }).click();
+        await expect(field('purchases.batch')).toHaveAttribute('aria-invalid', 'true');
+        await expect(page.getByText(t('purchases.error.batchRequired'), { exact: true })).toBeVisible();
+        await expectPath(page, '/app/purchases/new');
+        await field('purchases.batch').fill('T-OLD');
+        await field('purchases.expiry').fill(dayFrom(-3));
+        await addTea();
+        // The same item again is a line of its own, and the person goes on typing in it.
+        await expect(field('purchases.qty')).toHaveCount(2);
+        await expect(field('purchases.qty').last()).toBeFocused();
+        await field('purchases.qty').last().fill('12');
+        await field('purchases.batch').last().fill('T-NEW');
+        await field('purchases.expiry').last().fill(dayFrom(10));
+        // Each line keeps what was typed into it.
+        await expect(field('purchases.batch').first()).toHaveValue('T-OLD');
+        await expect(field('purchases.qty').first()).toHaveValue('6');
+        await page.getByRole('button', { name: t('purchases.save'), exact: true }).click();
+        await expect(page.getByText(t('purchases.saved'), { exact: true })).toBeVisible();
+
+        // Stock: the item says what is past its date and what is near it, and lists its batches first-expiring first.
+        await page.getByRole('link', { name: t('nav.stock'), exact: true }).click();
+        const tea = page.getByRole('row').filter({ hasText: 'Tea 250 g' }).first();
+        await expect(tea.locator('.on-hand')).toHaveText('18');
+        await expect(tea).toContainText(t('stock.expiredQty', { qty: '6' }));
+        await expect(tea).toContainText(t('stock.expiringQty', { qty: '12' }));
+        await tea.getByRole('button', { name: t('stock.batches'), exact: true }).click();
+        const batches = page.locator('table.history');
+        await expect(page.getByText(t('stock.firstExpiring'), { exact: true })).toBeVisible();
+        await expect(batches.getByRole('row')).toHaveCount(3); // header and the two batches
+        await expect(batches.getByRole('row').nth(1)).toContainText('T-OLD');
+        await expect(batches.getByRole('row').nth(1)).toContainText(dayFrom(-3));
+        await expect(batches.getByRole('row').nth(1)).toContainText(t('expiry.ago.many', { days: 3 }));
+        await expect(batches.getByRole('row').nth(2)).toContainText('T-NEW');
+        await expect(batches.getByRole('row').nth(2)).toContainText(t('expiry.in.many', { days: 10 }));
+        // The pill for what is past its date is the red one.
+        await expect(batches.getByRole('row').nth(1).locator('.ws-pill')).toHaveClass(/ws-pill--danger/);
+        // With three actions and three marks on one row, the list still fits the page in both languages:
+        // neither the item's name nor its buttons are pushed out of sight.
+        const fits = async () =>
+          expect(await page.locator('.ws-page > .ws-table-wrap').evaluate((el) => el.scrollWidth - el.clientWidth), 'the list scrolls sideways').toBeLessThanOrEqual(1);
+        await fits();
+        await page.screenshot({ path: test.info().outputPath(`21-stock-batches-${lang}.png`), fullPage: true });
+
+        // An entry by hand names its batch: the form starts on the batch that expires first and offers a new one.
+        await tea.getByRole('button', { name: t('stock.adjust'), exact: true }).click();
+        const part = page.getByLabel(t('stock.batch'), { exact: true });
+        await expect(part).toBeEnabled();
+        await expect(part.locator('option')).toHaveCount(3); // the two batches and "new batch": no "item as a whole" for an item kept by batch
+        await expect(part.locator('option:checked')).toContainText('T-OLD');
+        await part.selectOption('new');
+        await expect(page.getByText(t('stock.monthYearHint'), { exact: true })).toBeVisible();
+        // A new batch comes in or is counted: throwing away is not offered for it.
+        await expect(page.getByLabel(t('stock.reason'), { exact: true }).locator('option')).toHaveCount(3);
+        await page.getByLabel(t('stock.reason'), { exact: true }).selectOption('opening');
+        // Without a number the entry is refused in the person's language.
+        await page.getByLabel(t('stock.quantity'), { exact: true }).fill('4');
+        await page.getByLabel(t('stock.batchNo'), { exact: true }).fill('   ');
+        await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
+        await expect(page.getByText(t('stock.error.batchNoNeeded'), { exact: true })).toBeVisible();
+        await page.getByLabel(t('stock.batchNo'), { exact: true }).fill('T-OPEN');
+        await page.getByLabel(t('stock.expiry'), { exact: true }).fill(dayFrom(60));
+        await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
+        await expect(page.getByText(t('stock.savedBatch', { batch: 'T-OPEN', qty: '4' }), { exact: true })).toBeVisible();
+        await expect(tea.locator('.on-hand')).toHaveText('22');
+        await expect(page.locator('table.history').getByRole('row')).toHaveCount(4);
+        await expect(page.locator('table.history').getByRole('row').nth(3)).toContainText('T-OPEN');
+
+        // The dashboard says so on its first screen and leads to the list.
+        await page.getByRole('link', { name: t('nav.dashboard'), exact: true }).click();
+        const alarm = page.locator('.ws-banner--error');
+        await expect(alarm).toContainText(t('dashboard.expired', { count: 1 }));
+        await expect(alarm).toContainText(t('dashboard.expiring', { days: 30, count: 1 }));
+        await alarm.getByRole('link', { name: t('dashboard.viewExpiry'), exact: true }).click();
+        await expectPath(page, '/app/expiry');
+        await expect(page).toHaveTitle(`${t('nav.expiry')} · Webshopify One`);
+
+        // The expiry list: past its date first, then what is near it, each with what it cost.
+        const rows = page.locator('table.ws-table > tbody > tr');
+        await expect(rows).toHaveCount(2);
+        await expect(rows.nth(0)).toContainText('T-OLD');
+        await expect(rows.nth(0)).toContainText(teaName);
+        await expect(rows.nth(0)).toContainText(t('expiry.ago.many', { days: 3 }));
+        await expect(rows.nth(0)).toContainText(/₹[\d,]+\.\d{2}/);
+        await expect(rows.nth(1)).toContainText('T-NEW');
+        await expect(rows.nth(1)).toContainText(t('expiry.in.many', { days: 10 }));
+        // Only what is past its date can be written off from here.
+        await expect(rows.nth(1).getByRole('button', { name: t('expiry.writeOff'), exact: true })).toHaveCount(0);
+        await expect(page.getByText(t('expiry.howCounted'), { exact: true })).toBeVisible();
+        const expiredCard = page.locator('.stat').filter({ hasText: t('expiry.summary.expired') });
+        await expect(expiredCard.locator('.stat__value')).toHaveText('1');
+        await fits();
+        await page.screenshot({ path: test.info().outputPath(`22-expiry-${lang}.png`), fullPage: true });
+
+        // How far ahead to look is the person's choice; how early to be warned is the owner's setting.
+        const ahead = page.getByLabel(t('expiry.window'), { exact: true });
+        await expect(ahead).toHaveValue('30');
+        await ahead.selectOption('90');
+        await expect(rows).toHaveCount(3);
+        await expect(rows.nth(2)).toContainText('T-OPEN');
+        await ahead.selectOption('0');
+        await expect(rows).toHaveCount(1);
+        const warn = page.getByLabel(t('expiry.alertDays'), { exact: true });
+        await warn.fill('0');
+        await page.getByRole('button', { name: t('expiry.alertSave'), exact: true }).click();
+        await expect(page.getByText(t('expiry.alertInvalid'), { exact: true })).toBeVisible();
+        await warn.fill('7');
+        await page.getByRole('button', { name: t('expiry.alertSave'), exact: true }).click();
+        await expect(page.getByText(t('expiry.alertSaved', { period: t('expiry.day.many', { days: 7 }) }), { exact: true })).toBeVisible();
+        await expect(ahead).toHaveValue('7');
+        await expect(rows).toHaveCount(1); // ten days is no longer "near"
+        await warn.fill('30');
+        await page.getByRole('button', { name: t('expiry.alertSave'), exact: true }).click();
+        await expect(rows).toHaveCount(2);
+
+        // Writing off the batch past its date: asked once, then one entry that names it.
+        await rows.nth(0).getByRole('button', { name: t('expiry.writeOff'), exact: true }).click();
+        const question = page.locator('tr.detail');
+        await expect(question).toContainText('T-OLD');
+        await fits();
+        await page.screenshot({ path: test.info().outputPath(`23-expiry-write-off-${lang}.png`), fullPage: true });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expectNoSidewaysScroll(page);
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await question.getByLabel(t('stock.note'), { exact: true }).fill(typed.past);
+        await question.getByRole('button', { name: t('expiry.writeOffConfirm'), exact: true }).click();
+        await expect(page.locator('.ws-banner--success')).toContainText('T-OLD');
+        await expect(rows).toHaveCount(1);
+        await expect(rows.nth(0)).toContainText('T-NEW');
+        await expect(expiredCard.locator('.stat__value')).toHaveText('0');
+
+        // Back on the stock page: six fewer, nothing past its date, and the history names the batch.
+        await page.getByRole('link', { name: t('nav.stock'), exact: true }).click();
+        await expect(tea.locator('.on-hand')).toHaveText('16');
+        await expect(tea).not.toContainText(t('stock.expiredQty', { qty: '6' }));
+        await tea.getByRole('button', { name: t('stock.history'), exact: true }).click();
+        const written = page.locator('table.history tbody tr').first();
+        await expect(written).toContainText(t('stock.reason.wastage'));
+        await expect(written).toContainText('T-OLD');
+        await expect(written).toContainText('−6');
         await page.setViewportSize({ width: 390, height: 844 });
         await expectNoSidewaysScroll(page);
         await page.setViewportSize({ width: 1280, height: 800 });

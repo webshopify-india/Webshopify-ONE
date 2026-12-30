@@ -35,6 +35,8 @@ export interface ProductView {
   categoryName: string | null;
   hsnCode: string | null;
   isLoose: boolean;
+  /** Kept by batch: every purchase and every stock entry of this item names its batch. */
+  trackBatches: boolean;
   unit: { id: string; code: string; name: string; nameTa: string | null; decimals: number };
   taxClass: { id: string; code: string; name: string; nameTa: string | null; ratePercent: number | null };
   variant: { id: string; sku: string; mrp: number | null; sellingPrice: number; costPrice: number | null; reorderLevel: number | null };
@@ -181,6 +183,7 @@ export class CatalogueService {
         barcode: '',
         is_loose: current.isLoose ? 'yes' : 'no',
         reorder_level: current.variant.reorderLevel === null ? '' : String(current.variant.reorderLevel),
+        track_batches: current.trackBatches ? 'yes' : 'no',
         ...this.asStrings(body),
       };
       const [row] = this.validate([merged], refs);
@@ -197,6 +200,7 @@ export class CatalogueService {
           taxClassId: refs.taxClassIds.get(row.taxClassCode) as string,
           baseUnitId: refs.unitIds.get(row.unitCode) as string,
           isLoose: row.isLoose,
+          trackBatches: row.trackBatches ?? current.trackBatches,
           updatedAt: new Date(),
         })
         .where(eq(product.id, id));
@@ -267,7 +271,7 @@ export class CatalogueService {
           const categoryId = row.category ? await this.categoryId(tx, ctx, row.category) : before.categoryId;
           await tx
             .update(product)
-            .set({ name: row.name, nameTa: row.nameTa ?? before.nameTa, categoryId, hsnCode: row.hsnCode ?? before.hsnCode, taxClassId: refs.taxClassIds.get(row.taxClassCode) as string, baseUnitId: refs.unitIds.get(row.unitCode) as string, isLoose: row.isLoose, updatedAt: new Date() })
+            .set({ name: row.name, nameTa: row.nameTa ?? before.nameTa, categoryId, hsnCode: row.hsnCode ?? before.hsnCode, taxClassId: refs.taxClassIds.get(row.taxClassCode) as string, baseUnitId: refs.unitIds.get(row.unitCode) as string, isLoose: row.isLoose, trackBatches: row.trackBatches ?? before.trackBatches, updatedAt: new Date() })
             .where(eq(product.id, existing.productId));
           await tx
             .update(variant)
@@ -328,6 +332,7 @@ export class CatalogueService {
       categoryName,
       hsnCode: p.hsnCode,
       isLoose: p.isLoose,
+      trackBatches: p.trackBatches,
       unit: { id: u.id, code: u.code, name: u.name, nameTa: u.nameTa, decimals: u.decimals },
       taxClass: { id: c.id, code: c.code, name: c.name, nameTa: c.nameTa, ratePercent: rateOn(rateRows, c.code, day)?.ratePercent ?? null },
       variant: { id: v.id, sku: v.sku, mrp: num(v.mrp), sellingPrice: Number(v.sellingPrice), costPrice: num(v.costPrice), reorderLevel: num(v.reorderLevel) },
@@ -425,6 +430,7 @@ export class CatalogueService {
         hsnCode: row.hsnCode ?? null,
         baseUnitId: refs.unitIds.get(row.unitCode) as string,
         isLoose: row.isLoose,
+        trackBatches: row.trackBatches ?? false,
       })
       .returning({ id: product.id });
     const sku = row.sku ?? (await this.freeSku(tx, ctx.orgId));
@@ -456,6 +462,7 @@ export class CatalogueService {
       ['taxClass', before.taxClass.code, after.taxClass.code],
       ['unit', before.unit.code, after.unit.code],
       ['isLoose', before.isLoose, after.isLoose],
+      ['trackBatches', before.trackBatches, after.trackBatches],
       ['sku', before.variant.sku, after.variant.sku],
       ['barcodes', before.barcodes.join(','), after.barcodes.join(',')],
       ['sellingPrice', before.variant.sellingPrice, after.variant.sellingPrice],

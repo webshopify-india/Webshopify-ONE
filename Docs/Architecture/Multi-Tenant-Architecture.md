@@ -41,6 +41,7 @@ Rules:
 5. Indexes lead with `org_id` so RLS predicates stay cheap.
 6. Which tables are fenced is checked by rule, not kept as a list: on every change CI reads the database's own catalogue and fails if a table lacks forced row-level security and a policy, unless it is one of the few named tables that belong to no single shop (people, sessions, sign-in codes, plans and roles, the migration list). Those and their reasons are in `Docs/Operations/Security-Baseline.md`, items SB-01 and SB-02 (WSO-034).
 7. A table that must be found by a secret before any shop is known (a counter's registration code, a device session) is fenced as well: with no shop selected it is read as before; once a shop is selected only that shop's rows exist (migration 0009).
+8. Row-level security guards what a query reads and writes; a foreign key is checked without it. Where a row of one shop names another row of that shop, the reference should carry the shop too. Batches do: every table that names a batch refers to it by shop, item and batch, and CI checks it (migration 0010, ADR-017, SB-39). The other references (an item, a supplier, a bill) do not yet; the application looks each of them up inside the shop first (ISS-048).
 
 Why this and not alternatives:
 

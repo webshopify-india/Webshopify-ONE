@@ -20,6 +20,7 @@ export const IMPORT_COLUMNS = [
   'barcode',
   'is_loose',
   'reorder_level',
+  'track_batches',
 ] as const;
 export type ImportColumn = (typeof IMPORT_COLUMNS)[number];
 
@@ -65,6 +66,10 @@ const ALIASES: Record<string, ImportColumn> = {
   reorder_level: 'reorder_level',
   reorder: 'reorder_level',
   min_stock: 'reorder_level',
+  track_batches: 'track_batches',
+  by_batch: 'track_batches',
+  batches: 'track_batches',
+  batch_tracking: 'track_batches',
 };
 
 export interface ImportRow {
@@ -82,6 +87,8 @@ export interface ImportRow {
   barcode?: string;
   isLoose: boolean;
   reorderLevel?: number;
+  /** Kept by batch, with expiry dates. Left out when the file does not say: an item already in the shop then keeps what it has. */
+  trackBatches?: boolean;
 }
 
 export interface ImportRowError {
@@ -113,6 +120,8 @@ export function mapHeaders(headers: readonly string[]): { mapping: Record<string
 
 const TRUE = new Set(['yes', 'y', 'true', '1', 'loose', 'ஆம்']);
 const FALSE = new Set(['', 'no', 'n', 'false', '0', 'packed', 'இல்லை']);
+const YES = new Set(['yes', 'y', 'true', '1', 'ஆம்']);
+const NO = new Set(['no', 'n', 'false', '0', 'இல்லை']);
 
 /** Validate rows (objects keyed by raw header). Row numbers are 1-based data rows (header excluded). */
 export function parseImportRows(raw: readonly Record<string, string>[], ctx: ImportContext): { rows: ImportRow[]; errors: ImportRowError[] } {
@@ -186,8 +195,14 @@ export function parseImportRows(raw: readonly Record<string, string>[], ctx: Imp
       } else reorderLevel = q;
     }
 
+    const batchesRaw = get(r, 'track_batches').toLowerCase();
+    let trackBatches: boolean | undefined;
+    if (YES.has(batchesRaw)) trackBatches = true;
+    else if (NO.has(batchesRaw)) trackBatches = false;
+    else if (batchesRaw) fail('track_batches', 'yes or no');
+
     if (errors.length === before) {
-      rows.push({ row, sku, name, nameTa, category: get(r, 'category') || undefined, unitCode, hsnCode, taxClassCode: taxClassCode as string, mrp, sellingPrice: sellingPrice as number, costPrice, barcode, isLoose, reorderLevel });
+      rows.push({ row, sku, name, nameTa, category: get(r, 'category') || undefined, unitCode, hsnCode, taxClassCode: taxClassCode as string, mrp, sellingPrice: sellingPrice as number, costPrice, barcode, isLoose, reorderLevel, trackBatches });
     }
   });
   return { rows, errors };

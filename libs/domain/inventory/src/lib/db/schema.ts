@@ -1,7 +1,7 @@
 /**
  * PostgreSQL schema `inventory` (Database-Design §inventory): locations, the
- * append-only stock ledger and on-hand snapshots. Created by
- * infra/db/migrations/0006_inventory.sql with row-level security.
+ * append-only stock ledger and on-hand snapshots (migration 0006), batches
+ * (0008) and on-hand by batch (0010), all with row-level security.
  */
 import { sql } from 'drizzle-orm';
 import { boolean, date, index, numeric, pgSchema, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
@@ -115,4 +115,31 @@ export const stockSnapshot = inventory.table(
     asOf: timestamp('as_of', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.orgId, t.locationId, t.variantId] })],
+);
+
+/**
+ * On-hand per location and batch (migration 0010, ADR-017): the sum of the
+ * ledger rows that name the batch, kept in the movement's transaction. It
+ * divides the item's on-hand; what the item holds beyond its batches is stock
+ * without a batch and is not stored.
+ */
+export const batchStock = inventory.table(
+  'batch_stock',
+  {
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organisation.id),
+    locationId: uuid('location_id')
+      .notNull()
+      .references(() => location.id),
+    variantId: uuid('variant_id')
+      .notNull()
+      .references(() => variant.id),
+    batchId: uuid('batch_id')
+      .notNull()
+      .references(() => batch.id),
+    qtyOnHand: numeric('qty_on_hand', { precision: 14, scale: 3 }).notNull().default('0'),
+    asOf: timestamp('as_of', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.locationId, t.batchId] }), index('batch_stock_org_variant_idx').on(t.orgId, t.variantId)],
 );

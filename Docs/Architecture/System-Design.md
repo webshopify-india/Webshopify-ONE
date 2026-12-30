@@ -90,7 +90,7 @@ Addresses on `one.webshopify.in`:
 | `/sign-in` | Sign in with a one-time code sent to the mobile number | No | Not indexed |
 | `/setup` | Name the shop, GST status, language | Yes | Not indexed |
 | `/app` | Dashboard | Yes | Not indexed |
-| `/app/terminals`, `/app/users`, `/app/products`, `/app/products/import`, `/app/stock`, `/app/subscription` | Counters, people, products, import, stock, plan and payment | Yes | Not indexed |
+| `/app/terminals`, `/app/users`, `/app/products`, `/app/products/import`, `/app/stock`, `/app/expiry`, `/app/subscription` | Counters, people, products, import, stock, expiry, plan and payment | Yes | Not indexed |
 | `/api/v1/…` | The API for the application, the billing counter and later the phone apps | By cookie or token | Not indexed |
 | Any other address | A page that says the address does not exist, with a way back home | No | Answered with HTTP 404; not indexed |
 
@@ -263,16 +263,17 @@ sequenceDiagram
 
 | Area | Address | What works | State |
 | --- | --- | --- | --- |
-| Dashboard | `/app` | Days left in the demo, low-stock and negative-stock counts, next steps | Built; sales and kadan figures arrive with billing |
+| Dashboard | `/app` | Days left in the demo, low-stock and negative-stock counts, a line when batches are past their expiry date or near it, next steps | Built; sales and kadan figures arrive with billing |
 | Billing counters | `/app/terminals` | Add a counter, show its one-time code, deactivate | Built |
 | People | `/app/users` | Add by mobile number, roles, suspend, counter PIN | Built |
 | Products | `/app/products` | Names in Tamil and English, unit, GST class by date, prices, barcode, search | Built |
 | Import | `/app/products/import` | Check a CSV, list errors by row, write all or nothing | Built |
-| Stock | `/app/stock` | A permanent history of every change, opening stock, wastage, counts, low stock | Built |
+| Stock | `/app/stock` | A permanent history of every change, opening stock, wastage, counts, low stock; each item's batches first-expiring first, and entries that name their batch | Built (WSO-026, WSO-039) |
+| Expiry | `/app/expiry` | Batches that still show stock and are past their expiry date or near it, earliest first, with their value at cost; how far ahead to look; the owner's number of days of warning; a batch past its date written off in one entry | Built (WSO-039, ADR-017) |
 | Purchases | `/app/purchases`, `/app/purchases/new`, `/app/purchases/:id` | Enter a supplier's bill and receive its goods in one step, with GST by date, batch and expiry; send goods back; cancel a bill entered by mistake and enter it again | Built (WSO-038, ADR-015); purchase orders and GST purchase reports arrive in M10 |
 | Suppliers | `/app/suppliers` | Suppliers with GSTIN and credit days, what is owed to each, payments, a statement, and a correction of the balance by the owner | Built (WSO-038) |
 | Plan and payment | `/app/subscription` | The plan, its state and the days left; the plans on offer with their prices; choosing one | Built (WSO-028); real payment waits for WSO-029 |
-| Batches and expiry, stock counts, transfers, labels | — | — | Planned (M06: WSO-039 to WSO-042) |
+| Stock counts, transfers, labels | — | — | Planned (M06: WSO-040 to WSO-042) |
 | Billing, customers and kadan, GST reports, website, online store | — | — | Planned (M07, M08, M09, M10) |
 
 ## 9. The billing counter and sync (planned, M07)
@@ -337,7 +338,8 @@ Still to join the tile, each with the work that needs it: the worker and Valkey 
 | Public launch of `one.webshopify.in` | Blocked | SMS sender (OD-029; codes are passed on by the operator meanwhile, ADR-014), legal texts (OD-026), opening date (OD-025), monitoring (OD-021), off-server backups (OD-028) |
 | Customer website addresses | Blocked | The domain for customer websites (OD-011) |
 | Suppliers, purchase bills, returns, payments and the supplier ledger | Built (WSO-038) | — |
-| Batches and expiry, stock counts, transfers, labels | Planned | M06 |
+| Batches and expiry: stock by batch, first-expiring first, the expiry list | Built (WSO-039); the counter's own warning arrives with the POS | — |
+| Stock counts, transfers, labels | Planned | M06 |
 | Billing counter, websites, store, finance | Planned | M07 to M10 |
 
 ## 14. Launch checklist for one.webshopify.in

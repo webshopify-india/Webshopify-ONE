@@ -8,6 +8,7 @@ import cookie from '@fastify/cookie';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { auditLog, createDb, withTenant, withoutTenant } from '@webshopify-one/core';
+import { addDays, todayInIndia } from '@webshopify-one/inventory';
 import { eq, sql } from 'drizzle-orm';
 import pg from 'pg';
 import { Writable } from 'node:stream';
@@ -1119,6 +1120,268 @@ describe.skipIf(!hasDb)('API end to end', () => {
           (SELECT coalesce(sum(l.qty), 0) FROM purchase.purchase_line l JOIN purchase.purchase_bill b ON b.id = l.bill_id WHERE b.cancelled_at IS NULL AND l.variant_id = ${oilVariant}) AS bills`),
       );
       expect(Number(bought.rows[0]['ledger'])).toBe(Number(bought.rows[0]['bills']));
+    } finally {
+      await handle.close();
+    }
+  }, 90_000);
+
+  it('keeps stock by batch: first-expiring first, expired batches flagged and written off, counts by batch, and a split that always adds up (AC-INV-004, ADR-017)', async () => {
+    const owner = await signIn(`9${suffix}1`);
+    const auth = { authorization: `Bearer ${owner.token}` };
+    const created = await call('POST', '/organisations', { legalName: 'Kavi Maligai', tradeName: 'Kavi Maligai', gstScheme: 'regular', gstin: '33KAVIM4321B1Z4', stateCode: '33', ownerName: 'Kavi' }, auth);
+    expect(created.status).toBe(201);
+    const orgId = (created.json['organisation'] as Json)['id'] as string;
+    const branchId = ((await call('GET', '/organisations/current', undefined, auth)).json['branches'] as Json[])[0]['id'] as string;
+    const today = todayInIndia();
+    const day = (offset: number) => addDays(today, offset);
+
+    // ---- "kept by batch" is a switch on the product ----
+    const milk = (await call('POST', '/catalogue/products', { name: 'Milk 500 ml', name_ta: 'பால் 500 மி.லி', tax_class: 'NIL', selling_price: 30, track_batches: true }, auth)).json;
+    expect(milk['trackBatches']).toBe(true);
+    const milkVariant = (milk['variant'] as Json)['id'] as string;
+    const dal = (await call('POST', '/catalogue/products', { name: 'Toor Dal', name_ta: 'துவரம் பருப்பு', unit: 'kg', tax_class: '5%', selling_price: 140, is_loose: true }, auth)).json;
+    expect(dal['trackBatches']).toBe(false);
+    const dalVariant = (dal['variant'] as Json)['id'] as string;
+    expect((await call('PATCH', `/catalogue/products/${milk['id']}`, { selling_price: 31 }, auth)).json['trackBatches']).toBe(true); // a change that does not mention it keeps it
+    expect((await call('PATCH', `/catalogue/products/${milk['id']}`, { track_batches: false }, auth)).json['trackBatches']).toBe(false);
+    expect((await call('PATCH', `/catalogue/products/${milk['id']}`, { track_batches: 'yes' }, auth)).json['trackBatches']).toBe(true);
+    expect(((await call('PATCH', `/catalogue/products/${milk['id']}`, { track_batches: 'sometimes' }, auth)).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['track_batches']);
+    // The import file can say it too; a file that does not say leaves the item as it is.
+    const milkRow = { sku: (milk['variant'] as Json)['sku'], name: 'Milk 500 ml', tax_class: 'NIL', selling_price: '31' };
+    const reimport = async (row: Json) => {
+      expect((await call('POST', '/catalogue/products/import', { mode: 'commit', rows: [row] }, auth)).json).toMatchObject({ created: 0, updated: 1, errors: [] });
+      return (await call('GET', `/catalogue/products/${milk['id']}`, undefined, auth)).json['trackBatches'];
+    };
+    expect(await reimport(milkRow)).toBe(true);
+    expect(await reimport({ ...milkRow, track_batches: 'no' })).toBe(false);
+    expect(await reimport({ ...milkRow, track_batches: 'yes' })).toBe(true);
+
+    const batches = async (variantId: string, extra = '', headers = auth) => call('GET', `/inventory/batches?variantId=${variantId}&branchId=${branchId}${extra}`, undefined, headers);
+    const split = async (variantId: string) => {
+      const view = (await batches(variantId)).json;
+      return { onHand: view['onHand'], withoutBatch: view['withoutBatch'], batches: (view['batches'] as Json[]).map((b) => [b['batchNo'], b['onHand'], b['state']]) };
+    };
+    const adjust = (body: Json, headers = auth) => call('POST', '/inventory/adjustments', { branchId, ...body }, headers);
+    const expiry = async (extra = '', headers = auth) => call('GET', `/inventory/expiry?branchId=${branchId}${extra}`, undefined, headers);
+
+    // ---- a purchase brings the batches; an item kept by batch cannot arrive without one ----
+    const supplier = await call('POST', '/purchases/suppliers', { name: 'Aavin Agency', gstin: '33AAAGA1234H1Z5' }, auth);
+    expect(supplier.status).toBe(201);
+    const buy = (invoiceNo: string, lines: Json[]) => call('POST', '/purchases/bills', { branchId, supplierId: supplier.json['id'], supplierInvoiceNo: invoiceNo, billDate: today, lines }, auth);
+    expect(((await buy('INV-B0', [{ variantId: milkVariant, qty: 10, unitCost: 20 }])).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['lines.0.batchNo']);
+    const bill = await buy('INV-B1', [
+      { variantId: milkVariant, qty: 20, unitCost: 20, batchNo: 'M-LATE', expiryDate: day(90) },
+      { variantId: milkVariant, qty: 6, unitCost: 20, batchNo: 'M-OLD', mfgDate: day(-10), expiryDate: day(-3) },
+      { variantId: milkVariant, qty: 10, unitCost: 20, batchNo: 'M-SOON', expiryDate: day(5) },
+      { variantId: dalVariant, qty: 10, unitCost: 100 },
+      { variantId: dalVariant, qty: 5.5, unitCost: 100, batchNo: 'D-NODATE' },
+    ]);
+    expect(bill.status).toBe(201);
+    const soonLineId = ((bill.json['lines'] as Json[]).find((l) => l['batchNo'] === 'M-SOON') as Json)['id'] as string;
+
+    // ---- stock by batch, first-expiring first, whatever order the batches arrived in ----
+    const view = (await batches(milkVariant)).json;
+    expect(view).toMatchObject({ variantId: milkVariant, name: 'Milk 500 ml', trackBatches: true, today, alertDays: 30, onHand: 36, onHandText: '36', withoutBatch: 0 });
+    expect((view['batches'] as Json[]).map((b) => [b['batchNo'], b['expiryDate'], b['onHand'], b['state'], b['daysLeft']])).toEqual([
+      ['M-OLD', day(-3), 6, 'expired', -3],
+      ['M-SOON', day(5), 10, 'expiring', 5],
+      ['M-LATE', day(90), 20, 'fresh', 90],
+    ]);
+    expect((view['batches'] as Json[])[0]).toMatchObject({ mfgDate: day(-10), costPrice: 20, onHandText: '6' });
+    const ids = Object.fromEntries((view['batches'] as Json[]).map((b) => [b['batchNo'], b['batchId']])) as Record<string, string>;
+    expect(view['plan']).toBeUndefined();
+
+    // AC-INV-004: the earliest expiry is suggested first; a batch past its date is never suggested and is always reported.
+    const plan12 = (await batches(milkVariant, '&qty=12')).json['plan'] as Json;
+    expect((plan12['take'] as Json[]).map((x) => [x['batchNo'], x['qty']])).toEqual([['M-SOON', 10], ['M-LATE', 2]]);
+    expect(plan12).toMatchObject({ qty: 12, fromWithoutBatch: 0, short: 0 });
+    expect((plan12['expired'] as Json[]).map((x) => [x['batchNo'], x['onHand'], x['daysLeft']])).toEqual([['M-OLD', 6, -3]]);
+    const plan1 = (await batches(milkVariant, '&qty=1')).json['plan'] as Json;
+    expect((plan1['take'] as Json[]).map((x) => [x['batchNo'], x['qty']])).toEqual([['M-SOON', 1]]);
+    expect((plan1['expired'] as Json[]).map((x) => x['batchNo'])).toEqual(['M-OLD']); // reported even when the first good batch covers it
+    // The six expired ones are on the shelf, and still not offered: 40 asked, 30 can be sold.
+    expect((await batches(milkVariant, '&qty=40')).json['plan']).toMatchObject({ short: 10, fromWithoutBatch: 0 });
+    for (const bad of ['&qty=0', '&qty=-1', '&qty=1.5', '&qty=lots']) expect(((await batches(milkVariant, bad)).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['qty']);
+    expect((await call('GET', `/inventory/batches?variantId=${orgId}&branchId=${branchId}`, undefined, auth)).json['code']).toBe('PRODUCT_NOT_FOUND');
+
+    // An item that is not kept by batch may still have batches, and stock without one.
+    expect(await split(dalVariant)).toEqual({ onHand: 15.5, withoutBatch: 10, batches: [['D-NODATE', 5.5, 'no_date']] });
+    const dalPlan = (await batches(dalVariant, '&qty=7')).json['plan'] as Json;
+    expect((dalPlan['take'] as Json[]).map((x) => [x['batchNo'], x['qty']])).toEqual([['D-NODATE', 5.5]]);
+    expect(dalPlan).toMatchObject({ fromWithoutBatch: 1.5, short: 0 });
+    expect((await batches(dalVariant, '&qty=20')).json['plan']).toMatchObject({ fromWithoutBatch: 10, short: 4.5 });
+
+    // The stock list says, item by item, what is past its date and what is near it.
+    const levels = (await call('GET', `/inventory/levels?branchId=${branchId}`, undefined, auth)).json as unknown as Json[];
+    expect(levels.find((r) => r['variantId'] === milkVariant)).toMatchObject({ onHand: 36, trackBatches: true, batches: 3, expiredOnHand: 6, expiringOnHand: 10 });
+    expect(levels.find((r) => r['variantId'] === dalVariant)).toMatchObject({ onHand: 15.5, trackBatches: false, batches: 1, expiredOnHand: 0, expiringOnHand: 0 });
+
+    // ---- the expiry list: past its date or within the shop's number of days, the earliest first, with what it cost ----
+    const list = (await expiry()).json;
+    expect(list).toMatchObject({ today, alertDays: 30, withinDays: 30, expired: { batches: 1, value: 120, unvalued: 0 }, expiring: { batches: 1, value: 200, unvalued: 0 } });
+    expect((list['rows'] as Json[]).map((r) => [r['batchNo'], r['state'], r['daysLeft'], r['onHand'], r['value']])).toEqual([
+      ['M-OLD', 'expired', -3, 6, 120],
+      ['M-SOON', 'expiring', 5, 10, 200],
+    ]);
+    expect((list['rows'] as Json[])[0]).toMatchObject({ name: 'Milk 500 ml', nameTa: 'பால் 500 மி.லி', variantId: milkVariant, expiryDate: day(-3), onHandText: '6', costPrice: 20 });
+    expect(((await expiry('&withinDays=100')).json['rows'] as Json[]).map((r) => r['batchNo'])).toEqual(['M-OLD', 'M-SOON', 'M-LATE']);
+    expect(((await expiry('&withinDays=0')).json['rows'] as Json[]).map((r) => r['batchNo'])).toEqual(['M-OLD']);
+    expect(((await expiry('&withinDays=4')).json['rows'] as Json[]).map((r) => r['batchNo'])).toEqual(['M-OLD']);
+    expect(((await expiry('&withinDays=5')).json['rows'] as Json[]).map((r) => r['batchNo'])).toEqual(['M-OLD', 'M-SOON']);
+    for (const bad of ['&withinDays=-1', '&withinDays=2.5', '&withinDays=731', '&withinDays=soon']) expect(((await expiry(bad)).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['withinDays']);
+
+    // The shop chooses how many days ahead it wants to hear: owners only, a whole number from 1 to 365.
+    for (const bad of [0, 366, 2.5, '30', null]) expect((await call('PUT', '/settings/inventory.expiry_alert_days', { value: bad }, auth)).json['code']).toBe('INVALID_SETTING');
+    expect((await call('PUT', '/settings/inventory.expiry_alert_days', { value: 3 }, auth)).json).toEqual({ key: 'inventory.expiry_alert_days', value: 3 });
+    expect((await split(milkVariant)).batches).toEqual([['M-OLD', 6, 'expired'], ['M-SOON', 10, 'fresh'], ['M-LATE', 20, 'fresh']]);
+    expect(((await expiry()).json['rows'] as Json[]).map((r) => r['batchNo'])).toEqual(['M-OLD']);
+    expect((await call('PUT', '/settings/inventory.expiry_alert_days', { value: 30 }, auth)).status).toBe(200);
+    expect((await call('GET', '/settings', undefined, auth)).json['inventory.expiry_alert_days']).toBe(30);
+
+    // ---- entries by hand: an item kept by batch always says which batch ----
+    expect((await adjust({ variantId: milkVariant, reason: 'wastage', quantity: 1 })).json).toMatchObject({ code: 'BATCH_REQUIRED' });
+    expect((await adjust({ variantId: milkVariant, reason: 'opening', quantity: 4, batchId: 'none' })).json['code']).toBe('BATCH_REQUIRED');
+    const fields = async (body: Json) => ((await adjust({ variantId: milkVariant, reason: 'opening', quantity: 1, ...body })).json['errors'] as Json[]).map((e) => e['field']);
+    expect(await fields({ batchId: 'M-OLD' })).toEqual(['batchId']);
+    expect(await fields({ batchId: ids['M-OLD'], batch: { batchNo: 'M-NEW' } })).toEqual(['batch']);
+    expect(await fields({ batch: 'M-NEW' })).toEqual(['batch']);
+    expect(await fields({ batch: { batchNo: ' ' } })).toEqual(['batch.batchNo']);
+    expect(await fields({ batch: { batchNo: 'M-NEW', expiryDate: '2027-02-30' } })).toEqual(['batch.expiryDate']);
+    expect(await fields({ batch: { batchNo: 'M-NEW', mfgDate: day(-2), expiryDate: day(-5) } })).toEqual(['batch.expiryDate']);
+    expect(await fields({ batch: { batchNo: 'M-NEW', mfgDate: day(1) } })).toEqual(['batch.mfgDate']);
+    expect(await fields({ batch: { batchNo: 'M-NEW', mrp: '30.555' } })).toEqual(['batch.mrp']);
+    // A batch that is first heard of has to be coming in or being counted: nothing can be thrown away from it.
+    expect(((await adjust({ variantId: milkVariant, reason: 'wastage', quantity: 1, batch: { batchNo: 'M-NEW' } })).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['batch']);
+    expect(((await adjust({ variantId: milkVariant, reason: 'adjustment', quantity: -1, batch: { batchNo: 'M-NEW' } })).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['batch']);
+    // A batch of another item, or of nobody, is not a batch of this one.
+    const dalBatchId = (((await batches(dalVariant)).json['batches'] as Json[])[0] as Json)['batchId'] as string;
+    expect((await adjust({ variantId: milkVariant, reason: 'wastage', quantity: 1, batchId: dalBatchId })).json['code']).toBe('BATCH_NOT_FOUND');
+    expect((await adjust({ variantId: milkVariant, reason: 'wastage', quantity: 1, batchId: orgId })).json['code']).toBe('BATCH_NOT_FOUND');
+    expect(await split(milkVariant)).toMatchObject({ onHand: 36, withoutBatch: 0 }); // none of the refusals wrote anything
+
+    // Opening stock of a batch that is not known yet: the entry records the batch with its dates.
+    const opened = await adjust({ variantId: milkVariant, reason: 'opening', quantity: 4, costPrice: 19, batch: { batchNo: 'M-OPEN', expiryDate: day(40), mrp: 30 } });
+    expect(opened.status).toBe(201);
+    expect(opened.json).toMatchObject({ delta: 4, onHand: 40, batch: { batchNo: 'M-OPEN', expiryDate: day(40), onHand: 4, onHandText: '4', negative: false } });
+    // The same number with another date is refused; with the same date, or none, it is the same batch.
+    expect((await adjust({ variantId: milkVariant, reason: 'opening', quantity: 1, batch: { batchNo: 'M-OPEN', expiryDate: day(41) } })).json).toMatchObject({ code: 'BATCH_MISMATCH', expiryDate: day(40) });
+    expect(await split(milkVariant)).toMatchObject({ onHand: 40, withoutBatch: 0 });
+
+    // Writing off the expired batch: one entry that names it. It leaves the shelf, the lists, and stays in the ledger.
+    const writtenOff = await adjust({ variantId: milkVariant, reason: 'wastage', quantity: 6, batchId: ids['M-OLD'], note: 'Past its date' });
+    expect(writtenOff.json).toMatchObject({ delta: -6, onHand: 34, negative: false, warned: false, batch: { batchNo: 'M-OLD', onHand: 0, negative: false } });
+    expect((await split(milkVariant)).batches).toEqual([['M-SOON', 10, 'expiring'], ['M-OPEN', 4, 'fresh'], ['M-LATE', 20, 'fresh']]);
+    expect(((await expiry()).json['rows'] as Json[]).map((r) => r['batchNo'])).toEqual(['M-SOON']);
+    expect(((await batches(milkVariant, '&qty=1')).json['plan'] as Json)['expired']).toEqual([]);
+    const ledger = (await call('GET', `/inventory/movements?variantId=${milkVariant}&branchId=${branchId}`, undefined, auth)).json as unknown as Json[];
+    expect(ledger[0]).toMatchObject({ reason: 'wastage', qtyText: '−6', batchNo: 'M-OLD', note: 'Past its date' });
+    const ofOld = (await call('GET', `/inventory/movements?variantId=${milkVariant}&batchId=${ids['M-OLD']}`, undefined, auth)).json as unknown as Json[];
+    expect(ofOld.map((m) => [m['reason'], m['qtyText'], m['batchNo']])).toEqual([['wastage', '−6', 'M-OLD'], ['purchase', '+6', 'M-OLD']]);
+
+    // A count of a batch sets that batch's figure; a count of "no batch" sets what is left over.
+    expect((await adjust({ variantId: milkVariant, reason: 'count', quantity: 8, batchId: ids['M-SOON'] })).json).toMatchObject({ delta: -2, onHand: 32, batch: { batchNo: 'M-SOON', onHand: 8 } });
+    expect((await adjust({ variantId: milkVariant, reason: 'count', quantity: 8, batchId: ids['M-SOON'] })).json['code']).toBe('ADJUSTMENT_ZERO');
+    expect((await adjust({ variantId: milkVariant, reason: 'count', quantity: 0, batchId: 'none' })).json['code']).toBe('ADJUSTMENT_ZERO');
+    expect((await adjust({ variantId: milkVariant, reason: 'count', quantity: 2, batchId: 'none' })).json).toMatchObject({ delta: 2, onHand: 34, batch: null });
+    expect(await split(milkVariant)).toMatchObject({ onHand: 34, withoutBatch: 2 });
+    expect((await adjust({ variantId: milkVariant, reason: 'adjustment', quantity: -2, batchId: 'none' })).json).toMatchObject({ delta: -2, onHand: 32 });
+    // A batch found on the shelf that the records never had: counting it records it.
+    expect((await adjust({ variantId: milkVariant, reason: 'count', quantity: 3, batch: { batchNo: 'M-FOUND', expiryDate: day(20) } })).json).toMatchObject({ delta: 3, onHand: 35, batch: { batchNo: 'M-FOUND', onHand: 3 } });
+    expect(await split(milkVariant)).toEqual({ onHand: 35, withoutBatch: 0, batches: [['M-SOON', 8, 'expiring'], ['M-FOUND', 3, 'expiring'], ['M-OPEN', 4, 'fresh'], ['M-LATE', 20, 'fresh']] });
+
+    // The split never blocks an entry: a batch may show less than nothing until it is counted. It then gives nothing.
+    const over = await adjust({ variantId: milkVariant, reason: 'wastage', quantity: 25, batchId: ids['M-LATE'] });
+    expect(over.json).toMatchObject({ delta: -25, onHand: 10, negative: false, warned: false, batch: { batchNo: 'M-LATE', onHand: -5, onHandText: '−5', negative: true } });
+    expect(await split(milkVariant)).toEqual({ onHand: 10, withoutBatch: 0, batches: [['M-SOON', 8, 'expiring'], ['M-FOUND', 3, 'expiring'], ['M-OPEN', 4, 'fresh'], ['M-LATE', -5, 'fresh']] });
+    const plan16 = (await batches(milkVariant, '&qty=16')).json['plan'] as Json;
+    expect((plan16['take'] as Json[]).map((x) => [x['batchNo'], x['qty']])).toEqual([['M-SOON', 8], ['M-FOUND', 3], ['M-OPEN', 4]]);
+    expect(plan16).toMatchObject({ fromWithoutBatch: 0, short: 1 });
+    expect((await adjust({ variantId: milkVariant, reason: 'count', quantity: 20, batchId: ids['M-LATE'] })).json).toMatchObject({ delta: 25, onHand: 35, batch: { onHand: 20, negative: false } });
+
+    // ---- purchases keep the batches right: a return takes from its batch, a cancelled bill takes its batch away again ----
+    expect((await call('POST', `/purchases/bills/${bill.json['id']}/returns`, { lines: [{ lineId: soonLineId, qty: 3 }], reason: 'Leaking packets' }, auth)).status).toBe(201);
+    expect((await split(milkVariant)).batches[0]).toEqual(['M-SOON', 5, 'expiring']);
+    const second = await buy('INV-B2', [{ variantId: milkVariant, qty: 5, unitCost: 21, batchNo: 'M-X', expiryDate: day(10) }]);
+    expect((await split(milkVariant)).batches.map((b) => b[0])).toEqual(['M-SOON', 'M-X', 'M-FOUND', 'M-OPEN', 'M-LATE']);
+    expect((await call('POST', `/purchases/bills/${second.json['id']}/cancel`, { reason: 'Entered for the wrong shop' }, auth)).status).toBe(200);
+    expect(await split(milkVariant)).toEqual({ onHand: 32, withoutBatch: 0, batches: [['M-SOON', 5, 'expiring'], ['M-FOUND', 3, 'expiring'], ['M-OPEN', 4, 'fresh'], ['M-LATE', 20, 'fresh']] });
+    // Near expiry now: two batches, one of them counted in with no cost, so its value is not known and the list says so.
+    expect((await expiry()).json).toMatchObject({ expired: { batches: 0, value: 0, unvalued: 0 }, expiring: { batches: 2, value: 100, unvalued: 1 } });
+
+    // ---- an item not kept by batch: an entry without a batch is about the item as a whole, as before ----
+    expect((await adjust({ variantId: dalVariant, reason: 'count', quantity: 20 })).json).toMatchObject({ delta: 4.5, onHand: 20, batch: null });
+    expect((await adjust({ variantId: dalVariant, reason: 'wastage', quantity: 0.5, batchId: dalBatchId })).json).toMatchObject({ delta: -0.5, onHand: 19.5, batch: { batchNo: 'D-NODATE', onHand: 5, expiryDate: null } });
+    expect(await split(dalVariant)).toEqual({ onHand: 19.5, withoutBatch: 14.5, batches: [['D-NODATE', 5, 'no_date']] });
+
+    // ---- two entries at the same moment ----
+    const curd = (await call('POST', '/catalogue/products', { name: 'Curd 200 g', name_ta: 'தயிர் 200 கி', tax_class: '5%', selling_price: 25, track_batches: 'yes' }, auth)).json;
+    const curdVariant = (curd['variant'] as Json)['id'] as string;
+    // The same new batch typed on two counters at once is one batch with both quantities.
+    const both = await Promise.all([3, 4].map((quantity) => adjust({ variantId: curdVariant, reason: 'opening', quantity, batch: { batchNo: 'C-1', expiryDate: day(2) } })));
+    expect(both.map((r) => r.status)).toEqual([201, 201]);
+    expect(await split(curdVariant)).toEqual({ onHand: 7, withoutBatch: 0, batches: [['C-1', 7, 'expiring']] });
+    // With negative stock blocked, the same seven cannot be thrown away twice.
+    expect((await call('PUT', '/settings/inventory.negative_stock', { value: 'block' }, auth)).status).toBe(200);
+    const curdBatchId = (((await batches(curdVariant)).json['batches'] as Json[])[0] as Json)['batchId'] as string;
+    const twice = await Promise.all([1, 2].map(() => adjust({ variantId: curdVariant, reason: 'wastage', quantity: 7, batchId: curdBatchId })));
+    expect(twice.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(twice.find((r) => r.status === 409)?.json['code']).toBe('NEGATIVE_STOCK');
+    expect(await split(curdVariant)).toEqual({ onHand: 0, withoutBatch: 0, batches: [] });
+
+    // ---- who may do what; another shop sees none of it ----
+    expect((await call('POST', '/users', { name: 'Devi', phone: `9${suffix}2`, role: 'staff' }, auth)).status).toBe(201);
+    const staff = { authorization: `Bearer ${(await signIn(`9${suffix}2`)).token}`, 'x-org-id': orgId };
+    expect((await batches(milkVariant, '&qty=2', staff)).status).toBe(200);
+    expect((await expiry('', staff)).status).toBe(200);
+    expect((await adjust({ variantId: milkVariant, reason: 'wastage', quantity: 1, batchId: ids['M-SOON'] }, staff)).status).toBe(403);
+    expect((await call('PUT', '/settings/inventory.expiry_alert_days', { value: 10 }, staff)).status).toBe(403);
+    const other = await signIn(`9${suffix}3`);
+    const authOther = { authorization: `Bearer ${other.token}` };
+    const next = await call('POST', '/organisations', { legalName: 'Opposite Stores', tradeName: 'Opposite Stores', gstScheme: 'unregistered' }, authOther);
+    expect(next.status).toBe(201);
+    const otherOrg = (next.json['organisation'] as Json)['id'] as string;
+    const otherBranch = ((await call('GET', '/organisations/current', undefined, authOther)).json['branches'] as Json[])[0]['id'] as string;
+    expect((await call('GET', `/inventory/batches?variantId=${milkVariant}`, undefined, authOther)).json['code']).toBe('PRODUCT_NOT_FOUND');
+    expect((await call('GET', '/inventory/expiry', undefined, authOther)).json).toMatchObject({ rows: [], expiring: { batches: 0 } });
+    const theirs = (await call('POST', '/catalogue/products', { name: 'Their Milk', tax_class: 'NIL', selling_price: 30 }, authOther)).json;
+    const theirVariant = (theirs['variant'] as Json)['id'] as string;
+    // Naming our batch on their item finds nothing: not through the API, and not in the database either.
+    expect((await call('POST', '/inventory/adjustments', { branchId: otherBranch, variantId: theirVariant, reason: 'wastage', quantity: 1, batchId: ids['M-SOON'] }, authOther)).json['code']).toBe('BATCH_NOT_FOUND');
+
+    const handle = createDb(process.env['DATABASE_URL'] as string, { max: 1 });
+    try {
+      const inOrg = <T>(run: Parameters<typeof withTenant<T>>[2]) => withTenant(handle.db, { orgId }, run);
+      // A batch's figure is the sum of the ledger rows that name it; an item's figure is the sum of all its rows.
+      const batchDrift = await inOrg((tx) =>
+        tx.execute(sql`SELECT batch_id FROM (SELECT location_id, batch_id, sum(qty_delta) AS total FROM inventory.stock_movement WHERE batch_id IS NOT NULL GROUP BY 1, 2) m FULL JOIN inventory.batch_stock b USING (location_id, batch_id) WHERE m.total IS DISTINCT FROM b.qty_on_hand`),
+      );
+      expect(batchDrift.rows).toEqual([]);
+      const itemDrift = await inOrg((tx) =>
+        tx.execute(sql`SELECT variant_id FROM inventory.stock_snapshot s FULL JOIN (SELECT location_id, variant_id, sum(qty_delta) AS total FROM inventory.stock_movement GROUP BY 1, 2) m USING (location_id, variant_id) WHERE coalesce(m.total, 0) IS DISTINCT FROM s.qty_on_hand`),
+      );
+      expect(itemDrift.rows).toEqual([]);
+      const figures = await inOrg((tx) => tx.execute(sql`SELECT count(*)::int AS rows, sum(qty_on_hand)::float AS total FROM inventory.batch_stock`));
+      expect(figures.rows[0]).toEqual({ rows: 8, total: 37 }); // milk 32 in six batches (two of them at zero), dal 5 in one, curd at zero in one
+
+      // The application can raise and lower a figure, never remove one.
+      await expect(inOrg((tx) => tx.execute(sql`DELETE FROM inventory.batch_stock WHERE variant_id = ${milkVariant}`))).rejects.toThrow();
+      await expect(inOrg((tx) => tx.execute(sql`DELETE FROM inventory.batch WHERE variant_id = ${milkVariant}`))).rejects.toThrow();
+      // The database itself refuses a row that puts a batch on another item, or on another shop's item (migration 0010).
+      const wrongItem = inOrg((tx) =>
+        tx.execute(sql`INSERT INTO inventory.stock_movement (org_id, branch_id, location_id, variant_id, batch_id, qty_delta, unit_id, reason)
+          SELECT org_id, branch_id, location_id, ${dalVariant}, ${ids['M-SOON']}, 1, unit_id, 'adjustment' FROM inventory.stock_movement WHERE variant_id = ${dalVariant} LIMIT 1`),
+      );
+      await expect(wrongItem).rejects.toThrow();
+      const wrongShop = withTenant(handle.db, { orgId: otherOrg }, async (tx) => {
+        const [loc] = (await tx.execute(sql`INSERT INTO inventory.location (org_id, branch_id, name, is_default) VALUES (${otherOrg}, ${otherBranch}, 'Test shelf', false) RETURNING id`)).rows;
+        await tx.execute(sql`INSERT INTO inventory.batch_stock (org_id, location_id, variant_id, batch_id, qty_on_hand) VALUES (${otherOrg}, ${loc['id']}, ${theirVariant}, ${ids['M-SOON']}, 1)`);
+      });
+      await expect(wrongShop).rejects.toThrow();
+      // Row-level security: inside the other shop, none of these figures exist.
+      const seen = await withTenant(handle.db, { orgId: otherOrg }, (tx) => tx.execute(sql`SELECT count(*)::int AS n FROM inventory.batch_stock`));
+      expect(seen.rows[0]['n']).toBe(0);
+      const keys = (await inOrg((tx) => tx.select({ entity: auditLog.entity, action: auditLog.action, after: auditLog.after }).from(auditLog).where(eq(auditLog.orgId, orgId)))).filter((r) => r.entity === 'stock' && r.action === 'adjust');
+      expect(keys.some((r) => (r.after as Json)['batchNo'] === 'M-OLD' && (r.after as Json)['movementReason'] === 'wastage')).toBe(true);
     } finally {
       await handle.close();
     }

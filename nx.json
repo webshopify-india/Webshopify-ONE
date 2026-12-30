@@ -43,7 +43,8 @@
       "options": {
         "targetName": "e2e",
         "installBrowsers": {
-          "withDeps": false
+          "withDeps": false,
+          "browsers": ["chromium"]
         }
       }
     },

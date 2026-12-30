@@ -249,6 +249,10 @@ main:focus {
   background: var(--amber-50);
   color: var(--amber-600);
 }
+.ws-pill--danger {
+  background: var(--red-50);
+  color: var(--red-600);
+}
 .ws-pill--brand {
   background: var(--brand-50);
   color: var(--brand-800);
@@ -355,6 +359,16 @@ main:focus {
 /* Narrow screens: secondary table columns step aside so the row's key facts fit without side-scrolling */
 @media (max-width: 760px) {
   .hide-sm {
+    display: none !important;
+  }
+}
+/*
+ * Laptop widths (1280 and 1366 across are common on a shop's PC): the columns a row can do without step
+ * aside earlier, so that the row's actions are never pushed out of sight. Tamil labels are longer than
+ * English ones; a table is laid out for the longer of the two.
+ */
+@media (max-width: 1535px) {
+  .hide-md {
     display: none !important;
   }
 }

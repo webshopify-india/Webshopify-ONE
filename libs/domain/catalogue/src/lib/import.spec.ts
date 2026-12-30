@@ -62,6 +62,31 @@ describe('parseImportRows', () => {
     expect(byRow(4)).toEqual(['reorder_level']);
   });
 
+  it('reads "kept by batch" as yes or no, and leaves it unsaid when the file does not say', () => {
+    const { rows, errors } = parseImportRows(
+      [
+        { name: 'Milk 500 ml', tax_class: 'NIL', selling_price: '30', track_batches: 'Yes' },
+        { name: 'Biscuits', tax_class: 'GST18', selling_price: '10', track_batches: 'ஆம்' },
+        { name: 'Broom', tax_class: 'GST5', selling_price: '90', track_batches: 'no' },
+        { name: 'Rope', tax_class: 'GST5', selling_price: '40', track_batches: '' },
+        { name: 'Soap', tax_class: 'GST18', selling_price: '30' },
+        { name: 'Curd', tax_class: 'GST5', selling_price: '25', track_batches: 'sometimes' },
+      ],
+      ctx,
+    );
+    expect(rows.map((r) => [r.name, r.trackBatches])).toEqual([
+      ['Milk 500 ml', true],
+      ['Biscuits', true],
+      ['Broom', false],
+      ['Rope', undefined],
+      ['Soap', undefined],
+    ]);
+    expect(errors).toEqual([{ row: 6, field: 'track_batches', message: 'yes or no' }]);
+    expect(mapHeaders(['batches', 'batch_tracking']).mapping).toEqual({ batches: 'track_batches', batch_tracking: 'track_batches' });
+    // A file may call the column by another name.
+    expect(parseImportRows([{ name: 'Bread', tax_class: 'NIL', selling_price: '40', by_batch: 'y' }], ctx).rows[0].trackBatches).toBe(true);
+  });
+
   it('flags a selling price above MRP and a repeated barcode', () => {
     const { errors } = parseImportRows(
       [

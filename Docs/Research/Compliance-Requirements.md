@@ -1,6 +1,6 @@
 # Compliance Requirements
 
-Status: Draft v1 for chartered accountant review (G08) · Owner: Founder · Last updated: 2026-12-29 · Evidence: `Docs/Research/Raw/A2-compliance-payments.md`
+Status: Draft v1 for chartered accountant review (G08) · Owner: Founder · Last updated: 2026-12-30 · Evidence: `Docs/Research/Raw/A2-compliance-payments.md`; §3.2 from `Docs/Research/Raw/A5-food-expiry-dates.md`
 
 Each rule below was read from the primary source named on 2026-12-29 unless stated. "Product rule" is what the software must do; "Release" is where it lands. Items marked **CA** need confirmation by a chartered accountant before G08; items marked **UNVERIFIED** could not be read from a primary source.
 
@@ -39,6 +39,7 @@ Each rule below was read from the primary source named on 2026-12-29 unless stat
 | # | Rule (source) | Product rule | Release |
 | --- | --- | --- | --- |
 | 3.1 | **FSSAI number on bills** (FSSAI orders of 8 June 2021 and 30 Sept 2021; enforced from 1 Jan 2022): the 14-digit licence or registration number on cash receipts, invoices and cash memos by all food businesses; both documents when two are issued; only system-generated government documents exempt | Branch-level FSSAI number field, 14-digit validation, printed on every sale document for grocery, sweet shops, bakeries, restaurants and hotels serving food | R1 |
+| 3.2 | **Expiry dates** (FSS (Labelling and Display) Regulations 2020, reg. 2(1)(u) and 5(10); FSS Act 2006, s.27(3)(a); read 2026-12-30, `Docs/Research/Raw/A5-food-expiry-dates.md`): food marked "use by" or "expiry" shall not be sold after that date, and the seller is liable for food sold after it. The date is printed as day, month and year for a shelf life of up to three months; month and year are enough above that. Storing first-expiring-first is not a duty of retailers (Licensing Regulations, Schedule 4, para 5.2.5 as substituted in June 2026). **UNVERIFIED:** whether the printed date is itself the last day of sale, and until which day a pack marked with month and year only may be sold (OD-030) | Batches carry their expiry date; a batch counts as expired from the day after it; expired stock is listed, flagged with every first-expiring-first suggestion and written off in one entry (ADR-017). First-expiring-first is suggested, not enforced. What the counter does when an expired batch is scanned (refuse, or warn) is decided with the POS | R1 |
 
 ## 4. Legal Metrology
 
@@ -85,4 +86,4 @@ Each rule below was read from the primary source named on 2026-12-29 unless stat
 
 ## 9. Unverified items carried forward
 
-Tamil Nadu scale re-verification schedule; Tamil Nadu domestic-guest register rule; EPS pensionable-wage base; unit-sale-price rule effective date; FSSAI labelling requirements for shop-packed food; Meta's official INR rate card file; statutory retention period for GST records.
+Tamil Nadu scale re-verification schedule; Tamil Nadu domestic-guest register rule; EPS pensionable-wage base; unit-sale-price rule effective date; FSSAI labelling requirements for shop-packed food; Meta's official INR rate card file; statutory retention period for GST records; the last day on which a pack may be sold, above all one marked with month and year only (§3.2, OD-030).

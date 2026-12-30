@@ -16,6 +16,11 @@ export const SETTINGS: Record<string, { default: unknown; describe: string; vali
     describe: 'What happens when a movement would take stock below zero: allow, warn (default, shown as an exception) or block',
     valid: (v) => v === 'allow' || v === 'warn' || v === 'block',
   },
+  'inventory.expiry_alert_days': {
+    default: 30,
+    describe: 'How many days ahead a batch counts as near its expiry date: a whole number from 1 to 365 (30 by default)',
+    valid: (v) => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 365,
+  },
 };
 
 @Injectable()
