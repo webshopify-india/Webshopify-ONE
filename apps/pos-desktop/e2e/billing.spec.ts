@@ -22,6 +22,19 @@ async function start(lang: Lang, ...more: string[]): Promise<Page> {
   return page;
 }
 
+/** What reaches past the right edge, as the window is and at the least width it can be given. */
+async function pastTheEdge(page: Page): Promise<string[]> {
+  const out = () => page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('body *')).filter((el) => el.getBoundingClientRect().right > innerWidth + 1).map((el) => `${innerWidth}: ${el.tagName}.${el.className}`));
+  const size = (width: number) => app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setContentSize(w, 700), width);
+  const [before, now] = [await page.evaluate(() => innerWidth), await out()];
+  await size(1024);
+  await page.waitForFunction(() => innerWidth <= 1024);
+  const narrow = await out();
+  await size(before);
+  await page.waitForFunction((w) => innerWidth === w, before);
+  return [...now, ...narrow];
+}
+
 /** Pictures for Docs/Design/screens/pos. They check nothing, and CI's machine cannot always draw one. */
 const capture = async (page: Page, name: string) => {
   if (!process.env['CI']) await page.screenshot({ path: path.join(root, `dist/.playwright/pos-${name}.png`) });
@@ -52,7 +65,6 @@ for (const lang of ['ta', 'en'] as const) {
       await keys.type(text);
       await keys.press('Enter');
     };
-    const wide = () => page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('body *')).filter((el) => el.getBoundingClientRect().right > innerWidth + 1).length);
     await expect(field).toBeFocused();
     // The list reaches down to the keys, with a message above it or without.
     const [gapToKeys, gapBelow] = await page.evaluate(() => {
@@ -96,7 +108,7 @@ for (const lang of ['ta', 'en'] as const) {
     await send('3');
     await expect(lines.first()).toContainText(rupees(3 * 13_447));
     await capture(page, `bill-${lang}`);
-    expect(await wide()).toBe(0);
+    expect(await pastTheEdge(page)).toEqual([]);
     await keys.press('ArrowDown');
     await keys.press('Delete');
     await expect(lines).toHaveCount(1);
@@ -114,6 +126,7 @@ for (const lang of ['ta', 'en'] as const) {
     await keys.type('500');
     await expect(page.getByTestId('change')).toHaveText('₹200.00');
     await capture(page, `pay-${lang}`);
+    expect(await pastTheEdge(page)).toEqual([]);
     await keys.press('F10');
     await expect(notice).toContainText(t('saved', { number: 'ITST1/27/000001' }));
     await expect(notice).toContainText(`${t('change')}: ₹200.00`);
@@ -415,7 +428,7 @@ for (const lang of ['ta', 'en'] as const) {
       await keys.press('Enter');
       await expect(told).toHaveText(t('setup.printed'));
       await capture(page, `printer-${lang}`);
-      expect(await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('body *')).filter((el) => el.getBoundingClientRect().right > innerWidth + 1).length)).toBe(0);
+      expect(await pastTheEdge(page)).toEqual([]);
       const tried = readPrinter(printer.jobs[0], 32);
       expect([tried.drawer, tried.cuts, tried.dotsAcross]).toEqual([0, 1, lang === 'ta' ? 384 : 0]);
       if (lang === 'en') expect(tried.lines.map((l) => l.text).join('\n')).toMatch(/PRINTER TEST[^]*TEST - NOT A BILL[^]*58 mm/);
