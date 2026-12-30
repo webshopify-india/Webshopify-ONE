@@ -8,6 +8,7 @@ Entries are newest first. Record meaningful changes, decisions, deviations, bloc
 
 - **The owner asked why nothing on the board is done.** It held the 22 milestones and 14 gates only; the tasks lived in `TASKS.md` and were never put there. `node scripts/github/sync-tasks.mjs` now puts every task on the board with its status and is run whenever `TASKS.md` changes. Milestones M02 and M03 stood in Backlog although their first documents are written; they are In progress.
 - **Why no task is "Done".** Finished tasks stand in `REVIEW` until the owner confirms them.
+- **Confirmed by the owner the same day** ("okay pannu" to the list): WSO-003, 004, 019 to 028, 030, 031, 034, 038 to 044, 046 and 047 are `COMPLETED`. The open follow-ups named in their records stay open under their own numbers.
 
 ## 2026-12-30 — No price above the MRP, also where the import file does not say one (WSO-048)
 
@@ -15,7 +16,7 @@ Entries are newest first. Record meaningful changes, decisions, deviations, bloc
 - **What was open.** An import row without an MRP keeps the MRP the item has, and its price was never held against that one, neither in the check nor in the import. It is now, for items found by SKU or by barcode, and once more row by row, because one row of a file can lower an MRP that a later row then passes. One such row and nothing of the file is written.
 - **Found on the way.** The import looked for a SKU as a pattern, so that `A_1` also found `AX1` and would have overwritten it (ISS-072). SKUs are compared as written now.
 - **Said in the reader's language**, at the field and in the import's list. The other field errors are still in English on Tamil screens (ISS-052).
-- **Not on the live site.** No database change.
+- **On the live site** since the same day, version `2026.12.30-a8465f7`, on the owner's word. No database change. Going back: `node scripts/deploy/release.mjs --no-build --version 2026.12.30-65ec799`.
 
 ## 2026-12-30 — The batch on QR labels and the pack label released to the live site (WSO-047, WSO-044)
 
