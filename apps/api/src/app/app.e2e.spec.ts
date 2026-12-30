@@ -2416,6 +2416,9 @@ describe.skipIf(!hasDb)('API end to end', () => {
     // ---- changing the scheme ---------------------------------------------------------------
     // A layout too short for a scale code in use is refused, and says which.
     expect((await scale(cloth, 99_999)).status).toBe(200);
+    // With the largest code the layout holds taken, the next free one is the lowest one free.
+    expect(((await scale(rope, 'next')).json['variant'] as Json)['scaleCode']).toBe(1);
+    expect((await scale(rope, null)).status).toBe(200);
     const short = await setScheme({ weighedItemDigits: 4 });
     expect([short.status, short.json['code'], short.json['largestScaleCode']]).toEqual([409, 'SCALE_CODES_TOO_LONG', 99_999]);
     expect((await scale(cloth, 7)).status).toBe(200);
@@ -2428,6 +2431,19 @@ describe.skipIf(!hasDb)('API end to end', () => {
     expect((await give(tin)).json['barcodes']).toEqual(['2900000000087']);
     expect(await reading('0400000000015')).toEqual([200, 'barcode', 'Sugar', 1, 48]);
     expect(await reading('2900000000087')).toEqual([200, 'barcode', 'Tin', 1, 40]);
+    // A catalogue copied from another shop brings that shop's numbers with it, typed in as any barcode is: 230 in a
+    // row where this shop's run would go next. All are stepped over, and the run goes on after them.
+    const checked = (body: string) => body + ((10 - ([...body].reverse().reduce((sum, d, i) => sum + Number(d) * (i % 2 === 0 ? 3 : 1), 0) % 10)) % 10);
+    const copied = await call(
+      'POST',
+      '/catalogue/products/import',
+      { mode: 'commit', rows: Array.from({ length: 230 }, (_, i) => ({ name: `Copied item ${i + 1}`, tax_class: '18%', selling_price: '10', barcode: checked(`29${String(9 + i).padStart(10, '0')}`) })) },
+      auth,
+    );
+    expect([copied.status, copied.json['created']]).toEqual([200, 230]);
+    const jar = await make({ name: 'Jar', tax_class: '18%', selling_price: 60 });
+    expect((await give(jar)).json['barcodes']).toEqual([checked('290000000239')]);
+    expect((await scheme()).json['itemsNumbered']).toBe(239);
 
     // ---- another shop ---------------------------------------------------------------------------
     const other = await signIn(`9${alt}2`);
@@ -2464,9 +2480,9 @@ describe.skipIf(!hasDb)('API end to end', () => {
       // Every number given and every change of the scheme is in the audit trail.
       const trail = await inOrg((tx) => tx.select({ entity: auditLog.entity, action: auditLog.action }).from(auditLog));
       const times = (entity: string, action: string) => trail.filter((t) => t.entity === entity && t.action === action).length;
-      expect([times('product', 'barcode'), times('barcode_scheme', 'update')]).toEqual([7, 3]);
-      // Dal 42, sugar the next, rope and wire the next and taken away again, cloth 7, taken away, 7 again, 99999, back to 7.
-      expect(times('product', 'scale_code')).toBe(11);
+      expect([times('product', 'barcode'), times('barcode_scheme', 'update')]).toEqual([8, 3]);
+      // Dal 42, sugar the next, rope and wire the next and taken away again, cloth 7, taken away, 7 again, 99999, rope the lowest free and taken away, cloth back to 7.
+      expect(times('product', 'scale_code')).toBe(13);
     } finally {
       await handle.close();
     }

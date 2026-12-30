@@ -13,7 +13,7 @@ import {
   type BarcodeScheme,
 } from '@webshopify-one/catalogue';
 import { withTenant, type DbHandle, type TenantContext, type Tx } from '@webshopify-one/core';
-import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { PermissionsService } from '../auth/permissions.service';
 import { DB } from '../db/db.module';
 import { AuditService } from '../platform/audit.service';
@@ -105,15 +105,20 @@ export class BarcodesService {
       const row = await this.hold(tx, ctx.orgId);
       const item = await this.catalogue.getProductIn(tx, ctx.orgId, productId);
       if (item.barcodes.length > 0) throw new ConflictException({ message: 'This item has a barcode already', code: 'HAS_BARCODE', barcode: item.barcodes[0] });
+      // Numbers typed in or imported by hand may already sit where the run has got to, many of them when a
+      // catalogue was copied from another shop: they are stepped over, however many there are.
       let next = row.nextItemNumber;
       let code: string | undefined;
-      for (let tries = 0; tries < 50 && next <= MAX_ITEM_SEQUENCE; tries++, next++) {
-        const candidate = inStoreNumber(row.itemPrefix, next);
-        // A number typed in or imported by hand may already sit where the run has got to.
-        const [taken] = await tx.select({ id: barcode.id }).from(barcode).where(and(eq(barcode.orgId, ctx.orgId), eq(barcode.code, candidate)));
-        if (!taken) {
-          code = candidate;
-          break;
+      while (code === undefined && next <= MAX_ITEM_SEQUENCE) {
+        const candidates: string[] = [];
+        for (let n = next; n < next + 200 && n <= MAX_ITEM_SEQUENCE; n++) candidates.push(inStoreNumber(row.itemPrefix, n));
+        const taken = new Set((await tx.select({ code: barcode.code }).from(barcode).where(and(eq(barcode.orgId, ctx.orgId), inArray(barcode.code, candidates)))).map((r) => r.code));
+        const free = candidates.findIndex((c) => !taken.has(c));
+        if (free >= 0) {
+          code = candidates[free];
+          next += free;
+        } else {
+          next += candidates.length;
         }
       }
       if (!code) throw new ConflictException({ message: 'No free number under this prefix: choose another prefix', code: 'NUMBERS_USED_UP' });
@@ -151,7 +156,17 @@ export class BarcodesService {
         if (wanted === 'next') {
           if (before !== null) return item;
           scaleCode = ((await this.largestScaleCode(tx, ctx.orgId)) ?? 0) + 1;
-          if (scaleCode > most) throw new ConflictException({ message: 'Every scale code this layout has room for is taken', code: 'SCALE_CODES_USED_UP', largest: most });
+          if (scaleCode > most) {
+            // The largest code the layout holds is taken: the lowest one free below it, if there is one.
+            const [gap] = (
+              await tx.execute<{ free: number | null }>(
+                sql`SELECT min(s)::int AS free FROM generate_series(1, ${most}) s
+                     WHERE NOT EXISTS (SELECT 1 FROM ${variant} WHERE ${variant.orgId} = ${ctx.orgId} AND ${variant.scaleCode} = s AND ${variant.deletedAt} IS NULL)`,
+              )
+            ).rows;
+            if (!gap || gap.free === null) throw new ConflictException({ message: 'Every scale code this layout has room for is taken', code: 'SCALE_CODES_USED_UP', largest: most });
+            scaleCode = Number(gap.free);
+          }
         } else {
           scaleCode = wanted as number;
           if (scaleCode > most) throw invalid([{ field: 'scaleCode', message: `Up to ${most}: the shop's barcodes have room for no more digits`, code: 'SCALE_CODE_TOO_LONG' }]);
