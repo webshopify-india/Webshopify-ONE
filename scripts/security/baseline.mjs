@@ -206,7 +206,7 @@ if (flag('database')) {
         'purchase.supplier_payment',
         'purchase.supplier_ledger_entry',
       ];
-      const NEVER_DELETED = ['purchase.supplier', 'inventory.batch', 'inventory.batch_stock', 'core.branch', 'inventory.transfer', 'inventory.transfer_line'];
+      const NEVER_DELETED = ['purchase.supplier', 'inventory.batch', 'inventory.batch_stock', 'core.branch', 'inventory.transfer', 'inventory.transfer_line', 'catalogue.barcode_scheme'];
 
       const tables = (
         await client.query(
@@ -255,7 +255,7 @@ if (flag('database')) {
       });
       check('SB-04', `the application can add to history and never change or delete it (${HISTORY.length} tables: audit log, stock ledger, purchase documents)`, rewritable.length === 0, rewritable.join(', '));
       const deletable = NEVER_DELETED.filter((name) => byName.get(name)?.can_delete !== false);
-      check('SB-04', 'a supplier, a batch, a batch\'s stock figure, a branch and a transfer with its lines can be changed and never deleted', deletable.length === 0, deletable.join(', '));
+      check('SB-04', 'a supplier, a batch, a batch\'s stock figure, a branch, a transfer with its lines and a shop\'s barcode scheme can be changed and never deleted', deletable.length === 0, deletable.join(', '));
       const billColumns = (
         await client.query(
           `SELECT a.attname AS name FROM pg_attribute a WHERE a.attrelid = 'purchase.purchase_bill'::regclass AND a.attnum > 0 AND NOT a.attisdropped
@@ -314,6 +314,25 @@ if (flag('database')) {
         'two branches of a shop cannot have bill prefixes that read alike: unique in the shop, two or three capitals or digits, and none the beginning of another (an index, a check and a trigger, all on; no such pair in the data)',
         prefix.uniq === 1 && prefix.format === 1 && prefix.distinct_on === 1 && prefix.clashes === 0,
         JSON.stringify(prefix),
+      );
+
+      // SB-42: the numbers a shop makes up for its items and its weighed goods stay under the prefixes GS1 keeps for
+      // that (04, 02, 20 to 29), so that none is ever made under a prefix licensed to someone, India's 890 among them
+      // (migration 0014, ADR-021). An item's scale code belongs to one item in the shop.
+      const scheme = (
+        await client.query(
+          `SELECT (SELECT count(*)::int FROM pg_constraint WHERE conrelid = 'catalogue.barcode_scheme'::regclass AND contype = 'c' AND convalidated
+                     AND conname IN ('barcode_scheme_item_prefix_ck', 'barcode_scheme_weighed_prefix_ck', 'barcode_scheme_layout_ck', 'barcode_scheme_decimals_ck')) AS checks,
+                  (SELECT count(*)::int FROM pg_indexes WHERE schemaname = 'catalogue' AND tablename = 'variant' AND indexname = 'variant_org_scale_code_uq' AND indexdef LIKE 'CREATE UNIQUE INDEX%(org_id, scale_code)%') AS one_item,
+                  (SELECT count(*)::int FROM catalogue.barcode_scheme
+                    WHERE item_prefix !~ '^(02|04|2[0-9])$' OR (weighed_prefix IS NOT NULL AND (weighed_prefix !~ '^(02|2[0-9])$' OR weighed_prefix = item_prefix))) AS outside`,
+        )
+      ).rows[0];
+      check(
+        'SB-42',
+        'a shop\'s own barcodes start with 04, 02 or 20 to 29 and with nothing else, the two kinds apart; a scale code belongs to one item (four checks and an index, all in place; no scheme in the data outside them)',
+        scheme.checks === 4 && scheme.one_item === 1 && scheme.outside === 0,
+        JSON.stringify(scheme),
       );
     } finally {
       await client.end();

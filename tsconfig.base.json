@@ -23,6 +23,9 @@
       "@webshopify-one/catalogue/import": [
         "./libs/domain/catalogue/src/import.ts"
       ],
+      "@webshopify-one/catalogue/barcode": [
+        "./libs/domain/catalogue/src/barcode.ts"
+      ],
       "@webshopify-one/inventory": ["./libs/domain/inventory/src/index.ts"],
       "@webshopify-one/purchase": ["./libs/domain/purchase/src/index.ts"]
     }

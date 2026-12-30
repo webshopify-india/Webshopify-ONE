@@ -103,6 +103,161 @@ main:focus {
   }
 }
 
+/*
+ * Printed labels (WSO-042), called stickers here because `.ws-label` is the
+ * label of a form field. Sizes are in millimetres so that paper and screen agree.
+ * A label is one page of its own size when printed; everything else on the
+ * screen stays off the paper.
+ */
+.ws-stickers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.ws-sticker {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0.8mm 1.5mm;
+  background: #fff;
+  color: #000;
+  outline: 1px dashed var(--line);
+  font-family: var(--font-sans);
+  line-height: 1.3;
+}
+/* Every part keeps its own height: a label that is too full shows as one, it does not print one part over another. */
+.ws-sticker > * {
+  flex: 0 0 auto;
+}
+.ws-sticker--50x25 {
+  width: 50mm;
+  height: 25mm;
+}
+.ws-sticker--50x38 {
+  width: 50mm;
+  height: 38mm;
+}
+/*
+ * Line heights are set on each line of text, not inherited: Tamil pages give every
+ * element a taller line (:lang(ta) above), which a label has no room for. A name too
+ * long for the label ends in an ellipsis; nothing is cut off above or below, so that
+ * Tamil vowel signs keep their whole shape.
+ */
+.ws-sticker__name,
+.ws-sticker__second {
+  overflow-x: clip;
+  overflow-y: visible;
+  line-height: 1.4;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ws-sticker__name {
+  font-size: 2.8mm;
+  font-weight: 700;
+}
+.ws-sticker__second {
+  font-size: 2.2mm;
+}
+.ws-sticker__code {
+  display: flex;
+  justify-content: center;
+}
+.ws-sticker__foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1mm;
+  margin-top: auto;
+}
+.ws-sticker__detail {
+  overflow-x: clip;
+  overflow-y: visible;
+  font-size: 2.2mm;
+  line-height: 1.15;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ws-sticker__mrp {
+  margin-left: 1.5mm;
+  line-height: 1.15;
+}
+.ws-sticker__price {
+  flex: 0 0 auto;
+  font-size: 4mm;
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.ws-sticker--50x38 .ws-sticker__name {
+  font-size: 3.6mm;
+}
+.ws-sticker--50x38 .ws-sticker__second {
+  font-size: 2.8mm;
+}
+.ws-sticker--50x38 .ws-sticker__price {
+  font-size: 5.2mm;
+}
+.ws-barcode {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+.ws-barcode svg {
+  display: block;
+  fill: #000;
+}
+.ws-barcode__text {
+  margin-top: 0.3mm;
+  font-family: var(--font-mono);
+  font-size: 2mm;
+  letter-spacing: 0.3mm;
+  line-height: 1;
+}
+@page ws-sticker-50x25 {
+  size: 50mm 25mm;
+  margin: 0;
+}
+@page ws-sticker-50x38 {
+  size: 50mm 38mm;
+  margin: 0;
+}
+@media print {
+  /* Where labels are on the page, they are all that prints: every branch of the page that holds none is left out, */
+  *:has(.ws-stickers) > *:not(:has(.ws-stickers)):not(.ws-stickers) {
+    display: none !important;
+  }
+  /* and what is around them takes no room, so that each label starts at the corner of its own page. */
+  *:has(.ws-stickers) {
+    display: block !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: #fff !important;
+  }
+  .ws-stickers {
+    display: block;
+  }
+  .ws-sticker {
+    outline: none;
+    break-after: page;
+    break-inside: avoid;
+  }
+  .ws-sticker:last-child {
+    break-after: auto;
+  }
+  .ws-sticker--50x25 {
+    page: ws-sticker-50x25;
+  }
+  .ws-sticker--50x38 {
+    page: ws-sticker-50x38;
+  }
+}
+
 /* Buttons */
 .ws-btn {
   display: inline-flex;

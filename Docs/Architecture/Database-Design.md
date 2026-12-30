@@ -76,8 +76,9 @@ erDiagram
 ### catalog
 - `category` (id, org_id, parent_id, name, name_ta, sort)
 - `product` (id, org_id, category_id, name, name_ta, description, type `goods|service`, tax_class_id, hsn_code, base_unit_id, is_loose, track_batches, track_serials, online_visible, images jsonb, deleted_at). `track_batches` ("kept by batch") is set on the product form, through the API and by the import column of that name; every purchase and stock entry of such an item names its batch (WSO-039)
-- `variant` (id, org_id, product_id, sku, attributes jsonb, mrp, selling_price, cost_price, unit_id, reorder_level, deleted_at)
-- `barcode` (id, org_id, variant_id, code, kind `ean|upc|internal|weight_embedded`, is_primary)
+- `variant` (id, org_id, product_id, sku, attributes jsonb, mrp, selling_price, cost_price, unit_id, reorder_level, scale_code, deleted_at). `scale_code` is the item's number inside a barcode that carries a weight or a price (a scale's PLU): 1 to 999999, one item a code in the shop, only for an item whose unit takes decimals (WSO-042, migration 0014)
+- `barcode` (id, org_id, variant_id, code, kind `ean|upc|internal|weight_embedded`, is_primary). A number the shop gives an item is kept here whole, as kind `internal`
+- `barcode_scheme` (org_id, item_prefix, next_item_number, weighed_prefix, weighed_item_digits, weighed_verifier, weighed_value `weight|price`, weighed_decimals, updated_by) — WSO-042, ADR-021, migration 0014. One row a shop, made the first time it is needed: the two digits its item numbers start with (04, or 02 or 20 to 29) with the next running number, and the layout of its weighed barcodes (prefix 02 or 20 to 29 and not the item prefix, or none; one of four layouts). Checks keep to those prefixes and layouts whoever writes; the row is changed and never deleted
 - `unit` (id, org_id nullable for platform units, code, name, name_ta, decimals) and `unit_conversion` (from_unit_id, to_unit_id, factor)
 - `price_list` (id, org_id, branch_id nullable, name, effective_from) and `price_list_item` (price_list_id, variant_id, price)
 - `tax_class` (id, org_id nullable, name) and `tax_rate` (id, tax_class_id, rate_percent, cess_percent, effective_from, effective_to, source) — platform-maintained GST schedule with organisation overrides

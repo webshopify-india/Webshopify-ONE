@@ -7,7 +7,7 @@
  * maintained by migrations; an organisation may add its own rows alongside.
  */
 import { sql } from 'drizzle-orm';
-import { boolean, date, index, integer, jsonb, numeric, pgSchema, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, date, index, integer, jsonb, numeric, pgSchema, smallint, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { organisation } from '@webshopify-one/core';
 
 export const catalogue = pgSchema('catalogue');
@@ -157,12 +157,35 @@ export const variant = catalogue.table(
     costPrice: numeric('cost_price', { precision: 12, scale: 2 }),
     unitId: uuid('unit_id').references(() => unit.id),
     reorderLevel: numeric('reorder_level', { precision: 14, scale: 3 }),
+    /** What stands for the item inside a barcode that carries a weight or a price (a scale's PLU); unique in the shop. */
+    scaleCode: integer('scale_code'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
     deletedAt: deletedAt(),
   },
   (t) => [uniqueIndex('variant_org_sku_uq').on(t.orgId, t.sku).where(sql`${t.deletedAt} IS NULL`), index('variant_org_product_idx').on(t.orgId, t.productId)],
 );
+
+/**
+ * The shop's own barcodes: the prefix of the numbers it gives its items with the
+ * next running number, and the layout of barcodes that carry a weight or a
+ * price. One row a shop, made the first time it is needed (migration 0014).
+ */
+export const barcodeScheme = catalogue.table('barcode_scheme', {
+  orgId: uuid('org_id')
+    .primaryKey()
+    .references(() => organisation.id),
+  itemPrefix: text('item_prefix').notNull().default('04'),
+  nextItemNumber: bigint('next_item_number', { mode: 'number' }).notNull().default(1),
+  weighedPrefix: text('weighed_prefix'),
+  weighedItemDigits: smallint('weighed_item_digits').notNull().default(5),
+  weighedVerifier: boolean('weighed_verifier').notNull().default(false),
+  weighedValue: text('weighed_value').notNull().default('weight'),
+  weighedDecimals: smallint('weighed_decimals').notNull().default(3),
+  updatedBy: uuid('updated_by'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
 
 export const barcode = catalogue.table(
   'barcode',

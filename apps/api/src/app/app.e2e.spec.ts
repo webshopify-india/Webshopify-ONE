@@ -2255,4 +2255,220 @@ describe.skipIf(!hasDb)('API end to end', () => {
       await handle.close();
     }
   }, 120_000);
+
+  it('gives a shop barcodes of its own: numbers for items that have none, scale codes for goods sold by weight, and a scanner’s reading turned into an item, a quantity and a price (AC-INV-003, ADR-021)', async () => {
+    // Numbers of their own, apart from the scenarios above.
+    const alt = String((Number(suffix) + 2) % 100_000_000).padStart(8, '0');
+    const owner = await signIn(`9${alt}0`);
+    const auth = { authorization: `Bearer ${owner.token}` };
+    const created = await call('POST', '/organisations', { legalName: 'Selvi Maligai', tradeName: 'Selvi Maligai', gstScheme: 'unregistered', ownerName: 'Selvi' }, auth);
+    expect(created.status).toBe(201);
+    const orgId = (created.json['organisation'] as Json)['id'] as string;
+    type Headers = Record<string, string>;
+    const fields = (r: { json: Json }) => ((r.json['errors'] as Json[] | undefined) ?? []).map((e) => [e['field'], e['code']]);
+    const refused = async (r: Promise<{ status: number; json: Json }>) => {
+      const answer = await r;
+      return [answer.status, answer.json['code']];
+    };
+    const make = async (body: Json, headers: Headers = auth) => {
+      const made = await call('POST', '/catalogue/products', body, headers);
+      expect(made.status).toBe(201);
+      return made.json['id'] as string;
+    };
+    const sugar = await make({ name: 'Sugar', name_ta: 'சர்க்கரை', unit: 'kg', tax_class: '5%', hsn: '1701', selling_price: 48, is_loose: true });
+    const dal = await make({ name: 'Toor Dal', name_ta: 'துவரம் பருப்பு', unit: 'kg', tax_class: '5%', hsn: '0713', selling_price: 182, is_loose: true });
+    const cloth = await make({ name: 'Cotton Cloth', unit: 'm', tax_class: '5%', selling_price: 120 });
+    const soap = await make({ sku: 'SOAP-100', name: 'Bath Soap 100 g', tax_class: '18%', selling_price: 30, barcode: '8901030895470' });
+    const biscuit = await make({ name: 'Biscuit', tax_class: '18%', selling_price: 10 });
+    const candle = await make({ name: 'Candle', tax_class: '18%', selling_price: 5 });
+    const comb = await make({ name: 'Comb', tax_class: '18%', selling_price: 15 });
+    const pen = await make({ name: 'Pen', tax_class: '18%', selling_price: 10 });
+    const product = async (id: string, headers: Headers = auth) => (await call('GET', `/catalogue/products/${id}`, undefined, headers)).json;
+    const scaleCodeOf = async (id: string) => ((await product(id))['variant'] as Json)['scaleCode'];
+
+    expect((await call('POST', '/users', { name: 'Mani', phone: `9${alt}1`, role: 'staff' }, auth)).status).toBe(201);
+    const mani: Headers = { authorization: `Bearer ${(await signIn(`9${alt}1`)).token}`, 'x-org-id': orgId };
+
+    // ---- the scheme ---------------------------------------------------------------
+    const scheme = (headers: Headers = auth) => call('GET', '/catalogue/barcode-scheme', undefined, headers);
+    const setScheme = (body: Json, headers: Headers = auth) =>
+      call('PUT', '/catalogue/barcode-scheme', { itemPrefix: '04', weighedPrefix: '21', weighedItemDigits: 5, weighedVerifier: true, weighedValue: 'weight', weighedDecimals: 3, ...body }, headers);
+    // A shop starts with item numbers under 04 and no barcodes that carry a weight.
+    expect((await scheme()).json).toEqual({
+      scheme: { itemPrefix: '04', weighedPrefix: null, weighedItemDigits: 5, weighedVerifier: false, weighedValue: 'weight', weighedDecimals: 3 },
+      itemsNumbered: 0,
+      largestScaleCode: null,
+      can: { manage: true },
+    });
+    // Without them, a number that looks like one is nobody's.
+    expect(await refused(call('GET', '/catalogue/scan?code=2100042702509', undefined, auth))).toEqual([404, 'CODE_NOT_KNOWN']);
+
+    // Never a prefix that belongs to someone: not India's 890, not any other.
+    for (const prefix of ['89', '890', '50', '00', '4']) expect(fields(await setScheme({ itemPrefix: prefix })), prefix).toEqual([['itemPrefix', 'PREFIX_NOT_RESTRICTED']]);
+    expect(fields(await setScheme({ weighedPrefix: '89' }))).toEqual([['weighedPrefix', 'PREFIX_NOT_RESTRICTED']]);
+    expect(fields(await setScheme({ weighedPrefix: '04' }))).toEqual([['weighedPrefix', 'PREFIX_NOT_RESTRICTED']]);
+    expect(fields(await setScheme({ itemPrefix: '21' }))).toEqual([['weighedPrefix', 'PREFIXES_CLASH']]);
+    expect(fields(await setScheme({ weighedItemDigits: 6 }))).toEqual([['weighedItemDigits', 'LAYOUT']]);
+    expect(fields(await setScheme({ weighedItemDigits: 4, weighedVerifier: false }))).toEqual([['weighedItemDigits', 'LAYOUT']]);
+    expect(fields(await setScheme({ weighedDecimals: 4 }))).toEqual([['weighedDecimals', 'DECIMALS']]);
+    expect(fields(await setScheme({ weighedValue: 'price', weighedDecimals: 3 }))).toEqual([['weighedDecimals', 'DECIMALS']]);
+    expect((await scheme()).json['itemsNumbered']).toBe(0);
+
+    // Staff read the scheme, since a label is drawn with it; they do not change it.
+    expect((await scheme(mani)).json['can']).toEqual({ manage: false });
+    expect((await setScheme({}, mani)).status).toBe(403);
+
+    const set = await setScheme({});
+    expect(set.status).toBe(200);
+    expect(set.json['scheme']).toEqual({ itemPrefix: '04', weighedPrefix: '21', weighedItemDigits: 5, weighedVerifier: true, weighedValue: 'weight', weighedDecimals: 3 });
+
+    // ---- numbers for items that have none ------------------------------------------------
+    const give = (id: string, headers: Headers = auth) => call('POST', `/catalogue/products/${id}/barcode`, undefined, headers);
+    // The prefix, a running number of ten digits and the check digit, worked by hand from the standard.
+    const first = await give(sugar);
+    expect([first.status, first.json['barcodes']]).toEqual([200, ['0400000000015']]);
+    expect(await refused(give(sugar))).toEqual([409, 'HAS_BARCODE']);
+    // An item that came with a barcode keeps it.
+    expect(await refused(give(soap))).toEqual([409, 'HAS_BARCODE']);
+    expect((await give(biscuit)).json['barcodes']).toEqual(['0400000000022']);
+    // Someone typed in the number the run would get to next: it is stepped over, not given twice.
+    await make({ name: 'Matchbox', tax_class: '18%', selling_price: 2, barcode: '0400000000039' });
+    expect((await give(candle)).json['barcodes']).toEqual(['0400000000046']);
+    // Two people at once get two numbers.
+    const pair = await Promise.all([give(comb), give(pen)]);
+    expect(pair.map((r) => r.status)).toEqual([200, 200]);
+    expect(pair.map((r) => (r.json['barcodes'] as string[])[0]).sort()).toEqual(['0400000000053', '0400000000060']);
+    expect((await scheme()).json['itemsNumbered']).toBe(6);
+    // The same item asked for twice at once gets one number, not two.
+    const cup = await make({ name: 'Cup', tax_class: '18%', selling_price: 25 });
+    const twice = await Promise.all([give(cup), give(cup)]);
+    expect(twice.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect((await product(cup))['barcodes']).toEqual(['0400000000077']);
+    expect((await give(candle, mani)).status).toBe(403);
+    expect((await give('00000000-0000-7000-8000-000000000000')).status).toBe(404);
+    expect((await give('not-an-id')).status).toBe(400);
+
+    // ---- scale codes: the item's number inside a barcode that carries a weight -------------------
+    const scale = (id: string, scaleCode: unknown, headers: Headers = auth) => call('PUT', `/catalogue/products/${id}/scale-code`, { scaleCode }, headers);
+    expect(((await scale(dal, 42)).json['variant'] as Json)['scaleCode']).toBe(42);
+    // The next one free.
+    expect(((await scale(sugar, 'next')).json['variant'] as Json)['scaleCode']).toBe(43);
+    expect(((await scale(sugar, 'next')).json['variant'] as Json)['scaleCode']).toBe(43);
+    // Asked for at the same moment, the next one free goes to one item each, and once to an item asked for twice.
+    const rope = await make({ name: 'Rope', unit: 'm', tax_class: '18%', selling_price: 12 });
+    const wire = await make({ name: 'Wire', unit: 'm', tax_class: '18%', selling_price: 30 });
+    const together = await Promise.all([scale(rope, 'next'), scale(wire, 'next'), scale(rope, 'next')]);
+    expect(together.map((r) => r.status)).toEqual([200, 200, 200]);
+    expect([await scaleCodeOf(rope), await scaleCodeOf(wire)].sort()).toEqual([44, 45]);
+    for (const id of [rope, wire]) expect((await scale(id, null)).status).toBe(200);
+    // One item a code.
+    const clash = await scale(cloth, 42);
+    expect([clash.status, clash.json['code'], clash.json['name']]).toEqual([409, 'SCALE_CODE_IN_USE', 'Toor Dal']);
+    // Only what is sold by weight or measure.
+    expect(await refused(scale(soap, 7))).toEqual([422, 'UNIT_NOT_MEASURED']);
+    expect(await refused(scale(soap, 'next'))).toEqual([422, 'UNIT_NOT_MEASURED']);
+    // No more digits than the layout has room for; nothing that is not a whole number.
+    expect(fields(await scale(cloth, 100_000))).toEqual([['scaleCode', 'SCALE_CODE_TOO_LONG']]);
+    for (const wrong of [0, -1, 1.5, '42', true, undefined]) expect(fields(await scale(cloth, wrong)), String(wrong)).toEqual([['scaleCode', 'SCALE_CODE_FORMAT']]);
+    expect(await scaleCodeOf(cloth)).toBeNull();
+    expect((await scale(cloth, 7)).status).toBe(200);
+    expect((await scale(cloth, null)).status).toBe(200);
+    expect(await scaleCodeOf(cloth)).toBeNull();
+    expect((await scale(cloth, 7)).status).toBe(200);
+    expect((await scale(cloth, 8, mani)).status).toBe(403);
+    expect((await scheme()).json['largestScaleCode']).toBe(43);
+
+    // ---- what a scanner's reading stands for ----------------------------------------------
+    const scan = (code: string, headers: Headers = auth) => call('GET', `/catalogue/scan?code=${encodeURIComponent(code)}`, undefined, headers);
+    const reading = async (code: string, headers: Headers = auth) => {
+      const r = await scan(code, headers);
+      return [r.status, r.json['how'], (r.json['product'] as Json | undefined)?.['name'], r.json['quantity'], r.json['price']];
+    };
+    // A barcode an item holds: the maker's, or the shop's own.
+    expect(await reading('8901030895470')).toEqual([200, 'barcode', 'Bath Soap 100 g', 1, 30]);
+    expect(await reading('0400000000015')).toEqual([200, 'barcode', 'Sugar', 1, 48]);
+    // A quarter kilogram of dal as a scale prints it: 21, scale code 00042, verifier 7, weight 0250, check digit 9.
+    expect(await reading('2100042702509')).toEqual([200, 'weighed', 'Toor Dal', 0.25, 45.5]);
+    expect(await reading(' 2100042702509 ')).toEqual([200, 'weighed', 'Toor Dal', 0.25, 45.5]);
+    expect(await reading('2100043610001')).toEqual([200, 'weighed', 'Sugar', 1, 48]);
+    // The weight read as 0350 with a check digit that happens to fit: the verifier does not agree, and nothing is sold.
+    expect(await refused(scan('2100042703506'))).toEqual([422, 'VERIFIER_MISMATCH']);
+    // A scale code no item holds.
+    const stranger = await scan('2100077601006');
+    expect([stranger.status, stranger.json['code'], stranger.json['scaleCode']]).toEqual([404, 'SCALE_CODE_NOT_KNOWN', 77]);
+    // A barcode an item holds comes first, also when it looks like one of the shop's weighed ones.
+    await make({ name: 'Imported Sweet', tax_class: '18%', selling_price: 99, barcode: '2100077601006' });
+    expect(await reading('2100077601006')).toEqual([200, 'barcode', 'Imported Sweet', 1, 99]);
+    // Cloth is sold to the centimetre: 1.250 m is 1.25 m, and 1.255 m is not rounded to something else.
+    expect(await reading('2100007312507')).toEqual([200, 'weighed', 'Cotton Cloth', 1.25, 150]);
+    expect(await refused(scan('2100007212555'))).toEqual([422, 'QUANTITY_NOT_IN_UNIT']);
+    // The SKU, as a label in Code 128 would carry it.
+    expect(await reading('soap-100')).toEqual([200, 'sku', 'Bath Soap 100 g', 1, 30]);
+    expect(await refused(scan('8901030895487'))).toEqual([404, 'CODE_NOT_KNOWN']);
+    expect(fields(await scan(''))).toEqual([['code', 'CODE_NEEDED']]);
+    expect(fields(await scan('9'.repeat(65)))).toEqual([['code', 'CODE_NEEDED']]);
+    // Anyone at the counter scans.
+    expect(await reading('2100042702509', mani)).toEqual([200, 'weighed', 'Toor Dal', 0.25, 45.5]);
+    // The search box of every screen finds the item a weighed barcode was printed for.
+    const found = (await call('GET', '/catalogue/products?q=2100042702509', undefined, auth)).json as unknown as Json[];
+    expect(found.map((f) => f['name'])).toEqual(['Toor Dal']);
+
+    // ---- changing the scheme ---------------------------------------------------------------
+    // A layout too short for a scale code in use is refused, and says which.
+    expect((await scale(cloth, 99_999)).status).toBe(200);
+    const short = await setScheme({ weighedItemDigits: 4 });
+    expect([short.status, short.json['code'], short.json['largestScaleCode']]).toEqual([409, 'SCALE_CODES_TOO_LONG', 99_999]);
+    expect((await scale(cloth, 7)).status).toBe(200);
+    // The barcode carries the price instead: ₹45.50 of dal is a quarter kilogram.
+    expect((await setScheme({ weighedValue: 'price', weighedDecimals: 2 })).status).toBe(200);
+    expect(await reading('2100042645509')).toEqual([200, 'weighed', 'Toor Dal', 0.25, 45.5]);
+    // Another prefix for item numbers: the run goes on, and the numbers given before still find their items.
+    expect((await setScheme({ itemPrefix: '29' })).status).toBe(200);
+    const tin = await make({ name: 'Tin', tax_class: '18%', selling_price: 40 });
+    expect((await give(tin)).json['barcodes']).toEqual(['2900000000087']);
+    expect(await reading('0400000000015')).toEqual([200, 'barcode', 'Sugar', 1, 48]);
+    expect(await reading('2900000000087')).toEqual([200, 'barcode', 'Tin', 1, 40]);
+
+    // ---- another shop ---------------------------------------------------------------------------
+    const other = await signIn(`9${alt}2`);
+    const otherAuth = { authorization: `Bearer ${other.token}` };
+    expect((await call('POST', '/organisations', { legalName: 'Kumar Stores', tradeName: 'Kumar Stores', gstScheme: 'unregistered', ownerName: 'Kumar' }, otherAuth)).status).toBe(201);
+    // It sees nothing of the first one, and its own run starts at one: the numbers mean something in one shop only.
+    expect(await refused(scan('0400000000015', otherAuth))).toEqual([404, 'CODE_NOT_KNOWN']);
+    expect(await refused(scan('2100042702509', otherAuth))).toEqual([404, 'CODE_NOT_KNOWN']);
+    expect((await scheme(otherAuth)).json['itemsNumbered']).toBe(0);
+    const theirs = await make({ name: 'Salt', tax_class: 'NIL', selling_price: 20 }, otherAuth);
+    expect((await give(theirs, otherAuth)).json['barcodes']).toEqual(['0400000000015']);
+
+    // ---- what the database refuses whoever writes it ------------------------------------------------
+    const handle = createDb(process.env['DATABASE_URL'] as string, { max: 1 });
+    try {
+      const inOrg = <T>(run: Parameters<typeof withTenant<T>>[2]) => withTenant(handle.db, { orgId }, run);
+      await expect(inOrg((tx) => tx.execute(sql`UPDATE catalogue.barcode_scheme SET item_prefix = '89'`))).rejects.toThrow();
+      await expect(inOrg((tx) => tx.execute(sql`UPDATE catalogue.barcode_scheme SET item_prefix = '890'`))).rejects.toThrow();
+      await expect(inOrg((tx) => tx.execute(sql`UPDATE catalogue.barcode_scheme SET weighed_prefix = item_prefix`))).rejects.toThrow();
+      await expect(inOrg((tx) => tx.execute(sql`UPDATE catalogue.barcode_scheme SET weighed_prefix = '04'`))).rejects.toThrow();
+      await expect(inOrg((tx) => tx.execute(sql`UPDATE catalogue.barcode_scheme SET weighed_item_digits = 6`))).rejects.toThrow();
+      // A weight keeps three decimals at most; a price, which the scheme does not carry just now, two.
+      await expect(inOrg((tx) => tx.execute(sql`UPDATE catalogue.barcode_scheme SET weighed_decimals = 4`))).rejects.toThrow();
+      await expect(inOrg((tx) => tx.execute(sql`UPDATE catalogue.barcode_scheme SET weighed_value = 'price'`))).rejects.toThrow();
+      await expect(inOrg((tx) => tx.execute(sql`UPDATE catalogue.barcode_scheme SET weighed_value = 'volume'`))).rejects.toThrow();
+      await expect(inOrg((tx) => tx.execute(sql`UPDATE catalogue.barcode_scheme SET next_item_number = 0`))).rejects.toThrow();
+      await expect(inOrg((tx) => tx.execute(sql`DELETE FROM catalogue.barcode_scheme`))).rejects.toThrow();
+      // One scale code, one item.
+      await expect(inOrg((tx) => tx.execute(sql`UPDATE catalogue.variant SET scale_code = 42 WHERE product_id = ${cloth}`))).rejects.toThrow();
+      await expect(inOrg((tx) => tx.execute(sql`UPDATE catalogue.variant SET scale_code = 1000000 WHERE product_id = ${cloth}`))).rejects.toThrow();
+      // The other shop's row is out of reach.
+      const seen = await inOrg((tx) => tx.execute(sql`SELECT count(*)::int AS n FROM catalogue.barcode_scheme`));
+      expect(seen.rows).toEqual([{ n: 1 }]);
+      // Every number given and every change of the scheme is in the audit trail.
+      const trail = await inOrg((tx) => tx.select({ entity: auditLog.entity, action: auditLog.action }).from(auditLog));
+      const times = (entity: string, action: string) => trail.filter((t) => t.entity === entity && t.action === action).length;
+      expect([times('product', 'barcode'), times('barcode_scheme', 'update')]).toEqual([7, 3]);
+      // Dal 42, sugar the next, rope and wire the next and taken away again, cloth 7, taken away, 7 again, 99999, back to 7.
+      expect(times('product', 'scale_code')).toBe(11);
+    } finally {
+      await handle.close();
+    }
+  }, 120_000);
 });

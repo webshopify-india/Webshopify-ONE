@@ -3,6 +3,7 @@ import { LANGS, adminDictionaries, entryDictionaries, translate, type Lang } fro
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
+import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader';
 
 /**
  * The product's home at one.webshopify.in, once per language (ADR-011, ADR-012):
@@ -98,6 +99,20 @@ function headingText(html: string): string {
 }
 
 /** Prerendered pages are complete before JavaScript runs; wait until Angular has taken them over before clicking. */
+/**
+ * Barcodes are read back by a decoder other people wrote (ZXing, through zxing-wasm): a label
+ * that looks right and reads as something else, or not at all, fails its scenario.
+ */
+const zxingWasm = readFileSync(require.resolve('zxing-wasm/reader/zxing_reader.wasm'));
+prepareZXingModule({ overrides: { wasmBinary: zxingWasm.buffer.slice(zxingWasm.byteOffset, zxingWasm.byteOffset + zxingWasm.byteLength) as ArrayBuffer } });
+async function barcodesIn(png: Buffer): Promise<string[]> {
+  const found = await readBarcodes(png, { formats: ['EAN-13', 'EAN-8', 'Code128'], tryHarder: true });
+  return found.filter((r) => r.isValid).map((r) => `${r.format} ${r.text}`);
+}
+
+/** CSS pixels as millimetres: what a length on screen is on paper. */
+const mm = (px: number) => (px * 25.4) / 96;
+
 async function hydrated(page: Page): Promise<void> {
   await expect(page.locator('[ngh]')).toHaveCount(0);
 }
@@ -1375,6 +1390,235 @@ for (const lang of LANGS) {
         await expect(page.getByText(t('branches.closedDone', { name: branchName }), { exact: true })).toBeVisible();
         await expect(page.getByTestId('branch-choice')).toHaveCount(0);
         await expect(page.getByRole('link', { name: t('nav.transfers'), exact: true })).toHaveCount(0);
+      });
+
+      test.describe('at the resolution of a label printer', () => {
+        // Eight dots to the millimetre, as a label printer of 203 dots to the inch has: one barcode module is three dots.
+        test.use({ deviceScaleFactor: 203.2 / 96 });
+
+        test('the owner prints labels: an item gets the shop’s own barcode, a weighed label carries its weight, every barcode reads back as what it stands for, and only the labels reach the paper', async ({ page }) => {
+          const soap = lang === 'ta' ? 'குளியல் சோப்பு 100 கி' : 'Bath Soap 100 g';
+          const flour = lang === 'ta' ? 'கோதுமை மாவு' : 'Wheat Flour';
+          const dal = lang === 'ta' ? 'துவரம் பருப்பு' : 'Toor Dal';
+          const labels = page.getByTestId('label');
+          const read = async (index: number) => barcodesIn(await labels.nth(index).screenshot());
+          /** Each label on its own: nothing on it reaches past its edge, no part lies over another, and nothing is cut short. */
+          const fits = () =>
+            page.evaluate(() =>
+              Array.from(document.querySelectorAll<HTMLElement>('.ws-sticker')).flatMap((label, n) => {
+                const box = label.getBoundingClientRect();
+                const out: string[] = [];
+                const parts = Array.from(label.children).map((el) => ({ name: String(el.getAttribute('class')), box: el.getBoundingClientRect() }));
+                for (let i = 1; i < parts.length; i++) {
+                  if (parts[i].box.top < parts[i - 1].box.bottom - 0.5) out.push(`label ${n}: ${parts[i].name} lies over ${parts[i - 1].name}`);
+                }
+                const bars = label.querySelector('svg');
+                const holder = label.querySelector('.ws-sticker__code');
+                if (bars && holder && (bars.getBoundingClientRect().top < holder.getBoundingClientRect().top - 0.5 || bars.getBoundingClientRect().bottom > holder.getBoundingClientRect().bottom + 0.5)) out.push(`label ${n}: the bars reach out of their place`);
+                for (const el of Array.from(label.querySelectorAll<HTMLElement>('*'))) {
+                  const r = el.getBoundingClientRect();
+                  if (r.width === 0 && r.height === 0) continue;
+                  if (r.left < box.left - 0.5 || r.right > box.right + 0.5 || r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5) out.push(`label ${n}: ${el.tagName.toLowerCase()}.${String(el.getAttribute('class') ?? '').split(' ')[0]} reaches past the label`);
+                  if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'visible') out.push(`label ${n}: ${el.className} is cut short`);
+                }
+                return out;
+              }),
+            );
+
+          await page.goto('/app');
+          await page.getByRole('link', { name: t('nav.labels'), exact: true }).click();
+          await expectPath(page, '/app/labels');
+          await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('labels.title'));
+          await expect(page.getByText(t('labels.noItems'), { exact: true })).toBeVisible();
+          await expect(page.getByRole('button', { name: t('labels.print'), exact: true })).toBeDisabled();
+          // The label of a form field is another thing than a printed label, and looks as it does on every other page.
+          expect(await page.locator('label.ws-label').first().evaluate((el) => [getComputedStyle(el).outlineStyle, getComputedStyle(el).backgroundColor])).toEqual(['none', 'rgba(0, 0, 0, 0)']);
+
+          // ---- an item that came with a barcode ----
+          await page.getByLabel(t('labels.addItem'), { exact: true }).fill('Bath Soap');
+          await page.getByRole('button', { name: `${t('purchases.add')}: ${soap}`, exact: true }).click();
+          await expect(labels).toHaveCount(1);
+          await expect(labels.first()).toContainText('Bath Soap 100 g');
+          await expect(labels.first()).toContainText('குளியல் சோப்பு 100 கி');
+          await expect(labels.first()).toContainText('₹40.00');
+          await expect(labels.first()).toContainText(t('labels.mrp', { price: '₹42.00' }));
+          expect(await read(0)).toEqual(['EAN13 8901030895500']);
+
+          // The label is the size it says, and the barcode as wide as 113 modules of 0.375 mm with its quiet zones.
+          const box = (await labels.first().boundingBox()) as { width: number; height: number };
+          expect(mm(box.width)).toBeCloseTo(50, 1);
+          expect(mm(box.height)).toBeCloseTo(25, 1);
+          const bars = (await labels.first().locator('svg').boundingBox()) as { width: number; height: number };
+          expect(mm(bars.width)).toBeCloseTo(42.375, 1);
+          expect(mm(bars.height)).toBeCloseTo(8, 1);
+          expect(await fits()).toEqual([]);
+
+          // ---- an item that has none: the shop gives it its next number ----
+          await page.getByLabel(t('labels.addItem'), { exact: true }).fill('Wheat');
+          await page.getByRole('button', { name: `${t('purchases.add')}: ${flour}`, exact: true }).click();
+          const flourRow = page.getByRole('row').filter({ hasText: flour });
+          await expect(flourRow).toContainText(t('labels.noBarcode'));
+          await expect(labels).toHaveCount(1);
+          await flourRow.getByRole('button', { name: `${t('labels.giveBarcode')}: ${flour}`, exact: true }).click();
+          // 04, the first of the shop's run of ten digits, and the check digit worked by hand.
+          await expect(page.getByText(t('labels.gave', { name: flour, code: '0400000000015' }), { exact: true })).toBeVisible();
+          await expect(flourRow).toContainText('0400000000015');
+          await expect(labels).toHaveCount(2);
+          expect(await read(1)).toEqual(['EAN13 0400000000015']);
+          // Sold by weight: the label says what the price is for.
+          await expect(labels.nth(1)).toContainText(lang === 'ta' ? '1 கிலோ' : '1 kg');
+          await expect(labels.nth(1)).toContainText('₹52.00');
+
+          // Copies: three of the soap, and a number that is none.
+          const soapCopies = page.getByLabel(`${t('labels.copies')}: ${soap}`, { exact: true });
+          await soapCopies.fill('3');
+          await expect(labels).toHaveCount(4);
+          await expect(page.getByText(t('labels.count', { count: 4 }), { exact: false })).toBeVisible();
+          await soapCopies.fill('0');
+          await expect(page.getByRole('row').filter({ hasText: soap })).toContainText(t('labels.problem.copies'));
+          await expect(labels).toHaveCount(1);
+          await soapCopies.fill('3');
+          await expect(labels).toHaveCount(4);
+          expect(await fits()).toEqual([]);
+          await expectNothingCutOff(page);
+          await page.screenshot({ path: test.info().outputPath(`35-labels-${lang}.png`), fullPage: true, scale: 'css' });
+          await labels.first().screenshot({ path: test.info().outputPath(`39-label-item-${lang}.png`) });
+
+          // ---- on paper: the labels and nothing else, each at the corner of a page of its own size ----
+          await page.emulateMedia({ media: 'print' });
+          await expect(page.getByRole('heading', { level: 1 })).toBeHidden();
+          await expect(page.getByRole('link', { name: t('nav.labels'), exact: true })).toBeHidden();
+          await expect(page.getByRole('button', { name: t('labels.print'), exact: true })).toBeHidden();
+          const corner = (await labels.first().boundingBox()) as { x: number; y: number; width: number; height: number };
+          expect([Math.round(corner.x), Math.round(corner.y)]).toEqual([0, 0]);
+          expect(mm(corner.width)).toBeCloseTo(50, 1);
+          for (let i = 0; i < 4; i++) expect(await read(i), `label ${i} as printed`).toEqual([i < 3 ? 'EAN13 8901030895500' : 'EAN13 0400000000015']);
+          await page.screenshot({ path: test.info().outputPath(`36-labels-print-${lang}.png`), fullPage: true, scale: 'css' });
+          const pdf = (await page.pdf({ preferCSSPageSize: true, printBackground: true })).toString('latin1');
+          // Four labels, four pages of 50 by 25 mm (141.73 by 70.87 points).
+          const pages = [...pdf.matchAll(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/g)].map((m) => [Math.round(Number(m[1])), Math.round(Number(m[2]))]);
+          expect(pages).toEqual([[142, 71], [142, 71], [142, 71], [142, 71]]);
+          await page.emulateMedia({ media: 'screen' });
+
+          // ---- the bigger label ----
+          await page.getByLabel(t('labels.size'), { exact: true }).selectOption('50x38');
+          const big = (await labels.first().boundingBox()) as { width: number; height: number };
+          expect(mm(big.height)).toBeCloseTo(38, 1);
+          expect(await read(0)).toEqual(['EAN13 8901030895500']);
+          expect(await fits()).toEqual([]);
+          await page.getByLabel(t('labels.size'), { exact: true }).selectOption('50x25');
+
+          // ---- a weighed label: first the shop says what its weighed barcodes look like ----
+          await page.getByLabel(t('labels.kind.weighed'), { exact: true }).check();
+          await expect(page.getByTestId('weighed-off')).toHaveText(t('labels.weighedOffManage'));
+          await expect(labels).toHaveCount(0);
+          await page.getByText(t('labels.scheme.title'), { exact: true }).click();
+          // One pair of digits for both kinds would leave a scanner unable to tell them apart.
+          await page.getByLabel(t('labels.scheme.itemPrefix'), { exact: true }).selectOption('21');
+          await page.getByLabel(t('labels.scheme.weighedPrefix'), { exact: true }).selectOption('21');
+          await page.getByRole('button', { name: t('labels.scheme.save'), exact: true }).click();
+          await expect(page.getByText(t('labels.scheme.error.clash'), { exact: true })).toBeVisible();
+          await page.getByLabel(t('labels.scheme.itemPrefix'), { exact: true }).selectOption('04');
+          await page.getByLabel(t('labels.scheme.layout'), { exact: true }).selectOption('5v4');
+          // The example is worked by hand from the standard: 21, scale code 00042, verifier 7, value 0250, check digit 9.
+          await expect(page.getByTestId('scheme-example')).toContainText('2100042702509');
+          await expect(page.getByTestId('scheme-example')).toContainText('0.250');
+          await expect(page.getByTestId('scheme-example')).toContainText(t('labels.scheme.most', { most: '9.999', codes: '99999' }));
+          await page.screenshot({ path: test.info().outputPath(`37-labels-scheme-${lang}.png`), fullPage: true, scale: 'css' });
+          // Saved from the keyboard.
+          await page.getByLabel(t('labels.scheme.layout'), { exact: true }).focus();
+          await page.keyboard.press('Tab');
+          await page.keyboard.press('Tab');
+          await page.keyboard.press('Tab');
+          await expect(page.getByRole('button', { name: t('labels.scheme.save'), exact: true })).toBeFocused();
+          await page.keyboard.press('Enter');
+          await expect(page.getByText(t('labels.scheme.saved'), { exact: true })).toBeVisible();
+          await expect(page.getByTestId('weighed-off')).toHaveCount(0);
+
+          // ---- then the item gets its scale code, and the label its weight ----
+          await page.getByLabel(t('labels.weighed.choose'), { exact: true }).fill('Bath');
+          // What is sold by the piece is not offered for a weighed label.
+          await expect(page.getByText(t('labels.weighed.none'), { exact: true })).toBeVisible();
+          await page.getByLabel(t('labels.weighed.choose'), { exact: true }).fill('Toor');
+          await page.getByRole('button', { name: `${t('purchases.add')}: ${dal}`, exact: true }).click();
+          await expect(page.getByTestId('weighed-problem')).toHaveText(t('labels.problem.noScaleCode'));
+          await page.getByRole('button', { name: t('labels.scaleCode.next'), exact: true }).click();
+          await expect(page.getByText(t('labels.scaleCode.saved', { code: 1 }), { exact: true })).toBeVisible();
+          await expect(page.getByLabel(t('labels.scaleCode'), { exact: true })).toHaveValue('1');
+          const weight = page.getByLabel(t('labels.weighed.weight', { unit: lang === 'ta' ? 'கிலோ' : 'Kilogram' }), { exact: true });
+          // Finer than the item is sold, and more than one barcode carries.
+          await weight.fill('0.2505');
+          await expect(page.getByTestId('weighed-problem')).toHaveText(t('labels.problem.fine', { decimals: 3 }));
+          await weight.fill('10');
+          await expect(page.getByTestId('weighed-problem')).toHaveText(t('labels.problem.tooLarge', { most: '9.999' }));
+          await expect(labels).toHaveCount(0);
+          await weight.fill('0.250');
+          await expect(page.getByTestId('weighed-problem')).toHaveCount(0);
+          await expect(labels).toHaveCount(1);
+          await expect(labels.first()).toContainText(`0.250 ${lang === 'ta' ? 'கிலோ' : 'kg'} × ₹140.00`);
+          await expect(labels.first()).toContainText('₹35.00');
+          // 21, scale code 00001, verifier 7, weight 0250, check digit 2: worked by hand.
+          expect(await read(0)).toEqual(['EAN13 2100001702502']);
+          expect(await fits()).toEqual([]);
+          // What the label says is what the counter will be told when it scans it.
+          const scanned = (await (await page.request.get('/api/v1/catalogue/scan?code=2100001702502')).json()) as { how: string; quantity: number; price: number; product: { name: string } };
+          expect([scanned.how, scanned.product.name, scanned.quantity, scanned.price]).toEqual(['weighed', 'Toor Dal', 0.25, 35]);
+          await labels.first().screenshot({ path: test.info().outputPath(`40-label-weighed-${lang}.png`) });
+          await page.getByLabel(t('labels.copies'), { exact: true }).fill('2');
+          await expect(labels).toHaveCount(2);
+          await expectNothingCutOff(page);
+          await expectNoSidewaysScroll(page);
+          await page.screenshot({ path: test.info().outputPath(`38-labels-weighed-${lang}.png`), fullPage: true, scale: 'css' });
+
+          // ---- from the list of products straight to the label of one item ----
+          await page.getByRole('link', { name: t('nav.products'), exact: true }).click();
+          await page.getByLabel(t('products.search'), { exact: true }).fill('Sunflower');
+          await page.getByRole('row').filter({ hasText: 'Sunflower Oil 1 L' }).getByRole('link', { name: new RegExp(`^${t('products.label')}`) }).click();
+          await expectPath(page, '/app/labels');
+          await expect(labels).toHaveCount(1);
+          expect(await read(0)).toEqual(['EAN13 8901030895487']);
+        });
+      });
+
+      test.describe('someone who does not manage the catalogue', () => {
+        test.use({ storageState: { cookies: [], origins: [] }, deviceScaleFactor: 203.2 / 96 });
+
+        test('a cashier prints labels with what the shop has set up, and is not offered what only the owner or a manager may do', async ({ page }) => {
+          const sugar = lang === 'ta' ? 'சர்க்கரை' : 'Sugar';
+          const dal = lang === 'ta' ? 'துவரம் பருப்பு' : 'Toor Dal';
+          const labels = page.getByTestId('label');
+          await signIn(page, cashierPhone);
+          await page.getByRole('link', { name: t('nav.labels'), exact: true }).click();
+          await expectPath(page, '/app/labels');
+
+          // An item without a barcode: the cashier is told who can give it one, and is given no button for it.
+          await page.getByLabel(t('labels.addItem'), { exact: true }).fill('Sugar');
+          await page.getByRole('button', { name: `${t('purchases.add')}: ${sugar}`, exact: true }).click();
+          const row = page.getByRole('row').filter({ hasText: sugar });
+          await expect(row).toContainText(t('labels.noBarcode'));
+          await expect(row).toContainText(t('labels.askManager'));
+          await expect(page.getByRole('button', { name: new RegExp(`^${t('labels.giveBarcode')}`) })).toHaveCount(0);
+          await expect(labels).toHaveCount(0);
+
+          // The shop's barcodes are told, not offered for change.
+          await page.getByText(t('labels.scheme.title'), { exact: true }).click();
+          await expect(page.getByText(t('labels.scheme.readonly.item', { prefix: '04' }), { exact: true })).toBeVisible();
+          await expect(page.getByText(t('labels.scheme.readonly.weighed', { prefix: '21' }), { exact: true })).toBeVisible();
+          await expect(page.getByRole('button', { name: t('labels.scheme.save'), exact: true })).toHaveCount(0);
+
+          // A weighed label of an item that has its scale code: half a kilogram of dal.
+          await page.getByLabel(t('labels.kind.weighed'), { exact: true }).check();
+          await page.getByLabel(t('labels.weighed.choose'), { exact: true }).fill('Toor');
+          await page.getByRole('button', { name: `${t('purchases.add')}: ${dal}`, exact: true }).click();
+          await expect(page.getByRole('button', { name: t('labels.scaleCode.save'), exact: true })).toHaveCount(0);
+          await expect(page.getByRole('button', { name: t('labels.scaleCode.next'), exact: true })).toHaveCount(0);
+          await page.getByLabel(t('labels.weighed.weight', { unit: lang === 'ta' ? 'கிலோ' : 'Kilogram' }), { exact: true }).fill('0.5');
+          await expect(labels).toHaveCount(1);
+          await expect(labels.first()).toContainText('₹70.00');
+          // 21, scale code 00001, verifier 7, weight 0500, check digit 8: worked by hand.
+          expect(await barcodesIn(await labels.first().screenshot())).toEqual(['EAN13 2100001705008']);
+          await page.getByRole('button', { name: t('common.signOut'), exact: true }).click();
+        });
       });
 
       test('when the demo ends the shop is read-only until a plan is chosen; a paid plan restores it', async ({ page }) => {

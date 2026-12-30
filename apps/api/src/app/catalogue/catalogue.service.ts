@@ -1,21 +1,25 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
+  DEFAULT_SCHEME,
   barcode,
+  barcodeScheme,
   category,
   isValidEan13,
   parseImportRows,
   product,
+  readScan,
   taxClass,
   taxRate,
   unit,
   variant,
+  type BarcodeScheme,
   type ImportContext,
   type ImportRow,
   type ImportRowError,
 } from '@webshopify-one/catalogue';
 import { withTenant, type DbHandle, type TenantContext, type Tx } from '@webshopify-one/core';
 import { rateOn, type TaxRateRow } from '@webshopify-one/tax';
-import { and, asc, eq, exists, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, exists, ilike, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { randomInt } from 'node:crypto';
 import { PermissionsService } from '../auth/permissions.service';
 import { DB } from '../db/db.module';
@@ -39,7 +43,7 @@ export interface ProductView {
   trackBatches: boolean;
   unit: { id: string; code: string; name: string; nameTa: string | null; decimals: number };
   taxClass: { id: string; code: string; name: string; nameTa: string | null; ratePercent: number | null };
-  variant: { id: string; sku: string; mrp: number | null; sellingPrice: number; costPrice: number | null; reorderLevel: number | null };
+  variant: { id: string; sku: string; mrp: number | null; sellingPrice: number; costPrice: number | null; reorderLevel: number | null; /** The item's number inside a barcode that carries a weight or a price. */ scaleCode: number | null };
   barcodes: string[];
   updatedAt: Date;
 }
@@ -116,17 +120,27 @@ export class CatalogueService {
 
   // ---- products -------------------------------------------------------------------
 
-  /** Search by name in either language, SKU prefix or exact barcode; empty query lists by name. */
+  /**
+   * Search by name in either language, SKU prefix or exact barcode; empty query
+   * lists by name. One of the shop's barcodes that carry a weight or a price
+   * finds the item it was printed for.
+   */
   async searchProducts(ctx: TenantContext, query: string | undefined, limit = 50): Promise<ProductView[]> {
     const q = (query ?? '').trim().replace(/[%_]/g, '');
     const take = Math.min(Math.max(Number(limit) || 50, 1), 200);
     return withTenant(this.handle.db, ctx, async (tx) => {
+      let weighed: SQL | undefined;
+      if (/^\d{13}$/.test(q)) {
+        const reading = readScan(await this.schemeIn(tx, ctx.orgId), q);
+        if (reading.kind === 'weighed') weighed = eq(variant.scaleCode, reading.scaleCode);
+      }
       const match = q
         ? or(
             ilike(product.name, `%${q}%`),
             ilike(product.nameTa, `%${q}%`),
             ilike(variant.sku, `${q}%`),
             exists(tx.select({ one: sql`1` }).from(barcode).where(and(eq(barcode.variantId, variant.id), eq(barcode.code, q)))),
+            weighed,
           )
         : undefined;
       const rows = await this.baseQuery(tx, ctx.orgId).where(and(eq(product.orgId, ctx.orgId), isNull(product.deletedAt), isNull(variant.deletedAt), match)).orderBy(asc(product.name)).limit(take);
@@ -335,7 +349,7 @@ export class CatalogueService {
       trackBatches: p.trackBatches,
       unit: { id: u.id, code: u.code, name: u.name, nameTa: u.nameTa, decimals: u.decimals },
       taxClass: { id: c.id, code: c.code, name: c.name, nameTa: c.nameTa, ratePercent: rateOn(rateRows, c.code, day)?.ratePercent ?? null },
-      variant: { id: v.id, sku: v.sku, mrp: num(v.mrp), sellingPrice: Number(v.sellingPrice), costPrice: num(v.costPrice), reorderLevel: num(v.reorderLevel) },
+      variant: { id: v.id, sku: v.sku, mrp: num(v.mrp), sellingPrice: Number(v.sellingPrice), costPrice: num(v.costPrice), reorderLevel: num(v.reorderLevel), scaleCode: v.scaleCode },
       barcodes: codes
         .filter((b) => b.variantId === v.id)
         .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary))
@@ -344,7 +358,27 @@ export class CatalogueService {
     }));
   }
 
-  private async getProductIn(tx: Tx, orgId: string, id: string): Promise<ProductView> {
+  /** The shop's barcode scheme as it stands, or the one a shop starts with. */
+  async schemeIn(tx: Tx, orgId: string): Promise<BarcodeScheme> {
+    const [row] = await tx.select().from(barcodeScheme).where(eq(barcodeScheme.orgId, orgId));
+    if (!row) return { ...DEFAULT_SCHEME };
+    return {
+      itemPrefix: row.itemPrefix,
+      weighedPrefix: row.weighedPrefix,
+      weighedItemDigits: row.weighedItemDigits,
+      weighedVerifier: row.weighedVerifier,
+      weighedValue: row.weighedValue === 'price' ? 'price' : 'weight',
+      weighedDecimals: row.weighedDecimals,
+    };
+  }
+
+  /** The products, not removed, that a condition picks: for whoever looks an item up inside a transaction of its own. */
+  async productsIn(tx: Tx, orgId: string, condition: SQL | undefined, limit = 2): Promise<ProductView[]> {
+    const rows = await this.baseQuery(tx, orgId).where(and(eq(product.orgId, orgId), isNull(product.deletedAt), isNull(variant.deletedAt), condition)).orderBy(asc(product.name)).limit(limit);
+    return this.views(tx, rows);
+  }
+
+  async getProductIn(tx: Tx, orgId: string, id: string): Promise<ProductView> {
     const rows = await this.baseQuery(tx, orgId).where(and(eq(product.id, id), eq(product.orgId, orgId), isNull(variant.deletedAt)));
     const [view] = await this.views(tx, rows);
     if (!view) throw new NotFoundException({ message: 'Product not found', code: 'PRODUCT_NOT_FOUND' });
