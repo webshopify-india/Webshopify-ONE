@@ -1,6 +1,6 @@
 # Technology Benchmark Report (M01)
 
-Status: Parts 1 and 2 of the report, the counter's store and the billing screen in Electron; Tauri, Windows and every device are still to come · Owner: Founder · Last updated: 2026-12-31 · Plan: `Technology-Benchmark-Plan.md` · Gate: G06
+Status: Parts 1 and 2 of the report, the counter's store and the billing screen in Electron; receipts without a printer; Tauri, Windows and every device are still to come · Owner: Founder · Last updated: 2026-12-31 · Plan: `Technology-Benchmark-Plan.md` · Gate: G06
 
 ## 1. What is measured so far
 
@@ -55,3 +55,14 @@ The Angular screen in Electron 45.8.3 over the same store, with 100,000 made-up 
 The window's own process grew from 125 to 206 MB over those 175 bills. Whether it levels off is what the hour of B6 has to show.
 
 **Found by repeating a test that had failed once.** Scans typed without a pause lost an item in 10 of 24 runs, nearly always without a word: the answer to one scan emptied the field, in which the first digits of the next already stood, and the message about the broken code was wiped by the next good one. An answer does not touch the field now, and a code that is not found stays on the screen until Esc. 30 runs of 30 scans since: none lost.
+
+## 6. Receipts, without a printer (2026-12-31)
+
+Measured by `apps/pos-desktop/e2e/measure-receipts.ts`: 50 receipts of ten lines on 80 mm paper, from the key that saves the bill to the receipt in the printer's hands. The "printer" is a file on the same server; what a real one adds is not in it.
+
+| Plan | What | Asked | Measured | |
+| --- | --- | --- | --- | --- |
+| part of B5 | 25 Tamil receipts, drawn as a picture | ≤ 1 s | p50 28 ms, p95 54 ms, most 81 ms; about 130 KB each | holds here |
+| part of B5 | 25 English receipts, in the printer's letters | ≤ 1 s | p50 6 ms, p95 11 ms, most 12 ms; about 2 KB each | holds here |
+
+B11 (two Tamil readers, ten printed receipts on each printer) and B15 (drawer) need the printers. Pictures of both widths: `Docs/Design/screens/pos/receipt-ta-80.png` and `receipt-ta-58.png`.

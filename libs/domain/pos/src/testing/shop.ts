@@ -1,4 +1,4 @@
-import type { BillLineInput, Payment } from '../lib/bill';
+import type { BillLineInput, Payment, Shop } from '../lib/bill';
 import { billTotals } from '../lib/bill';
 import type { CounterProduct, NewBill, Terminal } from '../lib/store';
 
@@ -13,7 +13,12 @@ export function seeded(seed: number): () => number {
   };
 }
 
-export const COUNTER: Terminal = { branch: 'NR', counter: '2', roundToRupee: true };
+/** No shop and no real number: the GSTIN is a pattern of As and noughts. */
+export const TEST_SHOP: Shop = {
+  name: 'Test Shop', nameTa: 'சோதனைக் கடை', address: '1, Test Street, Test Nagar, Chennai 600000', state: 'Tamil Nadu', stateCode: '33', phone: '00000 00000',
+  taxMode: 'regular', gstin: '33AAAAA0000A1Z0', fssai: '00000000000000', hsnDigits: 4, test: true,
+};
+export const COUNTER: Terminal = { branch: 'NR', counter: '2', roundToRupee: true, shop: TEST_SHOP };
 const ENGLISH = ['Rice', 'Dal', 'Oil', 'Soap', 'Tea', 'Sugar', 'Salt', 'Biscuit', 'Atta', 'Masala'];
 const TAMIL = ['அரிசி', 'பருப்பு', 'எண்ணெய்', 'சோப்பு', 'தேயிலை', 'சர்க்கரை', 'உப்பு', 'பிஸ்கட்', 'கோதுமை மாவு', 'மசாலா'];
 const RATES = [0, 5, 18, 40];
@@ -27,7 +32,7 @@ export function product(i: number): CounterProduct {
 }
 
 export function lineOf(p: CounterProduct, qtyMilli: number): BillLineInput {
-  return { variantId: p.variantId, name: p.name, hsnCode: p.hsnCode, qtyMilli, pricePaise: p.pricePaise, mrpPaise: p.mrpPaise, discountPaise: 0, ratePercent: p.ratePercent, cessPercent: p.cessPercent };
+  return { variantId: p.variantId, name: p.name, nameTa: p.nameTa, unit: p.unit, hsnCode: p.hsnCode, qtyMilli, pricePaise: p.pricePaise, mrpPaise: p.mrpPaise, discountPaise: 0, ratePercent: p.ratePercent, cessPercent: p.cessPercent };
 }
 
 export function bill(random: () => number, lines: number, billDate = '2026-12-30'): NewBill {

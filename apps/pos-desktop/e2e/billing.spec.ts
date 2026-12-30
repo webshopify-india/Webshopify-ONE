@@ -1,17 +1,19 @@
 import { posDictionaries, translate, type Lang } from '@webshopify-one/i18n';
 import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
 import path from 'node:path';
 import type {} from '../electron/contract';
 import { product } from '@webshopify-one/pos/testing';
+import { readPrinter } from '@webshopify-one/pos/testing/printer';
 
 const root = path.resolve(__dirname, '../../..');
 let dir: string;
 let app: ElectronApplication;
 
-async function start(lang: Lang, goods = 1000): Promise<Page> {
+async function start(lang: Lang, ...more: string[]): Promise<Page> {
   // Chromium's own sandbox needs rights a test machine may not give; the window stays shut in all the same (contextIsolation, no Node).
-  app = await _electron.launch({ args: [path.join(root, 'dist/apps/pos-desktop/electron/main.cjs'), `--data=${dir}`, `--demo=${goods}`, '--no-sandbox', `--lang=${lang === 'ta' ? 'ta-IN' : 'en-IN'}`], cwd: root });
+  app = await _electron.launch({ args: [path.join(root, 'dist/apps/pos-desktop/electron/main.cjs'), `--data=${dir}`, '--demo=1000', '--no-sandbox', ...more, `--lang=${lang === 'ta' ? 'ta-IN' : 'en-IN'}`], cwd: root });
   const page = await app.firstWindow();
   await expect(page.getByTestId('test-build')).toBeVisible();
   if ((await page.evaluate(() => document.documentElement.lang)) !== lang) await page.getByRole('button', { name: lang === 'ta' ? 'தமிழ்' : 'English', exact: true }).click();
@@ -193,7 +195,7 @@ test('a weight that is asked is not pushed aside by the scans behind it', async 
   await expect(ask).toContainText('Dal');
   await page.keyboard.type('0.5\n');
   await expect(page.getByTestId('line')).toHaveCount(3);
-  expect(await page.getByTestId('line').locator('.num:nth-child(3)').allTextContents()).toEqual(['2 kg', '0.5 kg', '1 pieces']);
+  expect(await page.getByTestId('line').locator('.num:nth-child(3)').allTextContents()).toEqual(['2 kg', '0.5 kg', '1 pcs']);
 });
 
 test('a bill that was being made is there again after the counter is cut off, and a saved one is not billed twice', async () => {
@@ -217,7 +219,7 @@ test('a bill that was being made is there again after the counter is cut off, an
   await expect(page.getByTestId('line')).toHaveCount(0);
 });
 
-test('the window reaches the counter by its five questions and nothing else', async () => {
+test('the window reaches the counter by its seven questions and nothing else', async () => {
   const page = await start('en');
   const seen = await page.evaluate(async () => {
     const out: Record<string, unknown> = { bridge: Object.keys(window.counter).sort(), node: typeof (window as unknown as { require?: unknown }).require, process: typeof (window as unknown as { process?: unknown }).process };
@@ -232,7 +234,118 @@ test('the window reaches the counter by its five questions and nothing else', as
     return out;
   });
   expect(seen).toEqual({
-    bridge: ['draft', 'save', 'scan', 'search', 'state'], node: 'undefined', process: 'undefined', web: 'refused',
+    bridge: ['draft', 'print', 'receipt', 'save', 'scan', 'search', 'state'], node: 'undefined', process: 'undefined', web: 'refused',
     price: { ok: false, problems: ['PAYMENT_TOTAL'] }, lines: 'refused', mode: 'refused', gone: { ok: false, problems: ['ITEM_GONE'] }, outside: 'refused', bills: 0,
   });
+});
+
+const pay = async (page: Page, ...codes: number[]) => {
+  await page.keyboard.type(codes.map((i) => `${code(i)}\n`).join(''));
+  await expect(page.getByTestId('line')).toHaveCount(codes.length);
+  await page.keyboard.press('F10');
+  await expect(page.getByTestId('due')).toBeVisible();
+  await page.keyboard.press('F10');
+  await expect(page.getByTestId('notice')).toContainText('TST1/27/');
+};
+const receipts = (paper: string) => (existsSync(paper) ? readFileSync(paper) : Buffer.alloc(0));
+
+for (const [width, dots] of [['80', 576], ['58', 384]] as const) {
+  test(`a Tamil receipt is drawn for the ${width} mm paper and its picture reaches the printer whole`, async () => {
+    const paper = path.join(dir, 'paper.bin');
+    const page = await start('ta', `--printer=file:${paper}`, `--paper=${width}`);
+    await pay(page, 13, 15, 12);
+    await expect.poll(() => receipts(paper).length).toBeGreaterThan(10_000);
+    const got = readPrinter(receipts(paper), 48);
+    expect([got.dotsAcross, got.drawer, got.cuts, got.lines.length]).toEqual([dots, 1, 1, 0]);
+    const across = dots / 8;
+    const inked = (y: number) => got.dots.subarray(y * across, (y + 1) * across).some((b) => b !== 0);
+    const height = got.dots.length / across;
+    // Written from the top to the end, in rows with white between them.
+    expect(inked(height - 1)).toBe(false);
+    expect(Array.from({ length: 60 }, (_, i) => height - 60 + i).some(inked)).toBe(true);
+    const black = got.dots.reduce((n, b) => n + b.toString(2).replaceAll('0', '').length, 0) / (dots * height);
+    expect(black).toBeGreaterThan(0.03);
+    expect(black).toBeLessThan(0.25);
+    // For the eye: a picture that every viewer opens.
+    writeFileSync(path.join(root, `dist/.playwright/receipt-ta-${width}.pbm`), Buffer.concat([Buffer.from(`P4\n${dots} ${height}\n`), Buffer.from(got.dots)]));
+    // Again with F9: a copy, and the drawer stays shut.
+    const first = receipts(paper).length;
+    await page.keyboard.press('F9');
+    // Soap, sugar and an item without tax: one document for both (rule 46A), in a series of its own.
+    await expect(page.getByTestId('notice')).toHaveText(translate(posDictionaries, 'ta', 'printed', { number: 'MTST1/27/000001' }));
+    const second = readPrinter(receipts(paper).subarray(first), 48);
+    expect([second.drawer, second.cuts]).toEqual([0, 1]);
+    expect(Buffer.from(second.dots).equals(Buffer.from(got.dots))).toBe(false);
+  });
+}
+
+test('a printer that is off loses no bill, and F9 brings the receipt when it is back', async () => {
+  // A port that nobody listens on: taken and given back.
+  const server = createServer();
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const { port } = server.address() as AddressInfo;
+  await new Promise((done) => server.close(done));
+  const page = await start('en', `--printer=tcp:127.0.0.1:${port}`);
+  await pay(page, 13);
+  const unprinted = page.getByTestId('unprinted');
+  await expect(unprinted).toHaveText(new RegExp('Bill ITST1/27/000001 is saved'));
+  await expect(page.getByTestId('waiting')).toHaveText('Bills waiting for the cloud: 1');
+  // The next bill can be made meanwhile, and the message stays.
+  await page.keyboard.type(`${code(15)}\n`);
+  await expect(page.getByTestId('line')).toHaveCount(1);
+  await expect(unprinted).toBeVisible();
+
+  const jobs: Buffer[] = [];
+  const back = createServer({ allowHalfOpen: true }, (socket) => {
+    const parts: Buffer[] = [];
+    socket.on('data', (d) => parts.push(d)).on('end', () => {
+      jobs.push(Buffer.concat(parts));
+      socket.end();
+    });
+  });
+  await new Promise<void>((done) => back.listen(port, '127.0.0.1', done));
+  try {
+    await page.keyboard.press('F9');
+    await expect(unprinted).toHaveCount(0);
+    await expect.poll(() => jobs.length).toBe(1);
+    const got = readPrinter(jobs[0], 48);
+    const text = got.lines.map((l) => l.text).join('\n');
+    // The first that came is the original, and the drawer opens for its cash.
+    expect(text).toContain('Bill no: ITST1/27/000001');
+    expect(text).toContain('ORIGINAL FOR RECIPIENT');
+    expect(got.drawer).toBe(1);
+    await page.keyboard.press('F9');
+    await expect.poll(() => jobs.length).toBe(2);
+    expect(readPrinter(jobs[1], 48).lines.some((l) => l.text.trim() === 'COPY')).toBe(true);
+    await expect(page.getByTestId('line')).toHaveCount(1);
+  } finally {
+    await new Promise((done) => back.close(done));
+  }
+});
+
+test('a shop under composition asks for no tax, and a large bill is refused until it can name its buyer', async () => {
+  const paper = path.join(dir, 'paper.bin');
+  let page = await start('en', '--tax=composition', `--printer=file:${paper}`);
+  await page.keyboard.type(`${code(13)}\n`);
+  await expect(page.getByTestId('line')).toHaveCount(1);
+  await page.keyboard.press('F10');
+  await page.keyboard.press('F10');
+  // A series of its own: B, bill of supply.
+  await expect(page.getByTestId('notice')).toContainText('BTST1/27/000001');
+  await expect.poll(() => receipts(paper).length).toBeGreaterThan(0);
+  const text = readPrinter(receipts(paper), 48).lines.map((l) => l.text).join(' ').replace(/\s+/g, ' ');
+  expect(text).toContain('composition taxable person, not eligible to collect tax on supplies');
+  expect(text).not.toContain('CGST');
+  await app.close();
+
+  page = await start('en');
+  await page.keyboard.type(`${code(13)}\n`);
+  await expect(page.getByTestId('line')).toHaveCount(1);
+  await page.keyboard.press('F2');
+  await page.keyboard.type('500\n');
+  await page.keyboard.press('F10');
+  await page.keyboard.press('F10');
+  await expect(page.getByTestId('notice')).toHaveText(translate(posDictionaries, 'en', 'problem.RECIPIENT'));
+  await expect(page.getByTestId('line')).toHaveCount(1);
+  await expect(page.getByTestId('waiting')).toHaveText('Bills waiting for the cloud: 1');
 });

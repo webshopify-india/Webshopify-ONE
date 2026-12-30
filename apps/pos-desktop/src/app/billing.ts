@@ -3,6 +3,7 @@ import { DOCUMENT } from '@angular/common';
 import { billTotals, type BillLineInput, type Payment } from '@webshopify-one/pos/bill';
 import { formatInr, isLang, posDictionaries, translate, type Lang } from '@webshopify-one/i18n';
 import type { CounterBridge, Item } from '../../electron/contract';
+import { drawReceipt } from './draw';
 import { amountPaise, qtyMilli, qtyText, soldInParts } from './typed';
 
 interface ShownLine {
@@ -32,6 +33,9 @@ export class BillingScreen implements OnInit {
   protected readonly lang = signal<Lang>(startLang());
   protected readonly name = signal('');
   private readonly roundToRupee = signal(true);
+  protected readonly printer = signal(false);
+  /** Saved bills whose receipt did not come, the oldest first. They stay until printed or put aside with Esc. */
+  protected readonly unprinted = signal<Array<{ id: string; number: string }>>([]);
   protected readonly waiting = signal(0);
   protected readonly lines = signal<ShownLine[]>([]);
   protected readonly at = signal(0);
@@ -47,6 +51,7 @@ export class BillingScreen implements OnInit {
   protected readonly missed = signal<string[]>([]);
   protected readonly busy = signal(false);
   private queue: Promise<void> = Promise.resolve();
+  private paper: Promise<void> = Promise.resolve();
   private searchNo = 0;
   /** The text the shown items were found for: Enter on newer text must not take one of them. */
   private foundFor = '';
@@ -84,6 +89,7 @@ export class BillingScreen implements OnInit {
     this.name.set(s.counter);
     this.roundToRupee.set(s.roundToRupee);
     this.waiting.set(s.waiting);
+    this.printer.set(s.printer);
     if (s.draft.length > 0) {
       this.lines.set(s.draft);
       this.at.set(s.draft.length - 1);
@@ -215,9 +221,10 @@ export class BillingScreen implements OnInit {
     if (mode) return this.lines().length > 0 && !this.asking() ? () => this.afterScans(() => this.startPaying(mode)) : null;
     switch (event.key) {
       case 'Enter': return (event.target as HTMLElement).tagName === 'BUTTON' ? null : () => this.enter();
-      case 'Escape': return () => this.back();
+      case 'Escape': return () => this.escape();
       case 'F1': return () => this.back();
       case 'F2': return idle ? () => this.afterScans(() => this.askQty()) : null;
+      case 'F9': return () => void this.printAgain();
       case 'F10': return () => (this.paying() ? void this.pay() : this.afterScans(() => this.startPaying('cash')));
       case 'Delete': return idle && !this.typed() ? () => this.afterScans(() => this.remove()) : null;
       case 'ArrowDown': return () => this.move(1);
@@ -252,11 +259,19 @@ export class BillingScreen implements OnInit {
     this.answered = null;
   }
 
+  protected escape(): void {
+    // Paying or asking is left first; messages that must not be missed go with an Esc of their own.
+    if (!this.paying() && !this.asking() && !this.typed()) {
+      if (this.missed().length > 0) this.missed.set([]);
+      else this.unprinted.set([]);
+    }
+    this.back();
+  }
+
   protected back(): void {
     this.endAsking();
     this.paying.set(null);
     this.payments.set([]);
-    this.missed.set([]);
     this.clearField();
     if (this.notice()?.kind === 'error') this.notice.set(null);
   }
@@ -283,7 +298,7 @@ export class BillingScreen implements OnInit {
     const got = typed === '' && mode === 'cash' ? due : amountPaise(typed);
     if (got === null || got <= 0) return this.notice.set({ kind: 'error', text: this.t('amount.wrong') });
     if (mode !== 'cash' && got > due) return this.notice.set({ kind: 'error', text: this.t('amount.much') });
-    const payments = [...this.payments(), { mode, amountPaise: Math.min(got, due) }];
+    const payments = [...this.payments(), { mode, amountPaise: Math.min(got, due), ...(got > due ? { tenderedPaise: got } : {}) }];
     if (got < due) {
       this.payments.set(payments);
       this.startPaying(mode === 'cash' ? 'upi' : 'cash');
@@ -293,21 +308,53 @@ export class BillingScreen implements OnInit {
     try {
       const result = await this.counter.save(this.lines().map(({ item, qtyMilli: qty }) => ({ variantId: item.variantId, qtyMilli: qty })), payments);
       if (!result.ok) {
-        const known = ['ABOVE_MRP', 'ITEM_GONE', 'PAYMENT_TOTAL'].find((p) => (result.problems as string[]).includes(p));
+        const known = ['ABOVE_MRP', 'ITEM_GONE', 'RECIPIENT', 'PAYMENT_TOTAL'].find((p) => (result.problems as string[]).includes(p));
         this.back();
         return this.notice.set({ kind: 'error', text: this.t(`problem.${known ?? 'other'}`) });
       }
       this.lines.set([]);
+      this.missed.set([]);
       this.at.set(0);
       this.back();
       this.waiting.set(result.waiting);
       this.notice.set({ kind: 'done', text: this.t('saved', { number: result.number }), change: got - Math.min(got, due) });
+      // The bill is safe; the next buyer does not wait for the paper.
+      if (this.printer()) void this.print(result.id, result.number);
     } catch {
       this.back();
       this.notice.set({ kind: 'error', text: this.t('problem.other') });
     } finally {
       this.busy.set(false);
     }
+  }
+
+  // ---- the receipt ----
+
+  /** One after the other: F9 during the first receipt asks for a second one, marked as a copy. */
+  private print(id: string | null, number?: string, told?: boolean): Promise<void> {
+    return (this.paper = this.paper.then(() => this.printOne(id, number, told)));
+  }
+
+  /** Printing can fail in many ways, and none of them undoes the bill. */
+  private async printOne(id: string | null, number = '', told = false): Promise<void> {
+    let went = false;
+    try {
+      const job = await this.counter.receipt(id, this.lang());
+      if (!job) return this.notice.set({ kind: 'info', text: this.t('print.nothing') });
+      ({ billId: id, number } = job);
+      went = await this.counter.print(job.billId, this.lang(), job.rows && (await drawReceipt(job.rows, job.dots)));
+    } catch (error) {
+      console.error(error);
+    }
+    this.unprinted.update((all) => [...all.filter((b) => b.id !== id), ...(went || id === null ? [] : [{ id, number }])]);
+    if (went && told) this.notice.set({ kind: 'info', text: this.t('printed', { number }) });
+  }
+
+  /** F9: what did not come, or else the last bill once more. */
+  protected async printAgain(): Promise<void> {
+    if (!this.printer()) return this.notice.set({ kind: 'info', text: this.t('print.none') });
+    const waiting = this.unprinted()[0];
+    await this.print(waiting?.id ?? null, waiting?.number, true);
   }
 
   /** At once in the field itself, not when the screen is drawn next: what is typed before that would be mixed with it. */
@@ -329,7 +376,7 @@ export class BillingScreen implements OnInit {
 }
 
 function lineOf({ item, qtyMilli: qty }: ShownLine): BillLineInput {
-  return { variantId: item.variantId, name: item.name, hsnCode: item.hsnCode, qtyMilli: qty, pricePaise: item.pricePaise, mrpPaise: item.mrpPaise, discountPaise: 0, ratePercent: item.ratePercent, cessPercent: item.cessPercent };
+  return { variantId: item.variantId, name: item.name, nameTa: item.nameTa, unit: item.unit, hsnCode: item.hsnCode, qtyMilli: qty, pricePaise: item.pricePaise, mrpPaise: item.mrpPaise, discountPaise: 0, ratePercent: item.ratePercent, cessPercent: item.cessPercent };
 }
 
 const only = (items: Item[]): Item | null => (items.length === 1 ? items[0] : null);
