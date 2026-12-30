@@ -32,6 +32,14 @@ const status = JSON.parse(gh('project', 'field-list', String(projectNumber), '--
 const option = (name) => status.options.find((o) => o.name === name)?.id ?? (() => { throw new Error(`the board has no column "${name}"`); })();
 const items = JSON.parse(gh('project', 'item-list', String(projectNumber), '--owner', owner, '--format', 'json', '-L', '500')).items;
 
+// The text of a draft is changed by the draft's own id, which the list above does not give.
+const drafts = new Map(
+  gh('api', 'graphql', '--paginate', '-F', `project=${project.id}`, '-f', 'query=query($project:ID!,$endCursor:String){node(id:$project){... on ProjectV2{items(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{id content{... on DraftIssue{id}}}}}}}', '--jq', '.data.node.items.nodes[] | select(.content.id != null) | "\\(.id) \\(.content.id)"')
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => line.split(' ')),
+);
+
 let added = 0;
 let moved = 0;
 for (const task of tasks) {
@@ -40,8 +48,8 @@ for (const task of tasks) {
     added++;
     if (dry) { console.log(`add   ${task.column.padEnd(11)} ${task.title}`); continue; }
     item = { ...JSON.parse(gh('project', 'item-create', String(projectNumber), '--owner', owner, '--title', task.title, '--body', task.body, '--format', 'json')), status: undefined };
-  } else if (item.content?.type === 'DraftIssue' && (item.title !== task.title || item.content.body !== task.body) && !dry) {
-    gh('project', 'item-edit', '--id', item.content.id, '--title', task.title, '--body', task.body);
+  } else if (drafts.has(item.id) && (item.title !== task.title || item.content.body !== task.body) && !dry) {
+    gh('project', 'item-edit', '--id', drafts.get(item.id), '--title', task.title, '--body', task.body);
   }
   if (item.status !== task.column) {
     moved++;

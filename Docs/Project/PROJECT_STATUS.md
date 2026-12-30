@@ -45,11 +45,11 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 
 ## Next steps
 
-Tasks in `TASKS.md` on 2026-12-30: 48 in all; 35 delivered and waiting for the owner's review, 1 ready to start (WSO-036, which needs a host name for staging), 7 blocked on a decision or on hardware, 5 in the backlog; none half-done.
+Tasks in `TASKS.md` on 2026-12-30: 48 in all; 24 completed (confirmed by the owner on 2026-12-30), 11 delivered and waiting for the owner's review, 1 ready to start (WSO-036, which needs a host name for staging), 7 blocked on a decision or on hardware, 5 in the backlog; none half-done.
 
 **For the owner**
 
-0. Done on 2026-12-30: the batch on QR labels (WSO-047) and the pack label (WSO-044) are on the live site, version `2026.12.30-65ec799`. **Before a pilot shop sticks a pack label on a pack**, have someone who knows Legal Metrology practice look at one (ISS-067).
+0. Done on 2026-12-30: the batch on QR labels (WSO-047) and the pack label (WSO-044) are on the live site, version `2026.12.30-65ec799`; prices above the MRP in an import (WSO-048) since `2026.12.30-a8465f7`. **Before a pilot shop sticks a pack label on a pack**, have someone who knows Legal Metrology practice look at one (ISS-067).
 1. Sign in once on `https://one.webshopify.in` (the first real sign-in is the last check of the live site; the security release is in place since 2026-12-30, so nothing stands in the way). It is also the first look at the Stock, Expiry, Stock counts and Branches screens with real entries: all are on the live site, none has been used there. The code is read on the server; the command is in `Docs/Operations/Runbooks/Deployment.md`, "Give someone a sign-in code".
 2. Copy `infra/casaos/.env` from the server into the password manager. Without its backup passphrase no backup can be restored.
 3. Done on 2026-12-30: pull requests #38 to #49 are merged into `main`, in order, on the owner's word. What stays with the owner is the reading behind them: the tasks are still `REVIEW` until their acceptance criteria and decisions are confirmed (item 6).
