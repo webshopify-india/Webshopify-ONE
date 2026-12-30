@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { killOnce, tornCopy } from '../testing/crash';
@@ -10,6 +10,8 @@ import { ulid } from './ulid';
 const room = path.resolve(__dirname, '../../../../../tmp');
 let dir: string;
 beforeEach(() => {
+  // The project's own tmp folder is not in git: a fresh copy has none yet.
+  mkdirSync(room, { recursive: true });
   dir = mkdtempSync(path.join(room, 'pos-'));
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));

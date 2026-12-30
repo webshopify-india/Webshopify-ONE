@@ -12,6 +12,6 @@ counter's disk with its number, and how it reaches the cloud once
   reference: the same message twice makes one bill.
 - `src/lib/ulid.ts`: ids made at the counter, in the order of time.
 
-`node scripts/bench/pos-store.mjs` measures it and kills it in the middle of
+`node --no-warnings --import tsx libs/domain/pos/src/testing/bench.ts` measures it and kills it in the middle of
 saving. Written for the M01 benchmark (WSO-006) with the SQLite that Node
 brings itself; nothing outside `store.ts` knows which SQLite it is.

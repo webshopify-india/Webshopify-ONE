@@ -2,7 +2,7 @@
  * The counter store measured and broken on purpose (M01 benchmark, WSO-006): B2, B3, B4, B8, B9 and B10 of
  * `Docs/Research/Technology-Benchmark-Plan.md`, as far as they can be done without a shop's PC and without its screen.
  *
- *   node --no-warnings --import tsx scripts/bench/pos-store.ts [folder on the disk to measure]
+ *   node --no-warnings --import tsx libs/domain/pos/src/testing/bench.ts [folder on the disk to measure]
  *
  * B9 here is `kill -9` and logs torn at a random byte. Neither is a power cut: what a disk does with its own cache when
  * the power goes can only be seen on the PC itself.
@@ -10,11 +10,11 @@
 import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { billTotals } from '../../libs/domain/pos/src/lib/bill';
-import { CounterStore } from '../../libs/domain/pos/src/lib/store';
-import { ReferenceCloud, push, type Send } from '../../libs/domain/pos/src/lib/sync';
-import { killOnce, tornCopy } from '../../libs/domain/pos/src/testing/crash';
-import { COUNTER, bill, lineOf, product, seeded } from '../../libs/domain/pos/src/testing/shop';
+import { billTotals } from '../lib/bill';
+import { CounterStore } from '../lib/store';
+import { ReferenceCloud, push, type Send } from '../lib/sync';
+import { killOnce, tornCopy } from './crash';
+import { COUNTER, bill, lineOf, product, seeded } from './shop';
 
 const room = path.resolve(process.argv[2] ?? 'tmp');
 mkdirSync(room, { recursive: true });

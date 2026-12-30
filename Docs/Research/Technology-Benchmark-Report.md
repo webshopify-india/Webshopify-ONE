@@ -4,7 +4,7 @@ Status: Part 1 of the report, the counter's store; Electron, Tauri and every dev
 
 ## 1. What is measured so far
 
-The part of a billing counter that must not fail, without its screen: a bill saved on the counter's own disk with its number, and sent to the cloud once. The code is a library (`libs/domain/pos`) and not a throw-away: the counter needs it whichever window it runs in. The measuring program is `scripts/bench/pos-store.ts`.
+The part of a billing counter that must not fail, without its screen: a bill saved on the counter's own disk with its number, and sent to the cloud once. The code is a library (`libs/domain/pos`) and not a throw-away: the counter needs it whichever window it runs in. The measuring program is `libs/domain/pos/src/testing/bench.ts`.
 
 **This is not a shop's PC.** Company server: Intel Core i7-7700K, 31 GB, Linux, Node 22.24.0; the store on a SATA SSD of the cheap kind shops buy (Crucial BX500). Every time below has to be taken again on the low-end Windows PC of the plan, and on a hard disk.
 
