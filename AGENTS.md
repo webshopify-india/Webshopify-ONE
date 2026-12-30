@@ -19,6 +19,7 @@ Stage: **M05 Platform Core**, with M00 discovery continuing opportunistically. P
 | Scope and requirements | `Docs/Product/` and `Docs/Research/*-Requirements.md` |
 | Verified facts | `Docs/Research/Research-Verification-Log.md` and `Docs/Research/Raw/` |
 | Design decisions | `Docs/Architecture/` and `Docs/Architecture/Decisions/` |
+| Deployment (one 6DAiNAS-OS tile behind the main website's Cloudflare Tunnel) | ADR-013, `Docs/Operations/Runbooks/Deployment.md`, `infra/casaos/`, `scripts/deploy/` |
 | Owner decisions and open questions | `Docs/Project/Owner-Decision-Register.md` |
 
 If a document conflicts with an assumption drawn from older material (including the December 2026 research export), the document wins.

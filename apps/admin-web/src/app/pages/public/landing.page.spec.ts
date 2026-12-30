@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { entryDictionaries } from '@webshopify-one/i18n';
 import { I18nService } from '../../core/i18n.service';
-import { LandingPage } from './landing.page';
+import { LandingPage, splitAtAccent } from './landing.page';
 
 describe('LandingPage', () => {
   beforeEach(async () => {
@@ -36,7 +36,29 @@ describe('LandingPage', () => {
       // What works today and what is still in development are told apart.
       expect(el.textContent).toContain(entryDictionaries[lang]['entry.today.title']);
       expect(el.textContent).toContain(entryDictionaries[lang]['entry.coming.title']);
-      expect(el.querySelectorAll('.soon__item .ws-pill')).toHaveLength(4);
+      expect(el.querySelectorAll('.soon__item .tag-roadmap')).toHaveLength(4);
+      expect(el.querySelectorAll('.tiles .tile')).toHaveLength(6);
+
+      // The highlighted words are part of the one heading, and the picture is described for people who cannot see it.
+      expect(el.querySelector('h1 .gradient-text')?.textContent).toBe(entryDictionaries[lang]['entry.hero.accent']);
+      const shot = el.querySelector<HTMLImageElement>('.shot img');
+      expect(shot?.getAttribute('src')).toBe(`/screens/products-${lang}.webp`);
+      expect(shot?.getAttribute('alt')).toBe(entryDictionaries[lang]['entry.hero.shotAlt']);
     });
   }
+});
+
+describe('splitAtAccent', () => {
+  it('cuts a heading at its highlighted words and always reads back as the heading', () => {
+    expect(splitAtAccent('Billing and stock in one place', 'in one place')).toEqual({ lead: 'Billing and stock ', accent: 'in one place', tail: '' });
+    expect(splitAtAccent('One place for one shop', 'one')).toEqual({ lead: 'One place for ', accent: 'one', tail: ' shop' });
+    for (const [title, accent] of [
+      ['Billing and stock in one place', 'in one place'],
+      ['Billing and stock', 'missing words'],
+      ['Billing and stock', ''],
+    ]) {
+      const parts = splitAtAccent(title, accent);
+      expect(parts.lead + parts.accent + parts.tail).toBe(title);
+    }
+  });
 });

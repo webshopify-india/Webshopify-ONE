@@ -72,6 +72,12 @@ async function expectPath(page: Page, pathname: string): Promise<void> {
   await expect.poll(() => new URL(page.url()).pathname).toBe(pathname);
 }
 
+/** The words of the first main heading in a page's HTML, without the markup and comments inside it. */
+function headingText(html: string): string {
+  const inner = /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(html)?.[1] ?? '';
+  return inner.replace(/<!--[\s\S]*?-->|<[^>]+>/g, '');
+}
+
 /** Prerendered pages are complete before JavaScript runs; wait until Angular has taken them over before clicking. */
 async function hydrated(page: Page): Promise<void> {
   await expect(page.locator('[ngh]')).toHaveCount(0);
@@ -88,6 +94,21 @@ async function expectNoSidewaysScroll(page: Page): Promise<void> {
     return { pixels: document.documentElement.scrollWidth - limit, culprits };
   });
   expect(overflow.pixels, `overflowing: ${overflow.culprits.join(', ')}`).toBeLessThanOrEqual(0);
+}
+
+/**
+ * Nothing may reach past the right edge of the screen. Stricter than the scroll check: a page that
+ * hides its overflow does not scroll, yet a button pushed past the edge is still cut off.
+ */
+async function expectNothingCutOff(page: Page): Promise<void> {
+  const culprits = await page.evaluate(() => {
+    const limit = document.documentElement.clientWidth;
+    return Array.from(document.querySelectorAll<HTMLElement>('body *'))
+      .filter((el) => el.getClientRects().length > 0 && el.getBoundingClientRect().right > limit + 1)
+      .slice(0, 8)
+      .map((el) => `${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]}→${Math.round(el.getBoundingClientRect().right)}px of ${limit}`);
+  });
+  expect(culprits, 'reaching past the right edge').toEqual([]);
 }
 
 test.beforeAll(async () => {
@@ -173,14 +194,32 @@ for (const lang of LANGS) {
       // The page is complete without JavaScript: the server sends the words and the head tags.
       const served = await (await page.request.get(home)).text();
       expect(served).toMatch(new RegExp(`<html[^>]*lang="${lang}"`));
-      expect(served).toContain(e('entry.hero.title'));
+      // The heading's last words are highlighted, so its text is read without the markup around them.
+      expect(headingText(served)).toBe(e('entry.hero.title'));
       expect(served).toContain(`<link rel="canonical" href="${SITE + home}"`);
       await page.screenshot({ path: test.info().outputPath(`00-introduction-${lang}.png`), fullPage: true });
 
       // Phone width: one column, nothing scrolls sideways.
       await page.setViewportSize({ width: 390, height: 844 });
       await expectNoSidewaysScroll(page);
+      await expectNothingCutOff(page);
       await page.screenshot({ path: test.info().outputPath(`00-introduction-mobile-${lang}.png`), fullPage: true });
+
+      // The narrowest phones: the header still fits, and its menu opens over the page with every link in reach.
+      await page.setViewportSize({ width: 360, height: 740 });
+      await expectNothingCutOff(page);
+      const menuButton = page.getByRole('button', { name: e('entry.nav.openMenu'), exact: true });
+      await expect(menuButton).toHaveAttribute('aria-expanded', 'false');
+      await menuButton.click();
+      const menu = page.getByRole('navigation', { name: e('entry.nav.menu'), exact: true });
+      await expect(menu.getByRole('link')).toHaveCount(5);
+      await expect(menu.getByRole('link', { name: e('entry.nav.plans'), exact: true })).toBeVisible();
+      // The page behind is dimmed; the menu itself is not: its start button is on top and can be pressed.
+      await expect(menu.getByRole('link', { name: e('entry.nav.start'), exact: true })).toBeVisible();
+      await menu.getByRole('link', { name: e('entry.nav.start'), exact: true }).click({ trial: true });
+      await page.screenshot({ path: test.info().outputPath(`00-introduction-menu-${lang}.png`) });
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('button', { name: e('entry.nav.openMenu'), exact: true })).toBeFocused();
       await page.setViewportSize({ width: 1280, height: 800 });
 
       // The other language is a link to its own address, and back.
@@ -483,6 +522,9 @@ for (const lang of LANGS) {
 
         // Imported items are searchable in Tamil too (the page's own back link, not the nav entry of the same name).
         await page.getByRole('main').getByRole('link', { name: t('products.title'), exact: true }).click();
+        // The whole list, as the introduction page shows it: scripts/design/entry-screens.mjs makes its picture from this.
+        await expect(page.getByRole('row').filter({ hasText: 'Toor Dal' })).toHaveCount(1);
+        await page.screenshot({ path: test.info().outputPath(`entry-products-${lang}.png`) });
         await page.getByLabel(t('products.search'), { exact: true }).fill('பருப்பு');
         await expect(page.getByRole('row').filter({ hasText: 'Toor Dal' })).toHaveCount(1);
       });

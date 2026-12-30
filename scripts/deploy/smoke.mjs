@@ -1,0 +1,225 @@
+#!/usr/bin/env node
+/**
+ * Check a running Webshopify One tile through its gateway, the way a visitor reaches it.
+ * Every check prints PASS or FAIL; the exit code is the number of failures.
+ *
+ * Usage:
+ *   node scripts/deploy/smoke.mjs                              production tile on 127.0.0.1:4090
+ *   node scripts/deploy/smoke.mjs --base http://127.0.0.1:4091 another tile
+ *   node scripts/deploy/smoke.mjs --base https://one.webshopify.in the same checks from the internet, through Cloudflare
+ *   --robots noindex|index      what search engines must be told (default noindex: staging and before launch)
+ *   --version <v>               the version the API must report
+ *   --sign-in --env-file <f>    also sign in once with a code read from the API's log. This creates a
+ *                               person in the tile's database: use it on a throwaway tile only.
+ *
+ * Read-only unless --sign-in is given.
+ */
+import { execFileSync } from 'node:child_process';
+import http from 'node:http';
+import https from 'node:https';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const args = process.argv.slice(2);
+const flag = (name) => args.includes(`--${name}`);
+const value = (name, fallback) => {
+  const at = args.indexOf(`--${name}`);
+  return at >= 0 && args[at + 1] ? args[at + 1] : fallback;
+};
+const base = new URL(value('base', 'http://127.0.0.1:4090'));
+const robots = value('robots', 'noindex');
+const expectedVersion = value('version', null);
+const envFile = value('env-file', 'infra/casaos/.env');
+const secure = base.protocol === 'https:';
+/** On the server itself the gateway is asked directly; from the internet Cloudflare stands in between. */
+const direct = ['127.0.0.1', 'localhost'].includes(base.hostname);
+
+/** One request, no redirects followed, any header allowed (Host included). */
+function request(pathname, { method = 'GET', headers = {}, body } = {}) {
+  return new Promise((resolve) => {
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const req = (secure ? https : http).request(
+      {
+        host: base.hostname,
+        port: base.port || (secure ? 443 : 80),
+        path: pathname,
+        method,
+        headers: { ...(payload ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } : {}), ...headers },
+        timeout: 15000,
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text: Buffer.concat(chunks).toString('utf8') }));
+      },
+    );
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', (error) => resolve({ status: 0, headers: {}, text: '', error: error.message }));
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
+let failures = 0;
+let passes = 0;
+function check(name, ok, detail = '') {
+  if (ok) passes += 1;
+  else failures += 1;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${!ok && detail ? `\n      ${detail}` : ''}`);
+}
+const json = (res) => {
+  try {
+    return JSON.parse(res.text);
+  } catch {
+    return null;
+  }
+};
+const header = (res, name) => String(res.headers[name] ?? '');
+
+console.log(`Webshopify One tile at ${base.origin}\n`);
+
+// ---- The gateway and the two servers behind it ---------------------------------
+{
+  const res = await request('/healthz');
+  check('gateway answers its own health check', res.status === 200 && res.text === 'ok', `${res.status} ${res.error ?? res.text.slice(0, 80)}`);
+}
+{
+  const res = await request('/api/v1/health');
+  const body = json(res);
+  check('API is alive behind /api', res.status === 200 && body?.status === 'ok' && body?.service === 'api', `${res.status} ${res.text.slice(0, 120)}`);
+  if (expectedVersion) check(`API reports version ${expectedVersion}`, body?.version === expectedVersion, `reported ${body?.version}`);
+  check('API answers are never stored', header(res, 'cache-control') === 'no-store', `cache-control: ${header(res, 'cache-control')}`);
+  check('every API answer carries a request id', /^[A-Za-z0-9._:-]{8,128}$/.test(header(res, 'x-request-id')), `x-request-id: ${header(res, 'x-request-id')}`);
+}
+{
+  const res = await request('/api/v1/health/ready');
+  check('API reaches its database', res.status === 200 && json(res)?.status === 'ready', `${res.status} ${res.text.slice(0, 160)}`);
+}
+{
+  const res = await request('/api/v1/plans');
+  const body = json(res);
+  check('plan list is public and carries the demo', res.status === 200 && body?.demo?.code === 'DEMO', `${res.status} ${res.text.slice(0, 160)}`);
+  check('the demo lasts five days', body?.demo?.days === 5, `days: ${body?.demo?.days}`);
+  check('no plan can be bought yet (no payment partner)', body?.paymentsAvailable === false && (body?.plans ?? []).every((p) => p.purchasable === false), res.text.slice(0, 200));
+}
+{
+  const res = await request('/api/v1/auth/me');
+  check('the application refuses a visitor who is not signed in', res.status === 401, `${res.status}`);
+}
+{
+  const res = await request('/api/v1/auth/otp/request', { method: 'POST', body: { phone: '12345' } });
+  check('a wrong mobile number is refused before any code exists', res.status === 400, `${res.status} ${res.text.slice(0, 120)}`);
+}
+
+// ---- Public pages -------------------------------------------------------------
+const english = { 'accept-language': 'en-IN,en;q=0.9' };
+const tamil = { 'accept-language': 'ta-IN,ta;q=0.9,en;q=0.8' };
+let home;
+{
+  home = await request('/', { headers: english });
+  check('introduction in English at /', home.status === 200 && /<html[^>]*lang="en"/.test(home.text) && /<h1[\s>]/.test(home.text), `${home.status}`);
+  check('the root address says its answer depends on the language', /accept-language/i.test(header(home, 'vary')) && /cookie/i.test(header(home, 'vary')), `vary: ${header(home, 'vary')}`);
+  check('pages are checked with the server on every visit', header(home, 'cache-control') === 'no-cache', `cache-control: ${header(home, 'cache-control')}`);
+  const csp = header(home, 'content-security-policy');
+  check("content policy: this origin only, no framing", csp.includes("default-src 'self'") && csp.includes("frame-ancestors 'none'") && csp.includes("object-src 'none'"), csp);
+  check('security headers on pages', header(home, 'x-content-type-options') === 'nosniff' && header(home, 'x-frame-options') === 'DENY' && header(home, 'strict-transport-security').startsWith('max-age=') && header(home, 'referrer-policy') !== '', JSON.stringify(home.headers));
+  check('the server software is not named', !/nginx\/|express/i.test(`${header(home, 'server')} ${header(home, 'x-powered-by')}`), `server: ${header(home, 'server')} x-powered-by: ${header(home, 'x-powered-by')}`);
+  const told = header(home, 'x-robots-tag');
+  if (robots === 'index') check('search engines may list the public pages', !/noindex/i.test(told), `x-robots-tag: ${told}`);
+  else check('search engines are told not to list the site', /noindex/i.test(told), `x-robots-tag: ${told}`);
+}
+{
+  const res = await request('/', { headers: tamil });
+  check('a Tamil browser is sent from / to /ta before any page loads', res.status === 302 && header(res, 'location') === '/ta', `${res.status} location: ${header(res, 'location')}`);
+}
+{
+  const res = await request('/', { headers: { ...tamil, cookie: 'wso_lang=en' } });
+  check('a device that chose English stays on / even in a Tamil browser', res.status === 200 && /<html[^>]*lang="en"/.test(res.text), `${res.status}`);
+}
+{
+  const res = await request('/', { headers: { ...english, cookie: 'wso_lang=ta' } });
+  check('a device that chose Tamil goes to /ta even in an English browser', res.status === 302 && header(res, 'location') === '/ta', `${res.status} location: ${header(res, 'location')}`);
+}
+{
+  const res = await request('/ta', { headers: english });
+  check('introduction in Tamil at /ta, whatever the browser asks for', res.status === 200 && /<html[^>]*lang="ta"/.test(res.text), `${res.status}`);
+}
+for (const [page, lang] of [
+  ['/pricing', 'en'],
+  ['/ta/pricing', 'ta'],
+]) {
+  const res = await request(page);
+  check(`plans page at ${page}`, res.status === 200 && new RegExp(`<html[^>]*lang="${lang}"`).test(res.text), `${res.status}`);
+}
+{
+  const res = await request('/ta/');
+  check('an address with a trailing slash goes to the one without', res.status === 301 && header(res, 'location') === '/ta', `${res.status} location: ${header(res, 'location')}`);
+}
+for (const page of ['/start', '/sign-in', '/setup', '/app', '/app/products']) {
+  const res = await request(page);
+  check(`${page} is served and kept out of search engines`, res.status === 200 && /noindex/i.test(header(res, 'x-robots-tag')), `${res.status} x-robots-tag: ${header(res, 'x-robots-tag')}`);
+}
+{
+  const res = await request('/no-such-page');
+  check('an address that does not exist answers 404', res.status === 404, `${res.status}`);
+}
+for (const [file, type] of [
+  ['/robots.txt', 'text/plain'],
+  ['/sitemap.xml', 'xml'],
+  ['/favicon.ico', 'image'],
+]) {
+  const res = await request(file);
+  check(`${file} is served`, res.status === 200 && header(res, 'content-type').includes(type), `${res.status} ${header(res, 'content-type')}`);
+}
+{
+  const script = /src="(\/?main-[A-Za-z0-9_-]{8}\.js)"/.exec(home.text)?.[1];
+  const res = script ? await request(script.startsWith('/') ? script : `/${script}`) : { status: 0, headers: {}, text: '' };
+  check('the application script is served and may be kept for a year', res.status === 200 && header(res, 'cache-control').includes('immutable') && header(res, 'content-type').includes('javascript'), `${script}: ${res.status} ${header(res, 'cache-control')}`);
+}
+
+// ---- Host names ---------------------------------------------------------------
+if (direct) {
+  // Asked of the gateway itself. From the internet Cloudflare answers for unknown host names before the gateway is reached.
+  const other = await request('/', { headers: { host: 'evil.example' } });
+  check('another host name gets no answer at all', other.status === 0, `${other.status}`);
+  const res = await request('/', { headers: { ...english, host: 'one.webshopify.in' } });
+  check('the public host name is served', res.status === 200, `${res.status}`);
+} else {
+  const res = await request('/', { headers: english });
+  check('the site is reached through Cloudflare', /cloudflare/i.test(header(res, 'server')) && header(res, 'cf-ray') !== '', `server: ${header(res, 'server')} cf-ray: ${header(res, 'cf-ray')}`);
+}
+
+// ---- Sign-in round trip (throwaway tiles only) ---------------------------------
+if (flag('sign-in')) {
+  const phone = `6${String(Math.floor(Math.random() * 1e9)).padStart(9, '0')}`;
+  const masked = `${phone.slice(0, 2)}xxxxxx${phone.slice(-2)}`;
+  const asked = await request('/api/v1/auth/otp/request', { method: 'POST', body: { phone } });
+  const challenge = json(asked);
+  check('a sign-in code can be requested', asked.status === 200 && Boolean(challenge?.challengeId), `${asked.status} ${asked.text.slice(0, 160)}`);
+  check('the code is passed on by a person and never returned to the page', challenge?.channel === 'operator' && challenge?.devCode === undefined && !/"\d{6}"/.test(asked.text), asked.text.slice(0, 200));
+  let code = null;
+  for (let attempt = 0; attempt < 10 && !code; attempt += 1) {
+    const log = execFileSync('docker', ['compose', '--env-file', path.resolve(root, envFile), '-f', path.resolve(root, 'infra/casaos/docker-compose.yml'), 'logs', '--no-color', '--since', '2m', 'api'], { encoding: 'utf8' });
+    code = new RegExp(`One-time code for ${masked}: (\\d{6})`).exec(log)?.[1] ?? null;
+    if (!code) await new Promise((r) => setTimeout(r, 500));
+  }
+  check('the operator finds the code in the API log', Boolean(code), 'no line "One-time code for …" in the last two minutes');
+  if (code) {
+    const wrong = await request('/api/v1/auth/otp/verify', { method: 'POST', body: { challengeId: challenge.challengeId, code: code === '000000' ? '111111' : '000000' } });
+    check('a wrong code is refused', wrong.status === 401, `${wrong.status}`);
+    const verified = await request('/api/v1/auth/otp/verify', { method: 'POST', body: { challengeId: challenge.challengeId, code, preferredLanguage: 'ta' } });
+    const cookie = [verified.headers['set-cookie'] ?? []].flat().find((c) => c.startsWith('__Host-wso_session=')) ?? '';
+    check('the right code signs the person in', verified.status === 200, `${verified.status} ${verified.text.slice(0, 160)}`);
+    check('the session cookie belongs to this host only: __Host-, Secure, HttpOnly, SameSite=Lax, Path=/, no Domain', /; Path=\/(;|$)/.test(cookie) && /; HttpOnly/i.test(cookie) && /; Secure/i.test(cookie) && /; SameSite=Lax/i.test(cookie) && !/; Domain=/i.test(cookie), cookie.replace(/=[^;]+/, '=<hidden>'));
+    const session = cookie.split(';')[0];
+    const me = await request('/api/v1/auth/me', { headers: { cookie: session } });
+    check('the cookie opens the application', me.status === 200, `${me.status}`);
+    const out = await request('/api/v1/auth/logout', { method: 'POST', headers: { cookie: session } });
+    const after = await request('/api/v1/auth/me', { headers: { cookie: session } });
+    check('signing out ends the session on the server', out.status === 204 && after.status === 401, `logout ${out.status}, then ${after.status}`);
+  }
+}
+
+console.log(`\n${passes} passed, ${failures} failed`);
+process.exit(Math.min(failures, 100));

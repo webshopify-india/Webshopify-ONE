@@ -3,6 +3,9 @@ import { isPlatformBrowser } from '@angular/common';
 import { adminDictionaries, isLang, translate, type Lang } from '@webshopify-one/i18n';
 
 const KEY = 'wso.lang';
+/** The same choice as a cookie, so the gateway can send `/` to the right language before any page loads (ADR-011). */
+const COOKIE = 'wso_lang';
+const YEAR_SECONDS = 365 * 24 * 60 * 60;
 
 /**
  * Runtime language. Tamil and English are equals: a first visit follows the
@@ -25,6 +28,9 @@ export class I18nService {
 
   constructor() {
     this.applyToDocument(this.lang());
+    // A choice made before the cookie existed, or on a device whose cookie was cleared.
+    const choice = this.choice();
+    if (choice) this.writeCookie(choice);
   }
 
   t(key: string, params?: Record<string, string | number>): string {
@@ -41,6 +47,7 @@ export class I18nService {
   set(lang: Lang): void {
     this.choice.set(lang);
     if (this.browser) localStorage.setItem(KEY, lang);
+    this.writeCookie(lang);
     this.use(lang);
   }
 
@@ -76,5 +83,12 @@ export class I18nService {
 
   private applyToDocument(lang: Lang): void {
     this.document.documentElement.lang = lang;
+  }
+
+  /** Holds nothing but `ta` or `en`; it is read by the gateway only, for the address `/`. */
+  private writeCookie(lang: Lang): void {
+    if (!this.browser) return;
+    const secure = this.document.location.protocol === 'https:' ? '; Secure' : '';
+    this.document.cookie = `${COOKIE}=${lang}; Path=/; Max-Age=${YEAR_SECONDS}; SameSite=Lax${secure}`;
   }
 }

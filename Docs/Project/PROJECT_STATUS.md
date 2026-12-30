@@ -7,7 +7,7 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 | Item | State |
 | --- | --- |
 | Stage | M05 Platform Core (development started 2026-12-29 by OD-019), with M06 catalogue and stock started early; M00 discovery continues opportunistically |
-| Product home | `one.webshopify.in` (OD-022): introduction, sign-in and the application. A visitor starts a 5-day demo or a paid account (OD-023). Design: `Docs/Architecture/System-Design.md`. Built in the repository and tested in both languages (WSO-028): introduction, plans, account creation with the 5-day demo, read-only when it ends, the plan page. Not live: hosting and DNS (OD-008), SMS sender, legal texts (OD-026). Paid plans cannot be bought until prices (OD-007) and the payment partner (OD-009) are decided |
+| Product home | **Live at `https://one.webshopify.in` since 2026-12-30** (OD-022): introduction, sign-in and the application, as one tile on the company's server behind the main website's Cloudflare Tunnel (OD-008, ADR-013, WSO-030). A visitor starts a 5-day demo or a paid account (OD-023). The pages follow the look of `www.webshopify.in` (OD-027, WSO-031). Checked on the server and from the internet (TEST_LOG). Not open to the public yet: search engines are told not to list it; sign-in codes are passed on by a person until the SMS sender exists (OD-029, ADR-014); legal texts (OD-026) and the opening date (OD-025) are open. Design: `Docs/Architecture/System-Design.md`; operation: `Docs/Operations/Runbooks/Deployment.md` |
 | Next release | 01012027 Foundation: documentation set (plus any M05 scaffold) on `main`, tagged `v01012027`; then 01062027 Retail Alpha |
 | Production development | Authorised early by OD-019 (2026-12-29); G10 recorded as passed; G01–G09 remain review checkpoints |
 | Repository | Public (OD-003) |
@@ -37,15 +37,33 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 - OD-014 chartered accountant engagement for G08.
 - OD-017 pilot geography and interviewers.
 - OD-007 prices and OD-009 payment partner: paid sign-up cannot open without both (WSO-029).
-- OD-008 hosting and the DNS record for `one.webshopify.in`; OD-021 monitoring providers.
+- OD-021 monitoring providers: nobody is told when the live site is down.
+- OD-028 a copy of the daily backups off the server; OD-029 the SMS sender for sign-in codes.
 - OD-011 the domain for customer websites, now that `one.webshopify.in` is the product's own host.
 - OD-024 rules at the end of a demo; OD-025 the opening date of public sign-up; OD-026 legal texts for the entry site.
 - OD-020 making the repository private.
 
 ## Next steps
 
-1. M05 so far (all green locally; CI green through WSO-021, the WSO-022 run adds the browser suite): workspace and core schema with row-level security (WSO-019); OTP sign-in, sessions, organisation selection and terminal device registration (WSO-020); permissions, entitlements and audit (WSO-021); admin web shell on the design tokens with Tamil and English as equals (language follows the person and is kept on the account), shared i18n and ui libraries, and a Playwright suite that walks the owner's first day in both languages against the real API (WSO-022); JSON logs with request ids and tenant context, uniform error answers, readiness detail, encrypted backups and a restore drill that runs in CI (WSO-023, M05 exit criterion met); people and roles with the cashier PIN model and the People page (WSO-024). M06 has started early with the catalogue core: effective-dated GST schedule, units, bilingual products with barcodes, search, validate-then-commit CSV import and the Products and Import pages (WSO-025, ADR-010); the append-only stock ledger with manual entries, the negative-stock setting, low-stock and exception lists, and the Stock page (WSO-026). Remaining in M05: hosting-dependent pieces (traces, error tracking, uptime, WAL archiving: OD-008, OD-021) and e-mail sign-in. Next in M06: batches and expiry, stock counts, purchases with goods receipt, in-store barcodes and labels. Since 2026-12-30 M05 also carries the product's home and accounts: the system design is written (WSO-027) and built (WSO-028): the entry site in Tamil and English, self-service 5-day demo accounts, account states with a read-only gate, the plan page, and a payment mechanism that works with a development provider only. Paid sign-up with real money is WSO-029, blocked on OD-007 and OD-009.
-2. Owner decides OD-020 (make the repository private before business logic lands), OD-006 (team) and OD-008/OD-009 (hosting, gateway).
-3. Owner reviews pull request #38 and the pending OD entries; merge and tag `v01012027` on or after 2027-01-01.
-4. M01 benchmark from 2027-01-05 to confirm or reopen ADR-002; M06 catalogue and inventory from 2027-02-01.
-5. Interviews and alpha-shop recruitment continue opportunistically (OD-017 when they start).
+Tasks in `TASKS.md` on 2026-12-30: 42 in all; 24 delivered and waiting for the owner's review, 3 ready to start, 6 blocked on a decision, 9 in the backlog; none half-done.
+
+**For the owner**
+
+1. Sign in once on `https://one.webshopify.in` (the first real sign-in is the last check of the live site). The code is read on the server; the command is in `Docs/Operations/Runbooks/Deployment.md`, "Give someone a sign-in code".
+2. Copy `infra/casaos/.env` from the server into the password manager. Without its backup passphrase no backup can be restored.
+3. Review and merge pull requests #38, #39 and #40, in that order; tag `v01012027` on or after 2027-01-01.
+4. Decisions that unblock work: the SMS sender (OD-029, WSO-032); a copy of the backups off the server (OD-028, WSO-033); monitoring (OD-021, WSO-037); prices and the payment partner (OD-007, OD-009, WSO-029); making the repository private (OD-020); the opening date and legal texts (OD-025, OD-026); a host name for staging (WSO-036).
+5. Read the Tamil text of the entry pages, or have a second reader do it.
+
+**For engineering, with no decision needed**
+
+1. WSO-038: suppliers, purchase bills and goods receipt (M06).
+2. WSO-034: the security baseline checklist and a stricter content policy (M05 exit).
+3. Then in M06: batches and expiry (WSO-039), stock counts (WSO-040), transfers (WSO-041), barcodes and labels (WSO-042).
+
+**Already planned**
+
+- M01 benchmark from 2027-01-05, to confirm or reopen ADR-002.
+- Interviews and alpha-shop recruitment continue as they become possible (OD-017 when they start).
+
+**What exists, in one paragraph.** M05: workspace and core schema with row-level security (WSO-019); sign-in by one-time code, sessions, organisation selection and counter registration (WSO-020); permissions, entitlements and audit (WSO-021); the admin application in Tamil and English (WSO-022); logs with request ids, encrypted backups and a restore drill (WSO-023); people, roles and the cashier PIN (WSO-024); the product's home and accounts with the 5-day demo (WSO-027, WSO-028); the deployment as one tile, live at `one.webshopify.in` (WSO-030); the entry site in the main website's look (WSO-031). M06, started early: the catalogue with CSV import (WSO-025) and the stock ledger (WSO-026). Open in M05: e-mail sign-in (WSO-035), staging (WSO-036), error tracking and uptime (WSO-037), the security checklist (WSO-034).

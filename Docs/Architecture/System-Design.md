@@ -1,6 +1,6 @@
 # System Design: how Webshopify One works, end to end
 
-Status: Draft v1 for owner review; the entry site and accounts described here are built (WSO-028) · Owner: Founder (technical lead) · Last updated: 2026-12-30 · Decisions: OD-022, OD-023, ADR-011, ADR-012
+Status: Draft v1 for owner review; the entry site and accounts described here are built (WSO-028), and the product runs as one tile on the company's server and answers at `https://one.webshopify.in` since 2026-12-30 (WSO-030), not yet open to the public · Owner: Founder (technical lead) · Last updated: 2026-12-30 · Decisions: OD-008, OD-022, OD-023, OD-027, ADR-011 to ADR-014
 
 This is the map of the whole system: where a person arrives, how an account is created, what happens when a demo ends, how the billing counter and the shop's website connect, and where the data lives. Each part links to the document that holds its detail. Every part carries its state: **Built** (in the repository with tests), **In progress**, **Blocked** (waits for an owner decision) or **Planned** (with its milestone).
 
@@ -69,7 +69,7 @@ One sentence per box:
 | Shop websites | Each shop's own site and online store | Planned (M08, M09) |
 | Worker | Background work: reports, notifications, exports | Planned; a placeholder exists |
 | PostgreSQL | One database for all shops, each shop walled off by row-level security | Built |
-| Cloudflare, SMS, payment gateway | Outside services | Chosen with OD-008, the SMS sender registration and OD-009 |
+| Cloudflare, SMS, payment gateway | Outside services | Cloudflare: the tunnel of the main website (OD-008, ADR-013). SMS sender: OD-029; until then codes are passed on by the operator (ADR-014). Payments: OD-009 |
 
 ## 2. Hosts and addresses
 
@@ -103,7 +103,7 @@ Language: the public pages have one address per language, because a search engin
 
 How search engines are kept out of everything that is not public: the four public pages are complete HTML with a canonical address and `hreflang` links; every other page is sent with the header `X-Robots-Tag: noindex, nofollow`, carries the same instruction in the page, and `robots.txt` keeps crawlers out of `/app`, `/setup` and `/api`. `sitemap.xml` lists the four public addresses with their language pairs.
 
-One known rough edge: rule 2 runs in the browser, so a Tamil browser opening `/` sees the English page for a moment before `/ta` appears. Deciding it at the gateway from the `Accept-Language` header removes that moment (launch checklist, item 13).
+Rule 2 is applied by the gateway before any page is sent (WSO-030, closing ISS-025): it reads the device's choice from the cookie `wso_lang`, which holds nothing but `ta` or `en`, and otherwise the browser's languages. The same rule covers `/pricing`. The page keeps the rule as well, for a server that has no gateway in front (a developer's machine).
 
 ## 3. How a request travels
 
@@ -130,7 +130,7 @@ Who the API thinks is calling:
 
 Every database transaction carries the organisation's id, and PostgreSQL itself refuses rows of any other organisation (ADR-003). Detail: `Multi-Tenant-Architecture.md`, `Security-Architecture.md`.
 
-The web server answers only for host names it knows. `one.webshopify.in` is built in; any other name (a staging host, or `localhost` for a health check) is listed in the setting `NG_ALLOWED_HOSTS`. A request for any other host gets HTTP 400. The gateway must therefore pass the visitor's `Host` header through unchanged.
+Host names are checked twice. The gateway answers for the public host and, for checks made on the server itself, `localhost` and `127.0.0.1`; any other host name gets no answer at all. It always presents the public host name to the web server, which answers only for names it knows (`one.webshopify.in` is built in; `NG_ALLOWED_HOSTS` names others for a server without the gateway) and trusts no forwarded-host header.
 
 ## 4. From visitor to a working shop: the 5-day demo
 
@@ -295,25 +295,30 @@ Detail: `Security-Architecture.md`, `Database-Design.md`, `Docs/Operations/Runbo
 
 ## 12. Where it runs
 
+The product runs on the company's own server as one 6DAiNAS-OS tile, behind the Cloudflare Tunnel that already serves `www.webshopify.in` (OD-008, ADR-013):
+
 ```mermaid
 flowchart TB
-  CF[Cloudflare] --> GW[gateway]
-  GW --> WEB[admin-web]
-  GW --> API[api]
-  GW --> SITES[sites-web]
-  API --> PG[(PostgreSQL)]
-  API --> VK[(Valkey)]
-  API --> S3[(Object storage)]
-  WK[worker] --> PG
-  WK --> VK
-  WK --> S3
+  CF[Cloudflare] --> T[Tunnel of the main website]
+  T --> GW[gateway]
+  subgraph tile[One tile: webshopify-one]
+    GW --> WEB[web: entry site and application]
+    GW --> API[api]
+    API --> PG[(PostgreSQL)]
+    MIG[migrate: once per start] --> PG
+    BK[backup: daily, restore drill weekly] --> PG
+  end
+  BK --> DISK[Backup folder on another disk]
 ```
+
+Still to join the tile, each with the work that needs it: the worker and Valkey (first queued job), object storage (first stored file), and the server for customer websites on its own host (OD-011).
 
 | Environment | State |
 | --- | --- |
 | Developer machine | Built: PostgreSQL and Valkey in Docker, the API and the web application run locally |
-| Continuous integration | Built: on every change, the checks, the browser suite in both languages and the backup drill run against a fresh database |
-| Staging and production | Waiting for the hosting decision (OD-008). Staging answers search engines with "do not index" and names its host in `NG_ALLOWED_HOSTS`. The built web server was checked locally under the production host name: public pages 200, unknown addresses 404, other host names refused |
+| Continuous integration | Built: on every change, the checks, the browser suite in both languages and the backup drill run against a fresh database; a second job builds the tile's images, starts the tile and checks it through its gateway, in a real browser over HTTPS, and its backup |
+| Production | Live (WSO-030): the tile runs on the company's server and answers at `https://one.webshopify.in` since 2026-12-30, through the main website's tunnel; it passed its checks on the server and from the internet. It tells search engines not to list it until launch, and sign-in codes are passed on by a person (ADR-014). One server means one point of failure and at most a day of lost data: right for pilots, decided again before general availability (ADR-013) |
+| Staging | Ready, not started: the same tile with its own settings file, port, secrets, database and backup folder (`Docs/Operations/Runbooks/Deployment.md`) |
 
 ## 13. Built, blocked, next
 
@@ -322,7 +327,8 @@ flowchart TB
 | Platform core, sign-in, people, catalogue, stock | Built | — |
 | Entry site, 5-day demo, account states, plan page | Built (WSO-028) | — |
 | Paid sign-up with real money | Blocked (WSO-029) | Prices (OD-007), payment partner (OD-009) |
-| Public launch of `one.webshopify.in` | Blocked | Hosting and DNS (OD-008), SMS sender registration, legal texts (OD-026), opening date (OD-025), monitoring (OD-021) |
+| Deployment as one tile, behind the main website's tunnel | Live at `https://one.webshopify.in` (WSO-030) | — |
+| Public launch of `one.webshopify.in` | Blocked | SMS sender (OD-029; codes are passed on by the operator meanwhile, ADR-014), legal texts (OD-026), opening date (OD-025), monitoring (OD-021), off-server backups (OD-028) |
 | Customer website addresses | Blocked | The domain for customer websites (OD-011) |
 | Purchases, billing counter, websites, store, finance | Planned | M06 to M10 |
 
@@ -330,17 +336,19 @@ flowchart TB
 
 | # | Item | Owner | State |
 | --- | --- | --- | --- |
-| 1 | DNS record `one.webshopify.in` on the corporate zone, proxied through Cloudflare | Founder | Waiting (OD-008) |
-| 2 | Hosting in an India region; gateway routing as in §3 | Founder | Waiting (OD-008) |
-| 3 | SMS sender for sign-in codes, registered for transactional messages | Founder | Not started; development prints the code instead |
+| 1 | Route `one.webshopify.in` on the main website's tunnel to `http://webshopify-one-gateway:80`; Cloudflare adds the DNS record | Founder | Done 2026-12-30 |
+| 2 | Hosting: the company's server, one tile (ADR-013) | Founder | Decided (OD-008) and built; decided again before general availability |
+| 3 | SMS sender for sign-in codes, registered for transactional messages | Founder | Not started (OD-029). Until then the operator passes codes on (ADR-014), which is not fit for public sign-up |
 | 4 | Privacy notice, terms, refund policy, contact and grievance details in both languages | Founder with legal review | Waiting (OD-026) |
 | 5 | Approved plans and prices entered as data | Founder | Waiting (OD-007) |
 | 6 | Payment partner and its adapter | Founder, then engineering | Waiting (OD-009) |
-| 7 | Bot check on the code request and limits per network address | Engineering | Planned before an open launch |
+| 7 | Bot check on the code request and limits per network address | Engineering | Limits per address are at the gateway (WSO-030); the bot check is planned before an open launch |
 | 8 | Opening date and audience for sign-up | Founder | Waiting (OD-025) |
 | 9 | Error tracking and uptime alerts | Founder, then engineering | Waiting (OD-021) |
 | 10 | The feature list on the entry page matches what the release contains | Engineering at each release | Rule in force |
 | 11 | A link to the product from `www.webshopify.in` | Founder | After launch date |
-| 12 | Host names: the gateway passes `Host` through; staging and health-check names are set in `NG_ALLOWED_HOSTS` (production's is built in) | Engineering | With hosting (OD-008) |
-| 13 | The root address chooses the language at the gateway from `Accept-Language`, and addresses with a trailing slash go to the form without one | Engineering | With the gateway |
-| 14 | Brand assets for the entry site: favicon and the image shown when a link is shared | Founder | Needed; none is approved for publishing yet (OD-004) |
+| 12 | Host names: the gateway answers for the public host only and presents it to the web server | Engineering | Done (WSO-030) |
+| 13 | The root address chooses the language at the gateway, and addresses with a trailing slash go to the form without one | Engineering | Done (WSO-030) |
+| 14 | Brand assets for the entry site: the Webshopify symbol, favicon and icons, and the picture shown when a link is shared | Engineering | Done (WSO-031), taken from the main website on the owner's direction (OD-027) |
+| 15 | Let search engines list the public pages: set `WSO_ROBOTS_HEADER=` in the tile's settings | Founder | At launch (OD-025) |
+| 16 | A copy of the daily backups off the server | Founder | Waiting (OD-028) |

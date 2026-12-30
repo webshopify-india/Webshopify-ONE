@@ -48,10 +48,10 @@ Module boundary rules in Nx forbid imports across `libs/domain/*` except through
 | --- | --- | --- |
 | Local | Development; Docker Compose with PostgreSQL 18, Valkey, object-storage emulator; seed data for a grocery, a general store and a restaurant | Synthetic |
 | Preview | Per pull request for web apps where cheap | Synthetic |
-| Staging | Integration, pilot previews, release rehearsal; production images; India region | Synthetic plus anonymised copies for migration rehearsals |
-| Production | Pilots and GA | Real; backups with point-in-time recovery |
+| Staging | Integration, pilot previews, release rehearsal; production images. The same tile as production with its own settings, secrets, database and host name, on the company's server (ADR-013); ready, not started | Synthetic plus anonymised copies for migration rehearsals |
+| Production | Pilots now: one 6DAiNAS-OS tile on the company's server behind the main website's Cloudflare Tunnel, live at `one.webshopify.in` since 2026-12-30 (OD-008, ADR-013). General availability: decided again before M11 (rented machines in an India region stay the plan for growth) | Real; a daily encrypted backup with a weekly restore drill now; point-in-time recovery with rented machines |
 
-Secrets per environment in the provider's secret store; never in the repository or images.
+Secrets per environment: on the company's server, a settings file that only its owner can read and Git ignores (`scripts/deploy/init-env.mjs`); with rented machines, the provider's secret store. Never in the repository or in images. How the tile is installed, released and backed up: `Docs/Operations/Runbooks/Deployment.md`.
 
 ## 4. Branching and reviews
 

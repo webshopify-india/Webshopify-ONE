@@ -43,6 +43,14 @@ describe('entry dictionary', () => {
     }
   });
 
+  it('highlights words that are in the heading itself, in both languages', () => {
+    for (const lang of LANGS) {
+      const title = entryDictionaries[lang]['entry.hero.title'];
+      const accent = entryDictionaries[lang]['entry.hero.accent'];
+      expect(title.includes(accent), `${lang}: "${accent}" is not part of "${title}"`).toBe(true);
+    }
+  });
+
   it('names the demo length the same way everywhere it is written out', () => {
     for (const key of ['entry.nav.start', 'entry.hero.cta', 'entry.how.title', 'entry.pricing.demo.title', 'entry.meta.description']) {
       expect(entryDictionaries.en[key], key).toMatch(/5/);

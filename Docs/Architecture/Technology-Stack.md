@@ -1,6 +1,6 @@
 # Technology Stack
 
-Status: Draft v1 (versions verified 2026-12-29) · Owner: Founder (technical lead) · Last updated: 2026-12-29 · Evidence: `Docs/Research/Raw/A3-technology-platform.md`
+Status: Draft v1 (versions verified 2026-12-29; the deployment as built added 2026-12-30) · Owner: Founder (technical lead) · Last updated: 2026-12-30 · Evidence: `Docs/Research/Raw/A3-technology-platform.md`
 
 Versions were read from package registries, release schedules and official documentation on 2026-12-29. Pins are for the first production code after G10 (April 2027) and are re-checked at that date; the reasoning is what matters.
 
@@ -89,3 +89,19 @@ These inputs feed the support-cost and margin model in `Docs/Business/Pricing-St
 3. Confirm the Cloudflare for SaaS hostname billing period on the first invoice.
 4. Choose the code-signing CA and token or HSM route; start the purchase early (validation takes days).
 5. Decide whether PowerSync replaces the home-grown pull side after the M01 spike.
+
+## 7. The deployment as built (2026-12-30, ADR-013)
+
+What runs in the tile on the company's server. Versions were read from the built images on 2026-12-30 (`TEST_LOG.md`, WSO-030).
+
+| Piece | Image or package | Version in the image |
+| --- | --- | --- |
+| Gateway | `nginx:1.28-alpine` with the tile's configuration | NGINX 1.28.3 |
+| Web server and API | `node:22-bookworm-slim` | Node.js 22.24.0 |
+| Database | `postgres:18.7-alpine` | PostgreSQL 18.7 |
+| Backup service | `postgres:18.7-alpine` with Node.js and OpenSSL added | `pg_dump` 18.7, Node.js 26.15.1, OpenSSL 3.5.10 |
+| Tunnel | The `cloudflared` container of the main website; not part of this tile | — |
+| Fonts served by the site | `@fontsource/barlow` 6.0.1, `@fontsource-variable/inter` 6.0.1, `@fontsource-variable/noto-sans-tamil` 6.0.0, `@fontsource/jetbrains-mono` 6.0.1 | — |
+
+Valkey (pinned in §1) is not in the tile yet: no code uses it. The infrastructure cost baseline in §3 describes rented machines; on the company's server the product adds no hosting cost (OD-008).
+

@@ -1,0 +1,21 @@
+# Build context for infra/docker/Dockerfile: source only. Images never carry
+# documents, local data, build outputs or secrets.
+**/node_modules
+dist
+tmp
+.nx
+.angular
+.git
+.github
+.vscode
+Docs
+wiki
+backups
+coverage
+playwright-report
+test-output
+**/.env
+**/.env.*
+!**/.env.example
+*.pem
+*.key

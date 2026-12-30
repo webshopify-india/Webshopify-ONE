@@ -20,19 +20,23 @@ import { PublicFooter, PublicHeader } from './public-chrome';
   imports: [RouterLink, PublicHeader, PublicFooter],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="pub">
+    <div class="pub entry">
       <ws-public-header [lang]="lang()" page="pricing" />
       <main id="main" tabindex="-1">
-        <section class="hero">
-          <div class="pub__inner">
-            <h1 class="hero__title">{{ t('entry.pricing.title') }}</h1>
-            <p class="hero__lead">{{ t('entry.pricing.lead') }}</p>
+        <section class="hero hero--plain">
+          <div class="hero__grid" aria-hidden="true"></div>
+          <div class="pub__inner hero__inner">
+            <div class="hero__copy">
+              <p class="eyebrow">Webshopify One</p>
+              <h1 class="hero__title">{{ t('entry.pricing.title') }}</h1>
+              <p class="hero__lead">{{ t('entry.pricing.lead') }}</p>
+            </div>
           </div>
         </section>
-        <section class="band">
+        <section class="section section--line">
           <div class="pub__inner">
             <ul class="tiles">
-              <li class="tile">
+              <li class="tile tile--featured">
                 <h2 class="tile__title">{{ t('entry.pricing.demo.title') }}</h2>
                 <p class="tile__price">{{ t('entry.pricing.demo.price') }}</p>
                 <p class="tile__text">{{ t('entry.pricing.demo.text') }}</p>
@@ -51,7 +55,7 @@ import { PublicFooter, PublicHeader } from './public-chrome';
               }
             </ul>
             @if (loaded() && plans().length === 0) {
-              <p class="ws-banner ws-banner--info" style="margin-top: var(--space-6)">{{ t('entry.pricing.none') }}</p>
+              <p class="ws-banner ws-banner--info tiles__note">{{ t('entry.pricing.none') }}</p>
             }
           </div>
         </section>

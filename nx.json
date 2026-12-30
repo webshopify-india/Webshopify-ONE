@@ -55,6 +55,7 @@
     },
     {
       "plugin": "@nx/docker",
+      "exclude": ["infra/**"],
       "options": {
         "buildTarget": "docker:build",
         "runTarget": "docker:run"

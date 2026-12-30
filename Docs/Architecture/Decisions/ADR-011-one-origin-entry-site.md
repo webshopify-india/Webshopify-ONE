@@ -61,3 +61,15 @@ Details settled while building. They refine the decision and do not change it.
 6. **Page titles and the keyboard.** A route names a dictionary key as its title; pages behind sign-in get that title in the language on screen. Public pages and the application frame begin with a skip link whose address is the page's own, so it works before scripts load.
 7. **Size, measured on the production build**: the home page is 33 kB of HTML (6 kB compressed); the script for the first load is 359 kB (108 kB compressed), shared with the application. Splitting the public pages' script from the application's is possible later and is not needed for the pages to be read: they are complete without it.
 
+## Implementation notes (WSO-030 and WSO-031, 2026-12-30)
+
+The gateway now exists (ADR-013) and the entry site follows the main website's look (OD-027). These notes replace notes 2 and 5 above where they differ.
+
+1. **Language is decided by the gateway.** For `/` and `/pricing` the gateway answers before any page is sent: the choice made on this device, otherwise Tamil if the browser lists it, otherwise English. The device's choice is kept in the browser as before and also as the cookie `wso_lang`, which holds only `ta` or `en`, lasts a year, belongs to this host alone and is sent over HTTPS only. A page that names a language still always shows that language. ISS-025 is closed.
+2. **Host names.** The gateway answers for the public host name and presents that name to the web server, whatever the request used (the loopback names are for checks on the server). `NG_ALLOWED_HOSTS` is needed only where the web server is reached without the gateway.
+3. **One address per page.** An address with a trailing slash is redirected to the one without.
+4. **Fonts are the site's own.** Inter, Noto Sans Tamil, JetBrains Mono and Barlow are served from the product (the `@fontsource` packages), cut by script so a page downloads only the ranges it shows. No request leaves the site for a font, and the content policy says `font-src 'self'`.
+5. **Look.** The public pages, sign-in and shop set-up use the Webshopify India identity of `www.webshopify.in`: dark surfaces, the mint accent, Barlow, pill-shaped controls and monospace labels, applied inside `.entry` by re-pointing the product's own design tokens. The application under `/app` keeps the product design system. Tamil labels are not upper-cased or letter-spaced, and Tamil headings are a step smaller with taller lines.
+6. **Pictures.** The hero shows a real screen of the product with sample data, made from the browser suite's own screenshot (`scripts/design/entry-screens.mjs`). The picture shown when a link is shared is drawn from the dictionary's words, one per language (`scripts/design/share-image.mjs`).
+7. **Size, measured on the production build**: the home page is 31 kB of HTML (9 kB compressed) and 37 kB in Tamil; the stylesheet is 36 kB (9 kB compressed); the script for the first load is 363 kB, shared with the application; the hero picture is 48 kB (57 kB in Tamil).
+

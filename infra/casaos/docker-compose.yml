@@ -1,0 +1,296 @@
+# Webshopify One as ONE 6DAiNAS-OS / CasaOS application (ADR-013).
+#
+#   gateway (NGINX)        the tile's main service and its only published port
+#   ├── web  (Angular)     entry site and application
+#   ├── api  (NestJS)      /api
+#   └── postgres           no host port; data in a named volume
+#   migrate                runs once at every start, then exits: application role and migrations
+#   backup                 one encrypted backup a day and a weekly restore drill, into WSO_BACKUP_DIR
+#
+# The gateway also joins the main website's network, so the Cloudflare Tunnel that
+# already serves www.webshopify.in reaches it as http://webshopify-one-gateway:80.
+# This file holds no secret: values come from infra/casaos/.env, which
+# `node scripts/deploy/init-env.mjs` creates on the server and Git ignores.
+#
+# Start:  docker compose -f infra/casaos/docker-compose.yml up -d --build
+# Guide:  Docs/Operations/Runbooks/Deployment.md
+
+name: ${WSO_APP_ID:-webshopify-one}
+
+x-logging: &logging
+  # Keeps the newest 30 MB per container, so that logs cannot fill the disk.
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '3'
+
+x-build: &build
+  context: ../..
+  dockerfile: infra/docker/Dockerfile
+  args:
+    APP_VERSION: ${WSO_VERSION:-dev}
+
+x-hardening: &hardening
+  init: true
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+x-icon: &icon https://www.webshopify.in/brand/icon-512.png
+
+services:
+  gateway:
+    build:
+      <<: *build
+      target: gateway
+    image: webshopify-one-gateway:${WSO_VERSION:-dev}
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      WSO_PUBLIC_HOST: ${WSO_PUBLIC_HOST:-one.webshopify.in}
+      # Unset: search engines are told not to list anything (staging, and production before launch).
+      # Set to nothing in .env to let them list the public pages.
+      WSO_ROBOTS_HEADER: ${WSO_ROBOTS_HEADER-noindex, nofollow}
+    ports:
+      - '127.0.0.1:${WSO_GATEWAY_PORT:-4090}:80'
+    depends_on:
+      web:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1/healthz']
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    networks:
+      internal: {}
+      edge:
+        aliases:
+          - ${WSO_EDGE_ALIAS:-webshopify-one-gateway}
+    labels:
+      icon: *icon
+      title: 'Webshopify One'
+      casaos.title: 'Webshopify One'
+      casaos.icon: *icon
+      casaos.index: '/'
+      casaos.port: '${WSO_GATEWAY_PORT:-4090}'
+      casaos.show: 'true'
+    x-casaos:
+      ports:
+        - container: '80'
+          description:
+            en_us: Webshopify One gateway
+      scheme: http
+      index: /
+
+  web:
+    build:
+      <<: *build
+      target: web
+    image: webshopify-one-web:${WSO_VERSION:-dev}
+    restart: unless-stopped
+    logging: *logging
+    <<: *hardening
+    environment:
+      NODE_ENV: production
+      PORT: '4000'
+    expose:
+      - '4000'
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4000/robots.txt').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      internal:
+        aliases:
+          - wso-web
+    labels:
+      casaos.show: 'false'
+
+  api:
+    build:
+      <<: *build
+      target: api
+    image: webshopify-one-api:${WSO_VERSION:-dev}
+    restart: unless-stopped
+    logging: *logging
+    <<: *hardening
+    environment:
+      NODE_ENV: production
+      PORT: '3000'
+      # The application role: it cannot bypass row-level security.
+      DATABASE_URL: postgres://wso_app:${WSO_APP_DB_PASSWORD:?run node scripts/deploy/init-env.mjs first}@postgres:5432/webshopify_one
+      AUTH_SECRET: ${WSO_AUTH_SECRET:?run node scripts/deploy/init-env.mjs first}
+      # "operator": codes are written to this container's log and passed on by a person (ADR-014).
+      OTP_PROVIDER: ${WSO_OTP_PROVIDER:-operator}
+      SIGNUP_MODE: ${WSO_SIGNUP_MODE:-open}
+      # No plan can be bought until the payment partner is chosen (OD-009).
+      PAYMENT_PROVIDER: none
+      LOG_LEVEL: ${WSO_LOG_LEVEL:-info}
+    expose:
+      - '3000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/v1/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      internal:
+        aliases:
+          - wso-api
+    labels:
+      casaos.show: 'false'
+
+  # One-time step at every start: the application role, then pending migrations. Exits when done.
+  migrate:
+    build:
+      <<: *build
+      target: api
+    image: webshopify-one-api:${WSO_VERSION:-dev}
+    restart: 'no'
+    logging: *logging
+    <<: *hardening
+    command: ['sh', '-c', 'node scripts/db/ensure-roles.mjs && node scripts/db/migrate.mjs']
+    environment:
+      NODE_ENV: production
+      # The owner role is known to this step only; the API never receives it.
+      DATABASE_OWNER_URL: postgres://wso_owner:${WSO_OWNER_DB_PASSWORD:?run node scripts/deploy/init-env.mjs first}@postgres:5432/webshopify_one
+      WSO_APP_DB_PASSWORD: ${WSO_APP_DB_PASSWORD:?run node scripts/deploy/init-env.mjs first}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      internal: {}
+    labels:
+      casaos.show: 'false'
+
+  # One encrypted backup a day, old ones removed, and a restore drill every week (scripts/db/backup-loop.mjs).
+  # Unhealthy when the last backup is late or failed, or the last drill failed.
+  backup:
+    build:
+      <<: *build
+      target: backup
+    image: webshopify-one-backup:${WSO_VERSION:-dev}
+    restart: unless-stopped
+    logging: *logging
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      # Writes into the backup folder whoever owns it on the server.
+      - DAC_OVERRIDE
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      DATABASE_OWNER_URL: postgres://wso_owner:${WSO_OWNER_DB_PASSWORD:?run node scripts/deploy/init-env.mjs first}@postgres:5432/webshopify_one
+      BACKUP_DIR: /backups
+      BACKUP_PASSPHRASE: ${WSO_BACKUP_PASSPHRASE:?run node scripts/deploy/init-env.mjs first}
+      BACKUP_KEEP_DAYS: ${WSO_BACKUP_KEEP_DAYS:-14}
+      BACKUP_DRILL_EVERY_DAYS: ${WSO_BACKUP_DRILL_EVERY_DAYS:-7}
+    volumes:
+      # A folder of the server, not a Docker volume: put it on another disk than Docker's, and copy it off the server.
+      - ${WSO_BACKUP_DIR:-/DATA/AppData/${WSO_APP_ID:-webshopify-one}/backups}:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ['CMD', 'node', 'scripts/db/backup-loop.mjs', '--check']
+      interval: 5m
+      timeout: 10s
+      retries: 1
+      start_period: 3m
+      start_interval: 10s
+    networks:
+      internal: {}
+    labels:
+      casaos.show: 'false'
+
+  postgres:
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    logging: *logging
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      POSTGRES_DB: webshopify_one
+      POSTGRES_USER: wso_owner
+      POSTGRES_PASSWORD: ${WSO_OWNER_DB_PASSWORD:?run node scripts/deploy/init-env.mjs first}
+    volumes:
+      # PostgreSQL 18 images keep the data under /var/lib/postgresql/<major>.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U wso_owner -d webshopify_one']
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 20s
+    networks:
+      internal: {}
+    labels:
+      casaos.show: 'false'
+
+volumes:
+  postgres-data:
+    name: ${WSO_APP_ID:-webshopify-one}-postgres
+
+networks:
+  # The tile's own network: no route to the internet and none from outside the tile.
+  internal:
+    name: ${WSO_APP_ID:-webshopify-one}-internal
+    internal: true
+    # Named explicitly: on a server with many applications Docker's own address pools run out
+    # ("all predefined address pools have been fully subnetted"). Each tile takes its own range.
+    ipam:
+      config:
+        - subnet: ${WSO_INTERNAL_SUBNET:-10.252.41.0/28}
+  # The main website's network, where its Cloudflare Tunnel container lives.
+  edge:
+    external: true
+    name: ${WSO_EDGE_NETWORK:-webshopify-net}
+
+x-casaos:
+  architectures:
+    - amd64
+    - arm64
+  main: gateway
+  author: Webshopify India
+  developer: Webshopify India
+  category: Business
+  description:
+    en_us: Webshopify One - billing, stock, staff and a website for Indian shops, in Tamil and English. Entry site, application and API behind one gateway.
+  tagline:
+    en_us: One Business. One Platform. Complete Control.
+  icon: *icon
+  thumbnail: https://www.webshopify.in/brand/webshopify-logo-light.png
+  title:
+    en_us: Webshopify One
+  index: /
+  port_map: '${WSO_GATEWAY_PORT:-4090}'
+  scheme: http

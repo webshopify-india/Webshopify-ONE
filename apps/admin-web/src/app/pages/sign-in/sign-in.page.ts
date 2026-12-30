@@ -5,6 +5,7 @@ import { I18nService } from '../../core/i18n.service';
 import { afterEntryUrl } from '../../core/intent';
 import { SessionStore } from '../../core/session.store';
 import { publicPath } from '../../core/site';
+import { Brand } from '../public/public-chrome';
 
 interface OtpRequested {
   challengeId: string;
@@ -15,20 +16,20 @@ interface OtpRequested {
 
 @Component({
   selector: 'ws-sign-in-page',
-  imports: [RouterLink],
+  imports: [RouterLink, Brand],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <main class="auth">
-      <section class="auth__panel">
-        <header class="auth__brand">
-          <a class="auth__wordmark" [routerLink]="homePath()">{{ t('app.name') }}</a>
-          <button type="button" class="ws-btn ws-btn--ghost" (click)="i18n.toggle()" [attr.aria-label]="t('common.language')">
+    <main class="gate entry">
+      <section class="gate__panel panel">
+        <header class="gate__brand">
+          <a class="ph__brand" [routerLink]="homePath()"><ws-brand /></a>
+          <button type="button" class="ws-btn ws-btn--sm ph__lang" (click)="i18n.toggle()" [attr.aria-label]="t('common.language')">
             {{ t('common.languageToggle') }}
           </button>
         </header>
 
-        <h1 class="auth__title">{{ t('signIn.title') }}</h1>
-        <p class="auth__subtitle">{{ t('signIn.subtitle') }}</p>
+        <h1 class="gate__title">{{ t('signIn.title') }}</h1>
+        <p class="gate__subtitle">{{ t('signIn.subtitle') }}</p>
 
         @if (step() === 'phone') {
           <form class="ws-stack" (submit)="requestCode($event)">
@@ -79,6 +80,9 @@ interface OtpRequested {
               @if (devCode()) {
                 <span class="ws-banner ws-banner--info">{{ t('signIn.devCode', { code: devCode()! }) }}</span>
               }
+              @if (byOperator()) {
+                <span class="ws-banner ws-banner--info" data-testid="operator-code">{{ t('signIn.operatorCode') }}</span>
+              }
             </div>
             <button type="submit" class="ws-btn ws-btn--primary ws-btn--lg" [disabled]="busy()">
               {{ busy() ? t('common.loading') : t('signIn.verify') }}
@@ -86,21 +90,13 @@ interface OtpRequested {
             <button type="button" class="ws-btn ws-btn--ghost" (click)="reset()">{{ t('signIn.changePhone') }}</button>
           </form>
         }
-        <p class="auth__new">{{ t('signIn.newHere') }} <a routerLink="/start">{{ t('signIn.createAccount') }}</a></p>
-        <p class="auth__footer">{{ t('app.by') }}</p>
+        <p class="gate__foot">{{ t('signIn.newHere') }} <a routerLink="/start">{{ t('signIn.createAccount') }}</a></p>
+        <p class="gate__foot gate__foot--faint">{{ t('app.by') }}</p>
       </section>
     </main>
   `,
   styles: `
-    .auth { min-height: 100vh; display: grid; place-items: center; padding: var(--space-6); background: var(--surface-2); }
-    .auth__panel { width: min(440px, 100%); display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-8); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
-    .auth__brand { display: flex; align-items: center; justify-content: space-between; }
-    .auth__wordmark { font-weight: 700; color: var(--brand-600); text-decoration: none; }
-    .auth__new { font-size: 14px; line-height: 20px; color: var(--ink-muted); }
-    .auth__title { font-size: 28px; line-height: 36px; font-weight: 600; }
-    .auth__subtitle { color: var(--ink-muted); }
     .auth__code { font-size: 24px; letter-spacing: 0.3em; text-align: center; }
-    .auth__footer { font-size: 13px; line-height: 18px; color: var(--ink-subtle); }
   `,
 })
 export class SignInPage {
@@ -117,6 +113,8 @@ export class SignInPage {
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly devCode = signal<string | null>(null);
+  /** During the pilot the code is passed on by a person, not sent by SMS: the page says so. */
+  protected readonly byOperator = signal(false);
   private challengeId: string | null = null;
 
   protected t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
@@ -137,6 +135,7 @@ export class SignInPage {
       const requested = await this.api.post<OtpRequested>('/auth/otp/request', { phone: this.phone() });
       this.challengeId = requested.challengeId;
       this.devCode.set(requested.devCode ?? null);
+      this.byOperator.set(requested.channel === 'operator');
       this.code.set('');
       this.step.set('code');
     } catch (error) {
@@ -173,6 +172,7 @@ export class SignInPage {
     this.code.set('');
     this.error.set(null);
     this.devCode.set(null);
+    this.byOperator.set(false);
     this.challengeId = null;
   }
 

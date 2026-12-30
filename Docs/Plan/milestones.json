@@ -136,7 +136,7 @@
       "start": "2027-03-01",
       "target": "2027-03-31",
       "release": "01042027",
-      "status": "BACKLOG",
+      "status": "IN PROGRESS",
       "priority": "P0",
       "size": "L",
       "confidence": "High",
@@ -168,15 +168,17 @@
       "priority": "P0",
       "size": "L",
       "confidence": "Medium",
-      "summary": "Build the foundation every module depends on: monorepo and CI/CD, environments, multi-tenant data model with row-level isolation, authentication and device registration, roles, audit log, entitlements and subscription skeleton, the entry site at one.webshopify.in with self-service demo accounts, Tamil and English localisation, observability and backups.",
+      "summary": "Build the foundation every module depends on: monorepo and CI/CD, the deployment as one tile on the company's server, multi-tenant data model with row-level isolation, authentication and device registration, roles, audit log, entitlements and subscription skeleton, the entry site at one.webshopify.in with self-service demo accounts, Tamil and English localisation, observability and backups.",
       "deliverables": [
-        "Nx monorepo with pnpm, lint, typecheck, tests and production builds in CI; staging and production environments on India-region hosting",
+        "Nx monorepo with pnpm, lint, typecheck, tests and production builds in CI",
+        "Deployment as one 6DAiNAS-OS tile on the company's server behind the main website's Cloudflare Tunnel: gateway, web, API, PostgreSQL, migration step and daily backup; one-command release and checks; one.webshopify.in live (OD-008, ADR-013)",
+        "Staging tile beside production with its own settings, data and host name",
         "Tenancy model: organisation, branch, terminal; PostgreSQL row-level security enforced for every tenant table",
         "Authentication: phone OTP and email, password policy, session and device registration, cashier PIN model",
         "Roles and permissions: owner, manager, cashier, accountant; branch-scoped access",
-        "Audit log for every write on money, stock and settings",
+        "Audit log, append-only, for every write: organisation, people, counters, catalogue, stock, settings and subscription now; money when billing is built (M07)",
         "Module entitlements and subscription skeleton: plans and prices as data, 5-day demo, paid period, grace, read-only (OD-023, ADR-012)",
-        "Entry site at one.webshopify.in: introduction in Tamil and English, account creation (5-day demo or paid plan), sign-in, the application under /app (OD-022, ADR-011)",
+        "Entry site at one.webshopify.in in the look of www.webshopify.in: introduction in Tamil and English, account creation (5-day demo or paid plan), sign-in, the application under /app (OD-022, OD-027, ADR-011)",
         "Localisation framework with Tamil and English resource files",
         "Observability baseline: structured logs, traces, error tracking, uptime checks; automated encrypted backups with restore test"
       ],
@@ -184,9 +186,10 @@
         "Tenant isolation test suite passes (no cross-tenant read or write in any API)",
         "Core API tests and security baseline checklist pass in CI",
         "Backup restore drill recorded in TEST_LOG",
-        "A visitor creates a 5-day demo account from the entry site and the account becomes read-only when the demo ends (scenario test in TEST_LOG)"
+        "A visitor creates a 5-day demo account from the entry site and the account becomes read-only when the demo ends (scenario test in TEST_LOG)",
+        "The tile passes its checks on the server, from the internet and in CI (TEST_LOG)"
       ],
-      "docs": ["Docs/Architecture/System-Design.md", "Docs/Architecture/Multi-Tenant-Architecture.md", "Docs/Architecture/Security-Architecture.md", "Docs/Plan/Development-Plan.md"]
+      "docs": ["Docs/Architecture/System-Design.md", "Docs/Architecture/Multi-Tenant-Architecture.md", "Docs/Architecture/Security-Architecture.md", "Docs/Plan/Development-Plan.md", "Docs/Operations/Runbooks/Deployment.md"]
     },
     {
       "id": "M06",

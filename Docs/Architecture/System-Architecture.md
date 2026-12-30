@@ -156,13 +156,14 @@ Events are written to an outbox table in the same transaction as the change and 
 | Environment | Purpose | Shape |
 | --- | --- | --- |
 | Local | Developer machines | Docker Compose: postgres, redis, object storage emulator, api, worker, web apps in dev mode |
-| Staging | Pre-release verification, pilot previews | One VM in an India region (OD-008) running the Compose stack with production images; separate database and secrets |
-| Production (R1) | Pilots and GA | Two VMs: application (gateway, api ×2, worker, web apps, redis) and database (PostgreSQL with WAL archiving to object storage), or a managed PostgreSQL if the provider offers it in-region; Cloudflare in front; daily tested backups |
+| Pilot production (since 2026-12-30) | Development, demonstrations and pilots | The company's own server (6DAiNAS-OS) running the Compose stack as one tile behind the main website's Cloudflare Tunnel (OD-008, ADR-013): gateway, web, api, PostgreSQL, a one-time migration step and a backup service. One machine: the availability and recovery targets in §9 are not met there |
+| Staging | Pre-release verification, pilot previews | The same tile with its own settings, secrets, database and backup folder, on the same server; or one VM in an India region when production moves |
+| Production (R1, general availability) | Paying shops | Decided again before general availability (ADR-013). The shape planned here stands: two VMs in an India region: application (gateway, api ×2, worker, web apps, redis) and database (PostgreSQL with WAL archiving to object storage), or a managed PostgreSQL if the provider offers it in-region; Cloudflare in front; daily tested backups |
 | Production (scale) | After R1 proves load | Horizontal scale of `api`, `worker` and `sites-web` behind the gateway; read replica for reports; container orchestration introduced only when operations require it |
 
 Hosts: the product is served at `one.webshopify.in` (OD-022); staging uses a separate host and answers search engines with `X-Robots-Tag: noindex`; customer websites use their own zone (OD-011).
 
-Production images are built once in CI, tagged with the CalVer build version and commit, and promoted from staging to production without rebuild. Secrets live in the provider's secret store or a secrets manager, never in images or the repository.
+Images are tagged with the CalVer build version and the commit. On the company's server they are built there by `node scripts/deploy/release.mjs`; CI builds the same images on every change and checks the running tile. When production moves to rented machines, images are built once in CI and promoted from staging without rebuild. Secrets live in a settings file on the server that only its owner can read (later the provider's secret store), never in images or the repository.
 
 ## 9. Quality attributes and targets
 

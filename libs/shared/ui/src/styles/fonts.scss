@@ -1,0 +1,25 @@
+/*
+ * Fonts are served by the product itself (the @fontsource packages): no request
+ * leaves the site for a font, and the gateway's content policy can say
+ * `font-src 'self'`. Each family is cut into script ranges, so a page downloads
+ * only the ranges it shows.
+ *
+ *   Inter              the application (Latin)
+ *   Noto Sans Tamil    Tamil, everywhere
+ *   JetBrains Mono     activation codes and PINs
+ *   Barlow             the entry site, as on www.webshopify.in
+ */
+@use '@fontsource-variable/inter/wght.css' as inter;
+@use '@fontsource-variable/noto-sans-tamil/wght.css' as tamil;
+@use '@fontsource/jetbrains-mono/latin-400.css' as mono400;
+@use '@fontsource/jetbrains-mono/latin-600.css' as mono600;
+@use '@fontsource/barlow/latin-400.css' as barlow400;
+@use '@fontsource/barlow/latin-500.css' as barlow500;
+@use '@fontsource/barlow/latin-600.css' as barlow600;
+@use '@fontsource/barlow/latin-700.css' as barlow700;
+
+:root {
+  /* The packages call their variable fonts "… Variable"; the names in the design tokens stay as fallbacks. */
+  --font-sans: 'Inter Variable', 'Inter', 'Noto Sans Tamil Variable', 'Noto Sans Tamil', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-tamil: 'Noto Sans Tamil Variable', 'Noto Sans Tamil', 'Inter Variable', 'Inter', system-ui, sans-serif;
+}

@@ -4,24 +4,26 @@ import { ApiError, ApiService } from '../../core/api.service';
 import { I18nService } from '../../core/i18n.service';
 import { afterEntryUrl } from '../../core/intent';
 import { SessionStore } from '../../core/session.store';
+import { Brand } from '../public/public-chrome';
 
 type GstScheme = 'regular' | 'composition' | 'unregistered';
 
 @Component({
   selector: 'ws-setup-page',
+  imports: [Brand],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <main class="setup">
-      <section class="setup__panel">
-        <header class="setup__brand">
-          <span class="setup__wordmark">{{ t('app.name') }}</span>
+    <main class="gate entry">
+      <section class="gate__panel gate__panel--wide panel">
+        <header class="gate__brand">
+          <span class="ph__brand"><ws-brand /></span>
           <div class="ws-row">
-            <button type="button" class="ws-btn ws-btn--ghost" (click)="i18n.toggle()">{{ t('common.languageToggle') }}</button>
-            <button type="button" class="ws-btn ws-btn--ghost" (click)="signOut()">{{ t('common.signOut') }}</button>
+            <button type="button" class="ws-btn ws-btn--sm ph__lang" (click)="i18n.toggle()">{{ t('common.languageToggle') }}</button>
+            <button type="button" class="ws-btn ws-btn--ghost ws-btn--sm" (click)="signOut()">{{ t('common.signOut') }}</button>
           </div>
         </header>
-        <h1 class="setup__title">{{ t('setup.title') }}</h1>
-        <p class="setup__subtitle">{{ t('setup.subtitle') }}</p>
+        <h1 class="gate__title">{{ t('setup.title') }}</h1>
+        <p class="gate__subtitle">{{ t('setup.subtitle') }}</p>
 
         <form class="ws-stack" (submit)="submit($event)">
           <div class="ws-field">
@@ -81,12 +83,6 @@ type GstScheme = 'regular' | 'composition' | 'unregistered';
     </main>
   `,
   styles: `
-    .setup { min-height: 100vh; display: grid; place-items: start center; padding: var(--space-6); }
-    .setup__panel { width: min(560px, 100%); display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-8); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
-    .setup__brand { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
-    .setup__wordmark { font-weight: 700; color: var(--brand-600); }
-    .setup__title { font-size: 28px; line-height: 36px; font-weight: 600; }
-    .setup__subtitle { color: var(--ink-muted); }
     .setup__two { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-4); }
   `,
 })
