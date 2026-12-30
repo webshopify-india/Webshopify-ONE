@@ -328,7 +328,7 @@ export class UsersPage implements OnInit {
       if (error.code && byCode[error.code]) return this.t(byCode[error.code]);
       if (error.status === 0) return this.t('errors.network');
       if (error.status === 403) return this.t('errors.forbidden');
-      if (error.errors.length) return error.errors.map((e) => `${e.field}: ${e.message}`).join(' · ');
+      if (error.errors.length) return error.errors.map((e) => `${e.label}: ${e.message}`).join(' · ');
     }
     return this.t('errors.generic');
   }

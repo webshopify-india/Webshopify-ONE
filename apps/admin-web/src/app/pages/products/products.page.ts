@@ -315,7 +315,7 @@ export class ProductsPage implements OnInit {
       if (error.code === 'BARCODE_IN_USE') return this.t('products.error.barcodeInUse', { sku: String(error.details['sku'] ?? '') });
       if (error.status === 0) return this.t('errors.network');
       if (error.status === 403) return this.t('errors.forbidden');
-      if (error.errors.length) return error.errors.map((e) => (e.code === 'ABOVE_MRP' ? this.said(e) : `${e.field}: ${e.message}`)).join(' · ');
+      if (error.errors.length) return error.errors.map((e) => (e.code === 'ABOVE_MRP' ? this.said(e) : `${e.label}: ${e.message}`)).join(' · ');
     }
     return this.t('errors.generic');
   }

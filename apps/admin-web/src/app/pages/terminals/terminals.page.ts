@@ -1,5 +1,6 @@
 import { SlicePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { apiMessage } from '@webshopify-one/i18n';
 import { ApiError, ApiService } from '../../core/api.service';
 import { BranchStore } from '../../core/branch.store';
 import { I18nService } from '../../core/i18n.service';
@@ -255,8 +256,9 @@ export class TerminalsPage implements OnInit {
       if (error.code === 'BRANCH_NOT_ALLOWED') return this.t('errors.branchNotAllowed');
       if (error.code === 'ACCOUNT_READ_ONLY') return this.t('account.readOnlyAction');
       if (error.status === 0) return this.t('errors.network');
-      if (error.errors.length) return error.errors.map((e) => `${e.field}: ${e.message}`).join(' · ');
-      if (error.message) return error.message;
+      if (error.errors.length) return error.errors.map((e) => `${e.label}: ${e.message}`).join(' · ');
+      const known = apiMessage(this.i18n.lang(), error.message);
+      if (known) return known;
     }
     return this.t('errors.generic');
   }

@@ -785,6 +785,12 @@ for (const lang of LANGS) {
         await page.getByLabel(t('products.price'), { exact: true }).fill('65.50');
         await page.getByRole('button', { name: t('products.save'), exact: true }).click();
         await expect(page.locator('.ws-error').filter({ hasText: t('products.error.ABOVE_MRP') })).toBeVisible();
+        // Any other refused field as well: the API's sentence and the field's name, in the reader's language.
+        await page.getByLabel(t('products.price'), { exact: true }).fill('62.505');
+        await page.getByRole('button', { name: t('products.save'), exact: true }).click();
+        const priceSaid = { ta: 'இது தேவை: ரூபாயில், இரண்டு தசம இடம் வரை.', en: 'Required, rupees with up to two decimals' }[lang];
+        await expect(page.locator('.ws-error').filter({ hasText: priceSaid })).toBeVisible();
+        await expect(page.locator('.ws-banner--error')).toHaveText(`${{ ta: 'விற்பனை விலை', en: 'Selling price' }[lang]}: ${priceSaid}`);
         await page.getByLabel(t('products.price'), { exact: true }).fill('62.50');
         await page.getByLabel(t('products.barcode'), { exact: true }).fill('8901030895470');
         await page.getByLabel(t('products.loose'), { exact: true }).check();

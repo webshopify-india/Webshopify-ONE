@@ -4,6 +4,14 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-30 — What the API refuses at a field is said in Tamil (WSO-049)
+
+- **What it was.** Field errors came from the API in English and stood so on Tamil screens (ISS-052).
+- **How.** One table holds the Tamil, with the API's own sentence as the key, and `ApiService` looks it up once for every answer; no screen and no API route had to change its errors. A summary names the field in words ("வரி 2, அளவு") and no longer by its name in the code, in English as well.
+- **What keeps it whole.** A test reads the API's source with the TypeScript parser, collects every sentence that can stand at a field, and fails for one without Tamil. On its first run it found nine that my own search had missed.
+- **The price of it.** Changing an English sentence in the API means changing the key. The same test says so.
+- **Not on the live site.** No database change.
+
 ## 2026-12-30 — The tasks are on the project board
 
 - **The owner asked why nothing on the board is done.** It held the 22 milestones and 14 gates only; the tasks lived in `TASKS.md` and were never put there. `node scripts/github/sync-tasks.mjs` now puts every task on the board with its status and is run whenever `TASKS.md` changes. Milestones M02 and M03 stood in Backlog although their first documents are written; they are In progress.
