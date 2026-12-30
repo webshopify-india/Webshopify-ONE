@@ -1,0 +1,66 @@
+# The billing counter on Windows, where shops will run it: its window by keyboard, and its receipts through Windows' own
+# print queues (ADR-025). The queues end in files, so that what a printer would get can be read. No printer is behind them.
+name: Counter on Windows
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['apps/pos-desktop/**', 'libs/domain/pos/**', 'package.json', 'pnpm-lock.yaml', '.github/workflows/pos-windows.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pos-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  window:
+    name: The counter's window and printing on Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      NX_DAEMON: 'false'
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Build the counter
+        run: |
+          pnpm nx build pos-desktop
+          node node_modules/electron/install.js
+      - name: Print queues that end in files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'paper'
+          New-Item -ItemType Directory $dir | Out-Null
+          # The spooler writes these files, not this user.
+          icacls $dir /grant 'Everyone:(OI)(CI)F' | Out-Null
+          Start-Service Spooler
+          function New-Queue($name, $driver, $file) {
+            Add-PrinterDriver -Name $driver
+            Add-PrinterPort -Name $file
+            Add-Printer -Name $name -DriverName $driver -PortName $file
+            'queue {0}: driver {1}, of version {2}' -f $name, $driver, (Get-PrinterDriver -Name $driver).MajorVersion
+          }
+          $queues = @{ good = 'WSO ரசீது'; paper = "$dir\good.prn"; paused = 'WSO paused' }
+          New-Queue $queues.good 'Generic / Text Only' $queues.paper
+          New-Queue $queues.paused 'Generic / Text Only' "$dir\paused.prn"
+          $paused = Get-CimInstance Win32_Printer -Filter "Name='WSO paused'"
+          'paused: {0}' -f (Invoke-CimMethod -InputObject $paused -MethodName Pause).ReturnValue
+          try {
+            New-Queue 'WSO newer driver' 'Microsoft Print To PDF' "$dir\newer.prn"
+            $queues.newer = 'WSO newer driver'; $queues.newerPaper = "$dir\newer.prn"
+          } catch { "no driver of the newer kind: $_" }
+          'WSO_TEST_QUEUES=' + ($queues | ConvertTo-Json -Compress) | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: The window by keyboard, and printing
+        run: pnpm exec playwright test --config apps/pos-desktop/playwright.config.mts --reporter=list

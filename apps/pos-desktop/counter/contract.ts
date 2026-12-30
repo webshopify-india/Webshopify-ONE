@@ -44,6 +44,18 @@ export interface ReceiptJob {
   rows: ReceiptRow[] | null;
 }
 
+/** Where receipts go: `queue:<name in Windows>`, `tcp:<address>`, or null for no printer; and the paper in it. */
+export interface PrinterChoice {
+  address: string | null;
+  paper: 80 | 58;
+}
+
+export interface Setup {
+  printer: PrinterChoice;
+  /** The printers installed in Windows; null where there is no Windows or it does not say. */
+  installed: string[] | null;
+}
+
 export interface CounterBridge {
   state(): Promise<CounterState>;
   scan(code: string): Promise<Item | null>;
@@ -54,6 +66,12 @@ export interface CounterBridge {
   receipt(billId: string | null, lang: Lang): Promise<ReceiptJob | null>;
   /** Send it: in the printer's own letters, or the picture the window drew. False: it did not go. */
   print(billId: string, lang: Lang, picture: Uint8Array | null): Promise<boolean>;
+  setup(): Promise<Setup>;
+  /** Keep this printer from now on. False: that is no address of a printer, and nothing has changed. */
+  usePrinter(choice: PrinterChoice): Promise<boolean>;
+  /** A page that shows whether letters, Tamil and both edges come out; it is no bill and opens no drawer. */
+  testPage(lang: Lang): Promise<Pick<ReceiptJob, 'dots' | 'rows'>>;
+  printTest(lang: Lang, picture: Uint8Array | null): Promise<boolean>;
 }
 
 declare global {
@@ -62,4 +80,4 @@ declare global {
   }
 }
 
-export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save', 'receipt', 'print'] as const satisfies ReadonlyArray<keyof CounterBridge>;
+export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save', 'receipt', 'print', 'setup', 'usePrinter', 'testPage', 'printTest'] as const satisfies ReadonlyArray<keyof CounterBridge>;

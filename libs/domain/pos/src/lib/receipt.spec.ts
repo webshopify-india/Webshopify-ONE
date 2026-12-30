@@ -2,7 +2,7 @@ import { TEST_SHOP, lineOf, product } from '../testing/shop';
 import { readPrinter } from '../testing/printer';
 import { billTotals, billTypeFor, taxAsked, type Shop } from './bill';
 import { PAPER, printPicture, printText, textLines, wrap } from './escpos';
-import { figure, isPlain, receiptRows } from './receipt';
+import { figure, isPlain, receiptRows, testRows } from './receipt';
 import type { KeptBill } from './store';
 
 const shopOf = (over: Partial<Shop> = {}): Shop => ({ ...TEST_SHOP, ...over });
@@ -107,6 +107,17 @@ describe('what goes to the printer', () => {
       expect([got.dotsAcross, got.drawer, got.cuts]).toEqual([PAPER[paper].dots, 1, 1]);
       expect(Buffer.from(got.dots).equals(Buffer.from(bits))).toBe(true);
       expect(() => printPicture(bits.subarray(1), { paper, openDrawer: false })).toThrow();
+    }
+  });
+});
+
+describe('the page that tries a printer', () => {
+  it('goes out in letters in English, fits both papers from edge to edge, and says that it is no bill', () => {
+    expect([isPlain(testRows('en', 80)), isPlain(testRows('ta', 80))]).toEqual([true, false]);
+    for (const paper of [58, 80] as const) {
+      const lines = readPrinter(printText(testRows('en', paper), { paper, openDrawer: false }), PAPER[paper].columns).lines.map((l) => l.text);
+      expect(lines.find((l) => l.startsWith('<<<') && l.endsWith('>>>'))).toHaveLength(PAPER[paper].columns);
+      expect(all(lines)).toContain('TEST - NOT A BILL');
     }
   });
 });

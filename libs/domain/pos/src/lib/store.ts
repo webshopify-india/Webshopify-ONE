@@ -95,6 +95,7 @@ CREATE TABLE IF NOT EXISTS outbox (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS outbox_waiting ON outbox (seq) WHERE state = 'waiting';
 CREATE TABLE IF NOT EXISTS draft (one INTEGER PRIMARY KEY CHECK (one = 1), body TEXT NOT NULL) STRICT;
+CREATE TABLE IF NOT EXISTS setting (name TEXT PRIMARY KEY, body TEXT NOT NULL) STRICT, WITHOUT ROWID;
 -- A saved bill is final: a correction is another document (ADR-004).
 ${['shop', 'bill', 'bill_line', 'bill_payment'].flatMap((t) => ['UPDATE', 'DELETE'].map((what) => `CREATE TRIGGER IF NOT EXISTS ${t}_no_${what.toLowerCase()} BEFORE ${what} ON ${t} BEGIN SELECT RAISE(ABORT, 'a saved bill is final'); END;`)).join('\n')}
 `;
@@ -250,6 +251,17 @@ export class CounterStore {
   /** The printer took the receipt: the next one of this bill is a copy. */
   receiptPrinted(id: string, now: Date = new Date()): void {
     this.sql('INSERT INTO receipt_print VALUES (?, ?)').run(id, now.toISOString());
+  }
+
+  // ---- what belongs to this counter alone, like its printer ----
+
+  setting(name: string): unknown {
+    const row = this.sql('SELECT body FROM setting WHERE name = ?').get(name) as { body: string } | undefined;
+    return row ? JSON.parse(row.body) : null;
+  }
+
+  saveSetting(name: string, value: unknown): void {
+    this.sql('INSERT INTO setting VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET body = excluded.body').run(name, JSON.stringify(value));
   }
 
   // ---- to the cloud ----

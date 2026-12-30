@@ -1,24 +1,24 @@
 import path from 'node:path';
 import { isLang, type Lang } from '@webshopify-one/i18n';
-import { BillRefused, CounterStore, PAPER, billTypeFor, isPlain, printPicture, printText, receiptRows, taxAsked, type BillLineInput, type CounterProduct, type Paper, type Payment, type TaxMode, type Terminal } from '@webshopify-one/pos';
+import { BillRefused, CounterStore, PAPER, billTypeFor, isPlain, printPicture, printText, receiptRows, taxAsked, testRows, type BillLineInput, type CounterProduct, type Paper, type Payment, type TaxMode, type Terminal } from '@webshopify-one/pos';
 import { TEST_SHOP, product } from '@webshopify-one/pos/testing';
-import type { CounterBridge, CounterState, Item, Line, ReceiptJob, SaveResult } from './contract';
-import { printerAt } from './printer';
+import type { CounterBridge, CounterState, Item, Line, ReceiptJob, PrinterChoice, SaveResult, Setup } from './contract';
+import { isAddress, printerAt } from './printer';
+import { installedPrinters } from './windows-printer';
 
 /**
  * The billing counter without a window: owns the store and the printer and answers the window's few questions. It knows
  * nothing of what the window runs in; Electron and Tauri both use it (ADR-002).
  *
  * This is the M01 benchmark build. The counter is not registered with a shop yet (M07): it has a fixed name and, with
- * `--demo=<n>`, made-up goods; the window and every receipt say so. Until the settings screen, a printer is named at the
- * start: `--printer=tcp:192.168.1.50` or `--printer=file:/dev/usb/lp0`, `--paper=58` for the narrow paper.
+ * `--demo=<n>`, made-up goods; the window and every receipt say so. The printer is chosen on the settings screen and kept in the
+ * store; one named at the start goes before it: `--printer=tcp:192.168.1.50`, `--printer=file:/dev/usb/lp0`, `--paper=58`.
  */
 export const given = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const demo = Number(given('demo') ?? 0);
 const taxMode = (['composition', 'unregistered'] as TaxMode[]).find((m) => m === given('tax')) ?? 'regular';
 const TERMINAL: Terminal = { branch: 'TST', counter: '1', roundToRupee: true, shop: { ...TEST_SHOP, taxMode, gstin: taxMode === 'unregistered' ? null : TEST_SHOP.gstin } };
-const paper: Paper = given('paper') === '58' ? 58 : 80;
-const printerAddress = given('printer');
+const paperOf = (value: unknown): Paper => (Number(value) === 58 ? 58 : 80);
 
 const itemOf = (p: CounterProduct): Item => taxAsked(TERMINAL.shop.taxMode, {
   variantId: p.variantId, name: p.name, nameTa: p.nameTa, unit: p.unit, hsnCode: p.hsnCode, pricePaise: p.pricePaise, mrpPaise: p.mrpPaise, ratePercent: p.ratePercent, cessPercent: p.cessPercent,
@@ -44,7 +44,18 @@ const todayInIndia = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ko
 export type Answers = Record<keyof CounterBridge, (...args: unknown[]) => unknown>;
 
 function answers(store: CounterStore): Answers {
-  const printer = printerAddress ? printerAt(printerAddress) : null;
+  const kept = store.setting('printer') as PrinterChoice | null;
+  let choice: PrinterChoice = given('printer') ? { address: given('printer') as string, paper: paperOf(given('paper')) } : { address: kept?.address ?? null, paper: paperOf(kept?.paper) };
+  let printer = choice.address ? printerAt(choice.address) : null;
+  const sent = async (work: () => Promise<void>): Promise<boolean> => {
+    try {
+      await work();
+      return true;
+    } catch (error) {
+      console.error(error);
+      return false;
+    }
+  };
   return {
     state: (): CounterState => ({
       counter: `${TERMINAL.branch}${TERMINAL.counter}`,
@@ -85,21 +96,43 @@ function answers(store: CounterStore): Answers {
       const bill = store.bill(id === null ? undefined : textOf(id));
       if (!bill) return null;
       const rows = receiptRows(bill, langOf(lang));
-      return { billId: bill.id, number: bill.number, dots: PAPER[paper].dots, rows: isPlain(rows) ? null : rows };
+      return { billId: bill.id, number: bill.number, dots: PAPER[choice.paper].dots, rows: isPlain(rows) ? null : rows };
     },
     print: async (id, lang, picture): Promise<boolean> => {
       const bill = store.bill(textOf(id));
-      if (!printer || !bill) return false;
-      try {
+      const to = printer;
+      if (!to || !bill) return false;
+      return sent(async () => {
         // The drawer opens for the bill's first receipt, and only when there is cash to put in it.
-        const options = { paper, openDrawer: bill.printed === 0 && bill.payments.some((p) => p.mode === 'cash') };
-        await printer.send(picture instanceof Uint8Array ? printPicture(picture, options) : printText(receiptRows(bill, langOf(lang)), options));
+        const options = { paper: choice.paper, openDrawer: bill.printed === 0 && bill.payments.some((p) => p.mode === 'cash') };
+        await to.send(picture instanceof Uint8Array ? printPicture(picture, options) : printText(receiptRows(bill, langOf(lang)), options));
         store.receiptPrinted(bill.id);
-        return true;
-      } catch (error) {
+      });
+    },
+    setup: async (): Promise<Setup> => ({
+      printer: choice,
+      installed: await installedPrinters().catch((error) => {
         console.error(error);
-        return false;
-      }
+        return null;
+      }),
+    }),
+    usePrinter: (value): boolean => {
+      const { address, paper } = (value ?? {}) as Partial<PrinterChoice>;
+      if (address !== null && (typeof address !== 'string' || !isAddress(address))) return false;
+      choice = { address, paper: paperOf(paper) };
+      store.saveSetting('printer', choice);
+      printer = address === null ? null : printerAt(address);
+      return true;
+    },
+    testPage: (lang) => {
+      const rows = testRows(langOf(lang), choice.paper);
+      return { dots: PAPER[choice.paper].dots, rows: isPlain(rows) ? null : rows };
+    },
+    printTest: async (lang, picture): Promise<boolean> => {
+      const to = printer;
+      if (!to) return false;
+      const options = { paper: choice.paper, openDrawer: false };
+      return sent(() => to.send(picture instanceof Uint8Array ? printPicture(picture, options) : printText(testRows(langOf(lang), choice.paper), options)));
     },
   };
 }
