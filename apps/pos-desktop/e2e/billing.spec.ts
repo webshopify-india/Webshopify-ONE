@@ -55,8 +55,12 @@ for (const lang of ['ta', 'en'] as const) {
     const wide = () => page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('body *')).filter((el) => el.getBoundingClientRect().right > innerWidth + 1).length);
     await expect(field).toBeFocused();
     // The list reaches down to the keys, with a message above it or without.
-    const list = () => page.locator('.lines').evaluate((el) => el.getBoundingClientRect().height);
-    expect(await list()).toBeGreaterThan(400);
+    const [gapToKeys, gapBelow] = await page.evaluate(() => {
+      const [list, keys] = ['.lines', '.keys'].map((s) => (document.querySelector(s) as HTMLElement).getBoundingClientRect());
+      return [keys.top - list.bottom, innerHeight - keys.bottom];
+    });
+    expect(gapToKeys).toBeLessThan(20);
+    expect(gapBelow).toBeLessThan(24);
 
     // Soap by barcode, twice: one line of two. Item 13 costs 500 + 13 × 7919 mod 90,000 = 13,447 paise.
     await send(code(13));
@@ -393,6 +397,8 @@ for (const lang of ['ta', 'en'] as const) {
       // Up from "none" to the network, then to its address; a barcode scanned here is no address.
       await keys.press('ArrowUp');
       await expect(radio('setup.network')).toBeChecked();
+      // Seen first, as a person would: a Tab within the same frame would pass it by.
+      await expect(page.locator('#address')).toBeVisible();
       await keys.press('Tab');
       await expect(page.locator('#address')).toBeFocused();
       const told = page.getByTestId('told');
@@ -475,6 +481,8 @@ test.describe('printers installed in Windows', () => {
     expect(text(paper)).toContain('PRINTER TEST');
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'தமிழ்', exact: true }).click();
+    // The field takes keys again some 10 ms after a click: sooner than a hand, later than this program.
+    await expect(page.locator('#field')).toBeFocused();
     rmSync(paper, { force: true });
     await pay(page, 13, 15);
     await expect.poll(() => receipts(paper).length, { timeout: 15_000 }).toBeGreaterThan(10_000);
@@ -499,12 +507,14 @@ test.describe('printers installed in Windows', () => {
     await expect(page.getByTestId('told')).toHaveText(translate(posDictionaries, 'en', 'setup.failed'), { timeout: 15_000 });
     expect(jobsIn(paused)).toBe(0);
     await page.keyboard.press('Escape');
+    await expect(page.locator('#field')).toBeFocused();
     await pay(page, 13);
     await expect(page.getByTestId('unprinted')).toContainText('ITST1/27/000001', { timeout: 15_000 });
     expect(jobsIn(paused)).toBe(0);
     await choose(page, good);
     await expect(page.getByTestId('told')).toHaveText(translate(posDictionaries, 'en', 'setup.printed'), { timeout: 15_000 });
     await page.keyboard.press('Escape');
+    await expect(page.locator('#field')).toBeFocused();
     rmSync(paper, { force: true });
     await page.keyboard.press('F9');
     await expect.poll(() => receipts(paper).length, { timeout: 15_000 }).toBeGreaterThan(0);
