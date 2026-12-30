@@ -1,0 +1,116 @@
+/* Generated from Docs/Design/design-system/project/tokens.json by scripts/design/build-tokens.mjs. Do not edit. */
+/* Webshopify One design tokens, version 1. Themes: light, dark. */
+
+:root, [data-theme="light"] {
+  --brand-50: #e6f3f5;
+  --brand-100: #cfe8ec;
+  --brand-500: #0f8597;
+  --brand-600: #0d6e7f;
+  --brand-700: #084c58;
+  --brand-800: #063a43;
+  --ink: #0f172a;
+  --ink-muted: #475569;
+  --ink-subtle: #64748b;
+  --ink-inverse: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f8fafc;
+  --surface-3: #eef2f6;
+  --surface-dark: #0c111d;
+  --surface-dark-2: #17253a;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --red-600: #d6283a;
+  --red-50: #fdecee;
+  --brand-red: #ff3333;
+  --amber-600: #b45309;
+  --amber-50: #fff7e6;
+  --green-600: #15803d;
+  --green-50: #ecfdf3;
+  --focus: var(--brand-600);
+  --shadow-1: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-2: 0 6px 16px rgba(15, 23, 42, 0.08);
+}
+[data-theme="dark"] {
+  --brand-50: #0b2a30;
+  --brand-100: #0f3740;
+  --brand-500: #3fb3c6;
+  --brand-600: #2a9fb3;
+  --brand-700: #1b7f90;
+  --brand-800: #11606d;
+  --ink: #e6edf3;
+  --ink-muted: #a3b0bd;
+  --ink-subtle: #8794a3;
+  --ink-inverse: #0f172a;
+  --surface: #0c111d;
+  --surface-2: #121826;
+  --surface-3: #1a2130;
+  --surface-dark: #05070c;
+  --surface-dark-2: #0f172a;
+  --border: #26303f;
+  --border-strong: #3a4556;
+  --red-600: #ff6b7a;
+  --red-50: #3a1218;
+  --brand-red: #ff3333;
+  --amber-600: #f5b14b;
+  --amber-50: #3a2a0a;
+  --green-600: #4ade80;
+  --green-50: #0d2b1a;
+  --focus: var(--brand-600);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 6px 16px rgba(0, 0, 0, 0.5);
+}
+
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+  --control: 44px;
+  --control-lg: 56px;
+  --pos-row: 48px;
+  --quick-key: 88px;
+  --sidebar: 280px;
+  --icon: 24px;
+  --hairline: 1px;
+  --focus-ring: 2px;
+  --font-sans: "Inter", "Noto Sans Tamil", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-tamil: "Noto Sans Tamil", "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+/* Display */
+.display-total { font-family: var(--font-sans); font-size: 48px; line-height: 56px; font-weight: 700; letter-spacing: -0.01em; }
+.display-amount { font-family: var(--font-sans); font-size: 32px; line-height: 40px; font-weight: 600; letter-spacing: -0.01em; }
+
+/* Headings */
+.h1 { font-family: var(--font-sans); font-size: 28px; line-height: 36px; font-weight: 600; }
+.h2 { font-family: var(--font-sans); font-size: 22px; line-height: 30px; font-weight: 600; }
+.h3 { font-family: var(--font-sans); font-size: 18px; line-height: 26px; font-weight: 600; }
+
+/* Text */
+.body { font-family: var(--font-sans); font-size: 16px; line-height: 24px; font-weight: 400; }
+.body-strong { font-family: var(--font-sans); font-size: 16px; line-height: 24px; font-weight: 600; }
+.small { font-family: var(--font-sans); font-size: 14px; line-height: 20px; font-weight: 400; }
+.caption { font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-weight: 500; }
+
+/* Tamil */
+.tamil-body { font-family: var(--font-tamil); font-size: 16px; line-height: 26px; font-weight: 400; }
+.tamil-heading { font-family: var(--font-tamil); font-size: 22px; line-height: 32px; font-weight: 600; }
+
+/* POS */
+.pos-line { font-family: var(--font-sans); font-size: 18px; line-height: 26px; font-weight: 500; }
+.pos-key { font-family: var(--font-sans); font-size: 15px; line-height: 20px; font-weight: 600; }
+.kbd { font-family: var(--font-mono); font-size: 12px; line-height: 16px; font-weight: 600; }
+
+/* Code */
+.receipt { font-family: var(--font-mono); font-size: 13px; line-height: 18px; font-weight: 400; }
+.data { font-family: var(--font-mono); font-size: 14px; line-height: 20px; font-weight: 400; }

@@ -6,11 +6,11 @@
     "projectNumber": 1,
     "baselineRelease": "01012027",
     "planningDate": "2026-12-29",
-    "capacityAssumption": "Founder as technical lead full time; two full-stack developers from 2027-04-01; part-time product designer March to April 2027 then as needed; one field onboarding and sales person from 2027-08-01. Smaller teams stretch every P1 to P4 duration roughly in proportion."
+    "capacityAssumption": "Development started on 2026-12-29 (OD-019) with the founder alone as technical lead until the two full-stack developers join (date still OD-006; planning assumption 2027-04-01); part-time product designer March to April 2027 then as needed; one field onboarding and sales person from 2027-08-01. The three months gained by starting early are schedule buffer towards the unchanged GA label 01012028. Smaller teams stretch every P1 to P4 duration roughly in proportion."
   },
   "phases": [
     { "id": "P0", "name": "Discovery & Design", "start": "2027-01-01", "end": "2027-03-31", "confidence": "High" },
-    { "id": "P1", "name": "Retail (R1)", "start": "2027-04-01", "end": "2027-12-31", "confidence": "Medium" },
+    { "id": "P1", "name": "Retail (R1)", "start": "2026-12-29", "end": "2027-12-31", "confidence": "Medium" },
     { "id": "P2", "name": "Restaurant (R2)", "start": "2028-01-03", "end": "2028-06-30", "confidence": "Medium" },
     { "id": "P3", "name": "Hotel & People (R3)", "start": "2028-06-01", "end": "2028-12-31", "confidence": "Low" },
     { "id": "P4", "name": "Complete (R4)", "start": "2029-01-02", "end": "2029-12-31", "confidence": "Low" }
@@ -18,8 +18,8 @@
   "releases": [
     { "label": "01012027", "name": "Foundation", "train": "R0", "channel": "docs", "date": "2027-01-01", "scope": "Verified research pack, product vision and scope, architecture baseline, roadmap, governance. No application code." },
     { "label": "01042027", "name": "Design Freeze", "train": "R0", "channel": "docs", "date": "2027-04-01", "scope": "Approved PRD, feature registry, acceptance criteria, architecture, database design, UI/UX master. Gate G10 passed." },
-    { "label": "01082027", "name": "Retail Alpha", "train": "R1", "channel": "alpha", "date": "2027-08-01", "scope": "Offline Windows POS with GST billing, inventory, labels, basic kadan ledger, owner dashboard. Two to three alpha shops." },
-    { "label": "01112027", "name": "Retail Beta", "train": "R1", "channel": "beta", "date": "2027-11-01", "scope": "Adds One Sites, One Store, finance and GST reports, full ledgers, onboarding automation. Ten to fifteen beta shops." },
+    { "label": "01062027", "name": "Retail Alpha", "train": "R1", "channel": "alpha", "date": "2027-06-01", "scope": "Offline Windows POS with GST billing, inventory, labels, basic kadan ledger, owner dashboard. Two to three alpha shops." },
+    { "label": "01102027", "name": "Retail Beta", "train": "R1", "channel": "beta", "date": "2027-10-01", "scope": "Adds One Sites, One Store, finance and GST reports, full ledgers, onboarding automation. Ten to fifteen beta shops." },
     { "label": "01012028", "name": "Webshopify One Retail", "train": "R1", "channel": "stable", "date": "2028-01-01", "window": "2028-01-01 to 2028-03-01", "scope": "General availability for maligai kadai, departmental stores and specialty retail: single-counter POS, inventory, purchases, kadan, finance, website, online store, owner PWA." },
     { "label": "01072028", "name": "Webshopify One Restaurant", "train": "R2", "channel": "stable", "date": "2028-07-01", "window": "2028-07-01 to 2028-09-01", "scope": "Restaurant POS, tables, KOT, KDS, recipes, QR ordering, online food orders, aggregator integration through a partner." },
     { "label": "01012029", "name": "Webshopify One Hotel", "train": "R3", "channel": "stable", "date": "2029-01-01", "window": "2029-01-01 to 2029-03-01", "scope": "Hotel PMS with direct booking, HRMS and payroll, owner and inventory mobile apps." },
@@ -145,7 +145,7 @@
         "Design tokens and component library specification (typography that renders Tamil well, colour, spacing, density for POS)",
         "POS screens: billing, payments, hold and resume, returns, shift open and close, offline state",
         "Admin dashboard, inventory, purchases, customers and kadan, reports",
-        "Onboarding flow: signup, business setup, product import, printer setup wizard, domain connect",
+        "Entry site and onboarding flow: introduction, plans, start (5-day demo or paid plan), signup, business setup, product import, printer setup wizard, domain connect",
         "Three website templates: grocery, general retail, restaurant placeholder",
         "Owner dashboard (responsive, installable as PWA)",
         "Usability test with five shop owners and the findings log",
@@ -161,39 +161,41 @@
       "id": "M05",
       "title": "Platform Core",
       "phase": "P1",
-      "start": "2027-04-01",
-      "target": "2027-05-15",
+      "start": "2026-12-29",
+      "target": "2027-02-15",
       "release": null,
-      "status": "BACKLOG",
+      "status": "IN PROGRESS",
       "priority": "P0",
       "size": "L",
       "confidence": "Medium",
-      "summary": "Build the foundation every module depends on: monorepo and CI/CD, environments, multi-tenant data model with row-level isolation, authentication and device registration, roles, audit log, entitlements and subscription skeleton, Tamil and English localisation, observability and backups.",
+      "summary": "Build the foundation every module depends on: monorepo and CI/CD, environments, multi-tenant data model with row-level isolation, authentication and device registration, roles, audit log, entitlements and subscription skeleton, the entry site at one.webshopify.in with self-service demo accounts, Tamil and English localisation, observability and backups.",
       "deliverables": [
         "Nx monorepo with pnpm, lint, typecheck, tests and production builds in CI; staging and production environments on India-region hosting",
         "Tenancy model: organisation, branch, terminal; PostgreSQL row-level security enforced for every tenant table",
         "Authentication: phone OTP and email, password policy, session and device registration, cashier PIN model",
         "Roles and permissions: owner, manager, cashier, accountant; branch-scoped access",
         "Audit log for every write on money, stock and settings",
-        "Module entitlements and subscription skeleton (plan, trial, grace period)",
+        "Module entitlements and subscription skeleton: plans and prices as data, 5-day demo, paid period, grace, read-only (OD-023, ADR-012)",
+        "Entry site at one.webshopify.in: introduction in Tamil and English, account creation (5-day demo or paid plan), sign-in, the application under /app (OD-022, ADR-011)",
         "Localisation framework with Tamil and English resource files",
         "Observability baseline: structured logs, traces, error tracking, uptime checks; automated encrypted backups with restore test"
       ],
       "exit": [
         "Tenant isolation test suite passes (no cross-tenant read or write in any API)",
         "Core API tests and security baseline checklist pass in CI",
-        "Backup restore drill recorded in TEST_LOG"
+        "Backup restore drill recorded in TEST_LOG",
+        "A visitor creates a 5-day demo account from the entry site and the account becomes read-only when the demo ends (scenario test in TEST_LOG)"
       ],
-      "docs": ["Docs/Architecture/Multi-Tenant-Architecture.md", "Docs/Architecture/Security-Architecture.md", "Docs/Plan/Development-Plan.md"]
+      "docs": ["Docs/Architecture/System-Design.md", "Docs/Architecture/Multi-Tenant-Architecture.md", "Docs/Architecture/Security-Architecture.md", "Docs/Plan/Development-Plan.md"]
     },
     {
       "id": "M06",
       "title": "Catalog, Inventory & Labels",
       "phase": "P1",
-      "start": "2027-05-01",
-      "target": "2027-06-15",
+      "start": "2026-12-29",
+      "target": "2027-03-15",
       "release": null,
-      "status": "BACKLOG",
+      "status": "IN PROGRESS",
       "priority": "P0",
       "size": "L",
       "confidence": "Medium",
@@ -218,9 +220,9 @@
       "id": "M07",
       "title": "Offline Windows POS, GST Billing & Alpha Pilot",
       "phase": "P1",
-      "start": "2027-05-15",
-      "target": "2027-08-31",
-      "release": "01082027",
+      "start": "2027-02-15",
+      "target": "2027-06-30",
+      "release": "01062027",
       "status": "BACKLOG",
       "priority": "P0",
       "size": "XL",
@@ -249,8 +251,8 @@
       "id": "M08",
       "title": "Website Builder, Hosting & Custom Domains",
       "phase": "P1",
-      "start": "2027-08-01",
-      "target": "2027-09-30",
+      "start": "2027-06-01",
+      "target": "2027-08-15",
       "release": null,
       "status": "BACKLOG",
       "priority": "P0",
@@ -276,8 +278,8 @@
       "id": "M09",
       "title": "Online Store & Stock Coordination",
       "phase": "P1",
-      "start": "2027-09-15",
-      "target": "2027-10-31",
+      "start": "2027-07-15",
+      "target": "2027-09-15",
       "release": null,
       "status": "BACKLOG",
       "priority": "P0",
@@ -303,8 +305,8 @@
       "id": "M10",
       "title": "Finance, GST Reports, Purchases & Ledgers",
       "phase": "P1",
-      "start": "2027-10-01",
-      "target": "2027-11-15",
+      "start": "2027-08-15",
+      "target": "2027-10-15",
       "release": null,
       "status": "BACKLOG",
       "priority": "P0",
@@ -329,9 +331,9 @@
       "id": "M11",
       "title": "Retail Beta Pilot & Production Hardening",
       "phase": "P1",
-      "start": "2027-11-01",
+      "start": "2027-10-01",
       "target": "2027-12-31",
-      "release": "01112027",
+      "release": "01102027",
       "status": "BACKLOG",
       "priority": "P0",
       "size": "XL",
@@ -339,9 +341,9 @@
       "summary": "Run ten to fifteen shops on the full retail product, automate onboarding so the entry price can be profitable, add support tooling and subscription billing, pass a security review and DPDP readiness check, and reach general availability.",
       "deliverables": [
         "Beta pilot with ten to fifteen shops across at least two towns",
-        "Self-serve signup, guided setup, product import, printer setup wizard, remote onboarding session flow",
+        "Open sign-up hardening for the entry site (bot check, limits, legal notices), guided setup, product import, printer setup wizard, remote onboarding session flow",
         "Support tooling: remote diagnostics, log upload, device health, in-app help in Tamil and English, help videos",
-        "Subscription billing and invoicing for the platform itself, trial and grace handling, GST invoices to subscribers",
+        "Paid sign-up and renewals through the payment gateway, GST invoices to subscribers, demo and grace handling at scale",
         "Security review and penetration test with fixes; DPDP readiness: privacy notice, consent records, grievance process, retention rules",
         "Backup and disaster-recovery drill, capacity test, on-call runbook",
         "Final R1 pricing recorded in Owner-Decision-Register"
@@ -627,7 +629,8 @@
       "criteria": [
         "Fifty interviews recorded against the segment quotas in Customer-Interview-Plan",
         "Customer-Interview-Report published with willingness-to-pay distribution and top five pains per segment",
-        "Interview consent recorded; no personal data in the public repository"
+        "Interview consent recorded; no personal data in the public repository",
+        "Per OD-019 not a precondition for development; evidence may come from the alpha pilot"
       ]
     },
     {
@@ -641,7 +644,8 @@
       "criteria": [
         "Five letters of intent signed (at least three grocery or departmental stores)",
         "Each pilot has named contact, hardware inventory and connectivity notes",
-        "Pilot terms (free period, support, data ownership) approved in Owner-Decision-Register"
+        "Pilot terms (free period, support, data ownership) approved in Owner-Decision-Register",
+        "Per OD-019 not a precondition for development; evidence may come from the alpha pilot"
       ]
     },
     {
@@ -734,7 +738,8 @@
       "milestone": "M04",
       "target": "2027-03-31",
       "owner": "Founder",
-      "status": "BACKLOG",
+      "status": "COMPLETED",
+      "decision": "Passed early by OD-019 on 2026-12-29 with G01–G09 outstanding; they remain review checkpoints.",
       "priority": "P0",
       "criteria": [
         "G01 to G09 passed with evidence linked from each gate issue",

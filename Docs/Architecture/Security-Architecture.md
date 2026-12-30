@@ -1,6 +1,6 @@
 # Security Architecture
 
-Status: Draft v0 for G08 review · Owner: Founder (technical lead) · Last updated: 2026-12-29
+Status: Draft v0 for G08 review · Owner: Founder (technical lead) · Last updated: 2026-12-30
 
 ## 1. Objectives
 
@@ -53,7 +53,7 @@ A full STRIDE walk-through per module is produced in M03.
 | In transit | TLS 1.2 or higher everywhere; HSTS; origin accepts Cloudflare only; internal services on a private network |
 | At rest (cloud) | Encrypted disks; column-level encryption for customer phone numbers, hotel guest identity documents and any government ID; keys in a KMS or secrets manager, rotated |
 | At rest (POS) | Encrypted SQLite database (cipher and performance decided in M03 after M01 measurements); encrypted local backups |
-| Backups | Encrypted with separate keys; tested restores; retention 30 days PITR plus monthly archives for the statutory period |
+| Backups | Encrypted with separate keys; tested restores; retention 30 days PITR plus monthly archives for the statutory period. Implemented since WSO-023: `scripts/db/backup.mjs` (AES-256 with PBKDF2 through openssl, passphrase from the secret store, sha256 manifest) and `scripts/db/restore-drill.mjs` (scratch restore with per-table checksum comparison), both run in CI; runbook in `Docs/Operations/Runbooks/Backup-and-Restore.md` |
 | Logs and traces | No personal data beyond identifiers; redaction of phone numbers and tokens; retention 30 days |
 | Exports | Signed URLs with short expiry; download audit |
 
@@ -126,3 +126,20 @@ Data map and records of processing are produced in M03 and maintained thereafter
 | M11 | External penetration test of cloud and POS; DPDP readiness checklist (G11) |
 | Each GA | Re-test; review of processors and notices; attestations as decided in OD |
 | Quarterly | Access review, key rotation, restore drill, dependency update sweep |
+
+## 13. Implemented so far (M05, WSO-020)
+
+| Control | Parameters in code |
+| --- | --- |
+| Phone OTP | Six digits; 10-minute expiry; five requests per hour per number; five verification attempts per challenge; stored as HMAC-SHA256 with `AUTH_SECRET`; single use. Development sender logs the code; `OTP_PROVIDER=console` is refused in production |
+| Sessions | 256-bit random tokens stored hashed; 30 days; HttpOnly, SameSite=Lax cookie (Secure in production) and bearer token for non-browser clients; revocation on logout; `last_seen_at` refreshed at most every five minutes |
+| Organisation selection | `x-org-id` must match an active membership; otherwise tenant routes answer 403; a single membership is selected by default |
+| Terminal registration | Eight-character code from an unambiguous alphabet, 15 minutes, single use, stored hashed; redeemed with the device public key; 365-day device token stored hashed; deactivation revokes it and keeps unsynced data recoverable |
+| Development headers | Honoured only when `TENANT_SOURCE=dev-headers` is set outside production; startup warning |
+| People and roles (WSO-024) | Invite by phone; owners manage everyone, managers only cashier, accountant and staff; nobody changes their own access; an organisation always keeps an active owner; every change audited with before and after |
+| Cashier PIN (WSO-024) | Unlocks a staff identity on a registered counter device only, never the account; 4 to 6 digits, repeats and straight runs refused; scrypt (N=16384, r=8, p=1) with a per-PIN salt; generated PINs shown once; five wrong attempts lock for fifteen minutes (audited); suspension and branch scope checked before the PIN |
+| Session cookie scope (WSO-028, ADR-011) | Host-only cookie on `one.webshopify.in`; in production its name carries the `__Host-` prefix, so no other site under `webshopify.in` can set or read it |
+| Account states (WSO-028, ADR-012) | A read-only account (demo ended or plan lapsed) can sign in and read; every request that changes its data is refused with `ACCOUNT_READ_ONLY`, except the two that take access away (deactivating a counter, suspending a person), which always work; one demo per mobile number; `SIGNUP_MODE=closed` refuses new organisations |
+| Payments for the platform's own plans (WSO-028) | A provider port; the `test` provider is refused in production; the API never receives card or UPI details |
+| Web server host names and search engines (WSO-028, ADR-011) | The Angular server answers only for `one.webshopify.in` and the names in `NG_ALLOWED_HOSTS`; any other `Host` gets HTTP 400, and forwarded-host headers are not trusted. Pages that are not public are sent with `X-Robots-Tag: noindex, nofollow`; unknown addresses answer 404 |
+| Pending | SMS delivery through a DLT-registered provider, e-mail sign-in, TOTP for owners, session listing and revocation, signed device requests (M07), column-level encryption of phone numbers; before public sign-up opens: a bot check on the code request, limits per network address and the privacy notice at sign-up (OD-025, OD-026) |

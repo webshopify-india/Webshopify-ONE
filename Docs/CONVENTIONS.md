@@ -89,7 +89,9 @@ Documents are written in plain English for business readers first and engineers 
 | `Docs/Design/` | UI/UX sources and exports |
 | `Docs/Plan/` | Roadmap, milestones, releases, development plan |
 | `Docs/Project/` | Living engineering records: status, tasks, logs, issues, owner decisions |
+| `Docs/Operations/` | How the running system is operated; `Runbooks/` holds step-by-step procedures (backup and restore, incidents) |
 | `Docs/Promotional Posters/`, `Docs/Research & ChatGPT Chat/` | Owner's source material (local, not published yet) |
-| `scripts/` | Repository automation only; no application code before gate G10 |
+| `scripts/` | Repository automation |
+| `apps/`, `libs/`, `infra/` | Application code and deployment (production development authorised by OD-019 on 2026-12-29) |
 
 File names use Title-Case-With-Hyphens for documents and lower-case for code.

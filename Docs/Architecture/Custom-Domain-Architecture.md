@@ -1,6 +1,6 @@
 # Custom Domain Architecture
 
-Status: Draft v0 for M03 review · Owner: Founder (technical lead) · Last updated: 2026-12-29 · Decision: ADR-005
+Status: Draft v0 for M03 review · Owner: Founder (technical lead) · Last updated: 2026-12-30 · Decision: ADR-005
 
 ## 1. What the customer gets
 
@@ -13,7 +13,9 @@ Two options for the platform zone; decision is OD-011:
 | Option | Example | Certificate | Notes |
 | --- | --- | --- | --- |
 | A. Dedicated zone for tenant sites (recommended) | `murugan-stores.<tenantzone>.in` | Universal SSL covers first-level wildcard `*.<tenantzone>.in` at no extra cost | Separates tenant sites from the corporate site's cookies, reputation and SEO; cleaner rate-limiting; one more domain to own |
-| B. Second-level under the corporate domain | `murugan-stores.one.webshopify.in` | A second-level wildcard (`*.one.webshopify.in`) needs Cloudflare Advanced Certificate Manager or per-hostname certificates | Reuses the brand domain; mixes tenant content under the corporate zone |
+| B. Second-level under the corporate domain | `murugan-stores.one.webshopify.in` | A second-level wildcard (`*.one.webshopify.in`) needs Cloudflare Advanced Certificate Manager or per-hostname certificates | Reuses the brand domain; mixes tenant content under the corporate zone. Since OD-022 this host is the application's own origin, so customer content below it would share a parent host with the session: not recommended |
+
+Since 2026-12-30 `one.webshopify.in` serves the product itself: entry site, sign-in, application and API (OD-022, ADR-011). Customer websites never live under it.
 
 Verification of the certificate coverage statements is recorded in `Docs/Research/Research-Verification-Log.md`. Either option routes `*.<zone>` to the platform origin through Cloudflare; `sites-web` resolves the slug to the site.
 

@@ -1,0 +1,33 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { AuthModule } from './auth/auth.module';
+import { CatalogueModule } from './catalogue/catalogue.module';
+import { DbModule } from './db/db.module';
+import { HealthModule } from './health/health.module';
+import { InventoryModule } from './inventory/inventory.module';
+import { ObservabilityModule } from './observability/observability.module';
+import { OrganisationsModule } from './organisations/organisations.module';
+import { PlatformModule } from './platform/platform.module';
+import { SettingsModule } from './settings/settings.module';
+import { SubscriptionsModule } from './subscriptions/subscriptions.module';
+import { TerminalsModule } from './terminals/terminals.module';
+import { UsersModule } from './users/users.module';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+    ObservabilityModule,
+    DbModule,
+    PlatformModule,
+    AuthModule,
+    SubscriptionsModule,
+    HealthModule,
+    OrganisationsModule,
+    TerminalsModule,
+    UsersModule,
+    SettingsModule,
+    CatalogueModule,
+    InventoryModule,
+  ],
+})
+export class AppModule {}

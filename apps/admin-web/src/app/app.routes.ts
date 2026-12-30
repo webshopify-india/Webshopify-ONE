@@ -1,0 +1,44 @@
+import { Route } from '@angular/router';
+import { authGuard, guestGuard, roleGuard } from './core/auth.guard';
+
+/**
+ * One origin (ADR-011): the introduction and plans are public and have one
+ * address per language; `/start` and `/sign-in` lead in; the application lives
+ * under `/app`; any other address is the not-found page, answered with HTTP
+ * 404 by the server. A route's `title` is a dictionary key (see
+ * AppTitleStrategy); public pages write their own head tags instead.
+ */
+export const appRoutes: Route[] = [
+  { path: '', pathMatch: 'full', data: { lang: 'en' }, loadComponent: () => import('./pages/public/landing.page').then((m) => m.LandingPage) },
+  { path: 'ta', pathMatch: 'full', data: { lang: 'ta' }, loadComponent: () => import('./pages/public/landing.page').then((m) => m.LandingPage) },
+  { path: 'pricing', data: { lang: 'en' }, loadComponent: () => import('./pages/public/pricing.page').then((m) => m.PricingPage) },
+  { path: 'ta/pricing', data: { lang: 'ta' }, loadComponent: () => import('./pages/public/pricing.page').then((m) => m.PricingPage) },
+  { path: 'start', loadComponent: () => import('./pages/start/start.page').then((m) => m.StartPage) },
+  {
+    path: 'sign-in',
+    title: 'signIn.title',
+    canActivate: [guestGuard],
+    loadComponent: () => import('./pages/sign-in/sign-in.page').then((m) => m.SignInPage),
+  },
+  {
+    path: 'setup',
+    title: 'setup.title',
+    canActivate: [authGuard],
+    loadComponent: () => import('./pages/setup/setup.page').then((m) => m.SetupPage),
+  },
+  {
+    path: 'app',
+    canActivate: [authGuard],
+    loadComponent: () => import('./pages/shell/shell.layout').then((m) => m.ShellLayout),
+    children: [
+      { path: '', pathMatch: 'full', title: 'nav.dashboard', loadComponent: () => import('./pages/dashboard/dashboard.page').then((m) => m.DashboardPage) },
+      { path: 'terminals', title: 'nav.terminals', loadComponent: () => import('./pages/terminals/terminals.page').then((m) => m.TerminalsPage) },
+      { path: 'users', title: 'nav.users', canActivate: [roleGuard(['owner', 'manager'])], loadComponent: () => import('./pages/users/users.page').then((m) => m.UsersPage) },
+      { path: 'products', title: 'nav.products', loadComponent: () => import('./pages/products/products.page').then((m) => m.ProductsPage) },
+      { path: 'products/import', title: 'products.import', canActivate: [roleGuard(['owner', 'manager'])], loadComponent: () => import('./pages/products/import.page').then((m) => m.ImportPage) },
+      { path: 'stock', title: 'nav.stock', loadComponent: () => import('./pages/stock/stock.page').then((m) => m.StockPage) },
+      { path: 'subscription', title: 'nav.subscription', loadComponent: () => import('./pages/subscription/subscription.page').then((m) => m.SubscriptionPage) },
+    ],
+  },
+  { path: '**', loadComponent: () => import('./pages/not-found/not-found.page').then((m) => m.NotFoundPage) },
+];

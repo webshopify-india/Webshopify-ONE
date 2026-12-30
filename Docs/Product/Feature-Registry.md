@@ -1,6 +1,6 @@
 # Feature Registry
 
-Status: Draft v0; frozen for R1 at M02 (2027-03-10) · Owner: Founder · Last updated: 2026-12-29
+Status: Draft v0; frozen for R1 at M02 (2027-03-10) · Owner: Founder · Last updated: 2026-12-30
 
 IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in the named release; P1 should; P2 may slip. Status for all rows is `Planned` until the Development Log records otherwise. Acceptance criteria are in `Acceptance-Criteria.md`.
 
@@ -13,12 +13,15 @@ IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in t
 | F-ADMIN-003 | Users, roles (owner, manager, cashier, accountant), branch scopes, permission limits for discounts and voids | R1 | P0 | AC-ADMIN-003 |
 | F-ADMIN-004 | Terminal registration by one-time code, device keys, channel, remote deactivation | R1 | P0 | AC-SYNC-006 |
 | F-ADMIN-005 | Audit log of money, stock, price, user and settings changes with actor, device and reason | R1 | P0 | AC-ADMIN-004 |
-| F-ADMIN-006 | Plan entitlements, trial, grace period, read-only and export-only states | R1 | P0 | AC-ADMIN-005 |
+| F-ADMIN-006 | Plan entitlements, 5-day demo, grace period, read-only and export-only states | R1 | P0 | AC-ADMIN-005 |
 | F-ADMIN-007 | Tamil and English interface per user; organisation default | R1 | P0 | AC-ADMIN-006 |
 | F-ADMIN-008 | Settings layers (platform, edition, organisation, branch, terminal) with effective dates | R1 | P1 | — |
 | F-ADMIN-009 | Full data export (CSV and JSON) on request | R1 | P0 | AC-ADMIN-007 |
 | F-ADMIN-010 | Customer anonymisation preserving tax documents (DPDP) | R1 | P0 | AC-ADMIN-008 |
 | F-ADMIN-011 | Platform subscription billing: plans, invoices with GST to subscribers, payment, renewals | R1 (M11) | P0 | AC-ADMIN-009 |
+| F-ADMIN-012 | Entry site at `one.webshopify.in`: introduction in Tamil and English at their own addresses, plans, account creation and sign-in, with the application under `/app` (OD-022) | R1 (M05) | P0 | AC-ADMIN-010 |
+| F-ADMIN-013 | Self-service 5-day demo account: no payment detail, demo limits, days left shown, read-only when it ends, one demo per mobile number (OD-023) | R1 (M05) | P0 | AC-ADMIN-011 |
+| F-ADMIN-014 | Paid account: plans and prices as approved data, checkout through the payment provider, a confirmed payment converts the demo, upgrade from inside the product (OD-023; needs OD-007 and OD-009) | R1 (mechanism in M05, the gateway in M11) | P0 | AC-ADMIN-012 |
 
 ## POS — One POS
 

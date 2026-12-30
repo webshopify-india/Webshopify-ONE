@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'feat/**', 'fix/**', 'docs/**', 'design/**']
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Lint, typecheck, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: webshopify_one
+          POSTGRES_USER: wso_owner
+          POSTGRES_PASSWORD: wso_owner_dev
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U wso_owner -d webshopify_one"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      DATABASE_OWNER_URL: postgres://wso_owner:wso_owner_dev@127.0.0.1:5432/webshopify_one
+      DATABASE_URL: postgres://wso_app:wso_app_dev@127.0.0.1:5432/webshopify_one
+      AUTH_SECRET: ci-only-secret-not-for-production
+      OTP_PROVIDER: console
+      NX_DAEMON: 'false'
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Create application role
+        run: PGPASSWORD=wso_owner_dev psql -h 127.0.0.1 -U wso_owner -d webshopify_one -v ON_ERROR_STOP=1 -f infra/db/init/001-roles.sql
+      - name: Apply migrations
+        run: node scripts/db/migrate.mjs
+      - name: Lint
+        run: pnpm nx run-many -t lint
+      - name: Typecheck
+        run: pnpm nx run-many -t typecheck
+      - name: Test
+        run: pnpm nx run-many -t test
+      - name: Build
+        run: pnpm nx run-many -t build
+      - name: Install Playwright browser
+        run: pnpm exec playwright install --with-deps chromium
+      - name: End-to-end (admin web against the API and database)
+        # Playwright starts the built API and the admin dev server itself (webServer in the config);
+        # Nx cannot orchestrate the continuous serve task under CI, so call Playwright directly.
+        run: pnpm exec playwright test --config apps/admin-web-e2e/playwright.config.mts
+      - name: Backup and restore drill
+        # pg_dump/pg_restore run inside the postgres service container (the runner's client is older than the server).
+        env:
+          BACKUP_EXEC_PREFIX: docker exec -i ${{ job.services.postgres.id }}
+          BACKUP_TOOL_DATABASE_URL: postgres://wso_owner:wso_owner_dev@127.0.0.1:5432/webshopify_one
+          BACKUP_PASSPHRASE: ci-only-backup-passphrase
+          BACKUP_DIR: ${{ runner.temp }}/backups
+        run: |
+          node scripts/db/backup.mjs
+          node scripts/db/restore-drill.mjs
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: dist/.playwright/apps/admin-web-e2e/
+          retention-days: 7

@@ -1,0 +1,318 @@
+/*
+ * Entry site styles (one.webshopify.in public pages, ADR-011): header, hero,
+ * content bands, cards, steps, the one dark panel and the footer. Built on the
+ * design tokens; editorial and spacious on desktop, single column on a phone.
+ * Borders carry structure; the dark panel appears once per page. On a phone
+ * the header drops its button: every public page opens with its own.
+ */
+
+.pub {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  color: var(--ink);
+}
+.pub main {
+  flex: 1;
+}
+.pub__inner {
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding-left: var(--space-6);
+  padding-right: var(--space-6);
+}
+.pub h1,
+.pub h2,
+.pub h3 {
+  overflow-wrap: anywhere;
+}
+
+/* Header */
+.ph {
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.ph__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  min-height: 64px;
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-2);
+}
+.ph__wordmark {
+  font-weight: 700;
+  font-size: 18px;
+  line-height: 26px;
+  color: var(--brand-600);
+  text-decoration: none;
+}
+.ph__nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-wrap: wrap;
+}
+.ph__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+.ph__link:hover {
+  background: var(--surface-3);
+}
+
+/* Hero */
+.hero {
+  padding: calc(var(--space-12) * 1.75) 0 var(--space-12);
+}
+.hero__eyebrow {
+  margin: 0 0 var(--space-4);
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--brand-600);
+}
+.hero__title {
+  max-width: 880px;
+  font-size: 46px;
+  line-height: 1.16;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+:lang(ta) .hero__title {
+  line-height: 1.4;
+  letter-spacing: 0;
+  font-size: 40px;
+}
+.hero__lead {
+  max-width: 660px;
+  margin-top: var(--space-6);
+  font-size: 19px;
+  line-height: 30px;
+  color: var(--ink-muted);
+}
+.hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-8);
+}
+.hero__note {
+  margin-top: var(--space-4);
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--ink-subtle);
+}
+
+/* Bands */
+.band {
+  padding: var(--space-12) 0;
+  border-top: 1px solid var(--border);
+}
+.band--muted {
+  background: var(--surface-2);
+}
+.band__title {
+  max-width: 760px;
+  margin-bottom: var(--space-8);
+  font-size: 30px;
+  line-height: 1.25;
+  font-weight: 600;
+}
+:lang(ta) .band__title {
+  line-height: 1.45;
+}
+
+/* Cards */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tiles--three {
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+}
+.tile {
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.tile__title {
+  font-size: 18px;
+  line-height: 26px;
+  font-weight: 600;
+}
+.tile__text {
+  margin-top: var(--space-2);
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--ink-muted);
+}
+.tile__price {
+  margin-top: var(--space-3);
+  font-size: 28px;
+  line-height: 36px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tile__price small {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+  color: var(--ink-muted);
+}
+.tile__actions {
+  margin-top: var(--space-4);
+}
+
+/* In-development list */
+.soon {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+.soon__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 17px;
+  line-height: 26px;
+}
+
+/* Steps */
+.steps3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.steps3__item {
+  counter-increment: step;
+}
+.steps3__item::before {
+  content: counter(step);
+  display: block;
+  margin-bottom: var(--space-3);
+  font-size: 32px;
+  line-height: 40px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--brand-600);
+}
+
+/* The one dark panel */
+.final {
+  padding: var(--space-12) 0;
+}
+.final__panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  flex-wrap: wrap;
+  padding: var(--space-10);
+  border-radius: var(--radius-lg);
+  background: var(--surface-dark);
+  color: var(--ink-inverse);
+}
+.final__title {
+  font-size: 28px;
+  line-height: 1.3;
+  font-weight: 600;
+}
+
+/* Footer */
+.pf {
+  border-top: 1px solid var(--border);
+  padding: var(--space-8) 0;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--ink-muted);
+}
+.pf p + p {
+  margin-top: var(--space-1);
+  color: var(--ink-subtle);
+}
+
+/* Narrow pages such as the start page */
+.narrow {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: var(--space-12) var(--space-6);
+}
+.narrow__title {
+  font-size: 34px;
+  line-height: 1.25;
+  font-weight: 700;
+}
+.narrow__lead {
+  margin-top: var(--space-3);
+  margin-bottom: var(--space-8);
+  font-size: 17px;
+  line-height: 28px;
+  color: var(--ink-muted);
+}
+
+@media (max-width: 760px) {
+  .pub__inner,
+  .narrow {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+  .ph__link {
+    padding: 0 var(--space-2);
+  }
+  .ph__cta {
+    display: none;
+  }
+  .hero {
+    padding: var(--space-10) 0 var(--space-8);
+  }
+  .hero__title,
+  :lang(ta) .hero__title {
+    font-size: 30px;
+  }
+  .hero__lead {
+    font-size: 17px;
+    line-height: 28px;
+  }
+  .band {
+    padding: var(--space-8) 0;
+  }
+  .band__title {
+    font-size: 24px;
+    margin-bottom: var(--space-6);
+  }
+  .final__panel {
+    padding: var(--space-6);
+  }
+  .narrow__title {
+    font-size: 26px;
+  }
+}

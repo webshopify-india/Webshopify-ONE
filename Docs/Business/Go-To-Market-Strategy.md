@@ -1,18 +1,20 @@
 # Go-To-Market Strategy
 
-Status: Draft for founder review · Owner: Founder · Last updated: 2026-12-29
+Status: Draft for founder review · Owner: Founder · Last updated: 2026-12-30
 
 ## 1. Sequence
 
 | Phase | When | Where | Who | Goal |
 | --- | --- | --- | --- | --- |
-| Discovery | Jan–Feb 2027 (M00) | Chennai, Virudhunagar, Sivakasi, Madurai and nearby towns (OD-017) | 50 interviews across segments | Evidence for scope, pricing and pilots (G02–G04) |
-| Alpha | Aug 2027 (M07) | Two to three shops from the interview pool | Maligai kadai and one departmental store | Daily billing on the first POS; ≥ 95% billing share |
-| Beta | Nov–Dec 2027 (M11) | Ten to fifteen shops in at least two towns | Retail segments | Full product under real load; onboarding automation measured |
+| Discovery | Jan–Feb 2027 (M00), continuing opportunistically (OD-019) | Chennai, Virudhunagar, Sivakasi, Madurai and nearby towns (OD-017) | Up to 50 interviews across segments | Evidence for scope, pricing and pilots (G02–G04); no longer a precondition for development |
+| Alpha | Jun 2027 (M07) | Two to three shops, recruited by walk-in and referral | Maligai kadai and one departmental store | Daily billing on the first POS; ≥ 95% billing share; first customer validation of price and scope |
+| Beta | Oct–Dec 2027 (M11) | Ten to fifteen shops in at least two towns | Retail segments | Full product under real load; onboarding automation measured |
 | Retail launch | From 01012028 (R1) | Tamil Nadu | Direct plus first partners | First paying cohort; partner programme live |
 | Restaurant launch | From 01072028 (R2) | Tamil Nadu cities and towns | Direct plus partners | Restaurants, cafes, bakeries |
 | Hotel launch | From 01012029 (R3) | Tamil Nadu tourist and business towns | Partners and direct | Lodges and small hotels |
 | India | 2029 onwards (R4) | Other States by language readiness | Partners | Open sign-up |
+
+Self-service sign-up exists from the first version of the entry site at `one.webshopify.in` (OD-022, OD-023): a shop can start a 5-day demo without talking to anyone. When that opens to the public, and whether alpha and beta are by invitation, is OD-025.
 
 ## 2. Channels
 
@@ -36,6 +38,8 @@ Partner terms (commission rate, exclusivity, support duties, training) are OD-00
 5. Website publishing and domain connection (guided flow; under ten minutes with the guide, measured in M08).
 6. Paid subscription and ongoing support (WhatsApp support in Tamil and English; hours published).
 7. Additional modules, counters and branches as the business grows.
+
+Since OD-023 steps 2 and 3 can also be self-service: the shop starts a 5-day demo at `one.webshopify.in` and imports its own product list. The assisted path stays for shops that want it. Step 6 happens on the plan page inside the product once prices and the payment partner are approved (OD-007, OD-009).
 
 Target onboarding effort by R1 GA: under one hour of human time for a Lite shop, under two hours for a Retail store (Pricing-Strategy §4 depends on it).
 

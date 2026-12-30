@@ -1,6 +1,6 @@
 # Business Model
 
-Status: Draft for founder review (G04) · Owner: Founder · Last updated: 2026-12-29
+Status: Draft for founder review (G04) · Owner: Founder · Last updated: 2026-12-30
 
 ## 1. Summary
 
@@ -54,6 +54,7 @@ The December 2026 draft's simulator (185 subscriptions, ₹1,09,815 monthly recu
 | Metric | Why | Target set at |
 | --- | --- | --- |
 | Paying outlets, by plan | Revenue base | G04 (first year), G11 |
+| Demo accounts started and the share that become paying | Whether the 5-day demo sells the product (OD-023) | G04, G11 |
 | Monthly recurring revenue and its growth | Health | G11 |
 | Contribution per subscriber | Entry-plan viability | G04 |
 | Support hours per subscriber per month | The cost driver | G04 |

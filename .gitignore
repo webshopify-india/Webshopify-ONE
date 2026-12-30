@@ -25,8 +25,33 @@ node_modules/
 # Secrets are never committed
 .env
 .env.*
+# The example lists every setting with development placeholders only; it is tracked.
+!.env.example
 *.pem
 *.key
 
 # Filled interview captures, signed pilot letters and competitor-trial screenshots: personal and confidential, never published
 Docs/Research/Interview-Kit/private/
+
+# Filled interview captures, signed pilot letters and competitor-trial screenshots: personal and confidential, never published
+Docs/Research/Interview-Kit/private/
+
+# Nx workspace, builds and test outputs
+dist/
+tmp/
+out-tsc/
+.nx/cache/
+.nx/workspace-data/
+.angular/
+test-output/
+playwright-report/
+coverage/
+*.timestamp-*.mjs
+vite.config.*.timestamp*
+vitest.config.*.timestamp*
+.cursor/rules/nx-rules.mdc
+.github/instructions/nx.instructions.md
+.vitest
+
+# Local database backups (scripts/db/backup.mjs); never committed
+backups/

@@ -6,9 +6,9 @@ This repository defines and later builds **Webshopify One**, Webshopify India's 
 
 A subscription platform that gives a shop, restaurant or small hotel its own website, an offline-capable billing counter with GST invoices, stock and labels, customers and kadan (credit), purchases, accounts, and later staff, marketing and an AI assistant, in Tamil and English first. Business outcome first, technology second. Retail first (maligai kadai and departmental stores, single counter), then restaurants, then hotels.
 
-## Current stage and the one rule that matters most
+## Current stage and the rule that matters most
 
-Stage: **M00 Product Discovery**. **No application code is written before gate G10** (founder approval to begin production development, planned 2027-03-31). Until then the repository holds research, requirements, architecture, design and plans. Repository automation under `scripts/` is allowed.
+Stage: **M05 Platform Core**, with M00 discovery continuing opportunistically. Production development was authorised by **OD-019 on 2026-12-29**; application code lives under `apps/`, `libs/` and `infra/` in this repository. The Artifact-First documents (PRD, requirements, architecture, design system) remain the baseline: when code changes what a document describes, the document is updated in the same pull request. Gates G01–G09 remain review checkpoints on their dates.
 
 ## Sources of truth
 
@@ -32,7 +32,7 @@ If a document conflicts with an assumption drawn from older material (including 
 
 ## Files and folders
 
-Everything lives inside this project folder, under `Docs/` for documents and `scripts/` for automation. Do not keep working copies, agent outputs or research in temporary directories; save them under `Docs/Research/Raw/` or the relevant `Docs/` folder. The owner's source material in `Docs/Research & ChatGPT Chat/` and `Docs/Promotional Posters/` stays local until OD-004 approves publishing it.
+Everything lives inside this project folder: `Docs/` for documents, `scripts/` for repository automation, and `apps/`, `libs/` and `infra/` for application code and deployment (OD-019). Do not keep working copies, agent outputs or research in temporary directories; save them under `Docs/Research/Raw/` or the relevant `Docs/` folder. The owner's source material in `Docs/Research & ChatGPT Chat/` and `Docs/Promotional Posters/` stays local until OD-004 approves publishing it.
 
 ## Language and tone
 
@@ -58,7 +58,7 @@ A task is `COMPLETED` only when its acceptance criteria and verification have pa
 
 `Docs/Plan/milestones.json` is the single source for milestones, gates and dates. Change the JSON, then run `node scripts/github/sync-milestones.mjs --dry-run` and, after review, without the flag. Do not edit generated issue wording by hand; ticking checklist boxes in issues is fine.
 
-## Engineering behaviour (from G10 onwards)
+## Engineering behaviour (in force since 2026-12-29)
 
 1. Inspect the existing implementation and the ADRs before changing behaviour.
 2. Reuse the platform: restaurant and hotel modules extend the retail core; they never fork it.

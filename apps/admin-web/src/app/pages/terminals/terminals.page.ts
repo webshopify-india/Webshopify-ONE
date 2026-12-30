@@ -1,0 +1,252 @@
+import { SlicePipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { ApiError, ApiService } from '../../core/api.service';
+import { I18nService } from '../../core/i18n.service';
+
+interface Branch {
+  id: string;
+  code: string;
+  name: string;
+  nameTa: string | null;
+}
+interface Terminal {
+  id: string;
+  branchId: string;
+  code: string;
+  name: string;
+  status: 'pending' | 'active' | 'deactivated';
+  channel: string;
+  appVersion: string | null;
+  lastSyncAt: string | null;
+}
+interface Created {
+  terminal: Terminal;
+  registrationCode: string;
+  registrationExpiresAt: string;
+}
+
+@Component({
+  selector: 'ws-terminals-page',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="ws-page">
+      <header class="ws-row" style="justify-content: space-between">
+        <div>
+          <h1 class="ws-page-title">{{ t('terminals.title') }}</h1>
+          <p class="ws-page-subtitle">{{ t('terminals.subtitle') }}</p>
+        </div>
+        <button type="button" class="ws-btn ws-btn--primary" (click)="adding.set(true)" [disabled]="adding()">{{ t('terminals.add') }}</button>
+      </header>
+
+      @if (notice(); as n) {
+        <div class="ws-banner" [class.ws-banner--error]="n.kind === 'error'" [class.ws-banner--success]="n.kind === 'success'">{{ n.text }}</div>
+      }
+
+      @if (created(); as c) {
+        <section class="ws-card ws-card--dark code-card">
+          <div>
+            <span class="code-card__label">{{ t('terminals.registrationCode') }} · {{ c.terminal.name }}</span>
+            <div class="code-card__code num">{{ c.registrationCode }}</div>
+            <p class="code-card__help">{{ t('terminals.registrationHelp', { minutes: 15 }) }}</p>
+          </div>
+          <div class="ws-row">
+            <button type="button" class="ws-btn ws-btn--secondary" (click)="copy(c.registrationCode)">{{ copied() ? t('common.copied') : t('common.copy') }}</button>
+            <button type="button" class="ws-btn ws-btn--ghost code-card__close" (click)="created.set(null)">{{ t('common.close') }}</button>
+          </div>
+        </section>
+      }
+
+      @if (adding()) {
+        <form class="ws-card ws-stack" (submit)="create($event)">
+          <div class="ws-grid">
+            <div class="ws-field">
+              <label class="ws-label" for="name">{{ t('terminals.name') }}</label>
+              <input id="name" class="ws-input" [value]="name()" (input)="name.set(value($event))" maxlength="80" required />
+            </div>
+            <div class="ws-field">
+              <label class="ws-label" for="code">{{ t('terminals.code') }}</label>
+              <input id="code" class="ws-input num" [value]="code()" (input)="code.set(value($event).toUpperCase())" maxlength="8" style="text-transform: uppercase" required />
+              <span class="ws-help">{{ t('terminals.codeHelp') }}</span>
+            </div>
+            <div class="ws-field">
+              <label class="ws-label" for="branch">{{ t('terminals.branch') }}</label>
+              <select id="branch" class="ws-select" (change)="branchId.set(value($event))">
+                @for (b of branches(); track b.id) {
+                  <option [value]="b.id" [selected]="b.id === branchId()">{{ branchName(b) }}</option>
+                }
+              </select>
+            </div>
+          </div>
+          <div class="ws-row">
+            <button type="submit" class="ws-btn ws-btn--primary" [disabled]="busy() || !name() || !code() || !branchId()">{{ busy() ? t('common.loading') : t('common.create') }}</button>
+            <button type="button" class="ws-btn ws-btn--ghost" (click)="adding.set(false)">{{ t('common.cancel') }}</button>
+          </div>
+        </form>
+      }
+
+      <div class="ws-table-wrap">
+        <table class="ws-table">
+          <thead>
+            <tr>
+              <th scope="col">{{ t('terminals.name') }}</th>
+              <th scope="col">{{ t('terminals.code') }}</th>
+              <th scope="col" class="hide-sm">{{ t('terminals.branch') }}</th>
+              <th scope="col">{{ t('terminals.status') }}</th>
+              <th scope="col" class="hide-sm">{{ t('terminals.lastSync') }}</th>
+              <th scope="col"><span class="visually-hidden">{{ t('terminals.deactivate') }}</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of terminals(); track row.id) {
+              <tr>
+                <td><strong>{{ row.name }}</strong></td>
+                <td class="num">{{ row.code }}</td>
+                <td class="hide-sm">{{ branchNameOf(row.branchId) }}</td>
+                <td>
+                  <span class="ws-pill" [class.ws-pill--online]="row.status === 'active'" [class.ws-pill--pending]="row.status === 'pending'" [class.ws-pill--muted]="row.status === 'deactivated'">
+                    {{ t('terminals.status.' + row.status) }}
+                  </span>
+                </td>
+                <td class="num hide-sm">{{ row.lastSyncAt ? (row.lastSyncAt | slice: 0 : 16) : t('terminals.never') }}</td>
+                <td class="is-numeric">
+                  @if (row.status !== 'deactivated') {
+                    @if (deactivating() === row.id) {
+                      <form class="ws-row" (submit)="deactivate($event, row)">
+                        <input class="ws-input" [attr.aria-label]="t('terminals.deactivateReason')" [placeholder]="t('terminals.deactivateReason')" [value]="reason()" (input)="reason.set(value($event))" maxlength="300" />
+                        <button type="submit" class="ws-btn ws-btn--danger" [disabled]="busy()">{{ t('terminals.deactivate') }}</button>
+                        <button type="button" class="ws-btn ws-btn--ghost" (click)="deactivating.set(null)">{{ t('common.cancel') }}</button>
+                      </form>
+                    } @else {
+                      <button type="button" class="ws-btn ws-btn--ghost" (click)="askDeactivate(row.id)">{{ t('terminals.deactivate') }}</button>
+                    }
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="6" class="empty">{{ loading() ? t('common.loading') : t('terminals.empty') }}</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (deactivating()) { <p class="ws-help">{{ t('terminals.deactivateConfirm') }}</p> }
+    </div>
+  `,
+  imports: [SlicePipe],
+  styles: `
+    .code-card { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
+    .code-card__label { font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+    .code-card__code { font-family: var(--font-mono); font-size: 40px; line-height: 48px; font-weight: 600; letter-spacing: 0.08em; }
+    .code-card__help { font-size: 14px; line-height: 20px; color: #a3b0bd; max-width: 560px; }
+    .code-card__close { color: var(--ink-inverse); }
+    .empty { text-align: center; color: var(--ink-subtle); padding: var(--space-8) var(--space-4); }
+  `,
+})
+export class TerminalsPage implements OnInit {
+  protected readonly i18n = inject(I18nService);
+  private readonly api = inject(ApiService);
+
+  protected readonly branches = signal<Branch[]>([]);
+  protected readonly terminals = signal<Terminal[]>([]);
+  protected readonly loading = signal(true);
+  protected readonly busy = signal(false);
+  protected readonly adding = signal(false);
+  protected readonly created = signal<Created | null>(null);
+  protected readonly copied = signal(false);
+  protected readonly notice = signal<{ kind: 'error' | 'success'; text: string } | null>(null);
+  protected readonly deactivating = signal<string | null>(null);
+  protected readonly name = signal('');
+  protected readonly code = signal('');
+  protected readonly branchId = signal('');
+  protected readonly reason = signal('');
+
+  protected t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
+  protected value(event: Event): string {
+    return (event.target as HTMLInputElement | HTMLSelectElement).value;
+  }
+  protected branchName(b: Branch): string {
+    return this.i18n.lang() === 'ta' && b.nameTa ? b.nameTa : b.name;
+  }
+  protected branchNameOf(id: string): string {
+    const b = this.branches().find((x) => x.id === id);
+    return b ? this.branchName(b) : '';
+  }
+
+  async ngOnInit(): Promise<void> {
+    await this.refresh();
+  }
+
+  private async refresh(): Promise<void> {
+    this.loading.set(true);
+    try {
+      const [current, list] = await Promise.all([
+        this.api.get<{ branches: Branch[] }>('/organisations/current'),
+        this.api.get<Terminal[]>('/terminals'),
+      ]);
+      this.branches.set(current.branches);
+      this.terminals.set(list);
+      if (!this.branchId() && current.branches[0]) this.branchId.set(current.branches[0].id);
+    } catch (error) {
+      this.notice.set({ kind: 'error', text: this.messageFor(error) });
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  protected async create(event: Event): Promise<void> {
+    event.preventDefault();
+    this.busy.set(true);
+    this.notice.set(null);
+    try {
+      const created = await this.api.post<Created>('/terminals', { branchId: this.branchId(), code: this.code(), name: this.name() });
+      this.created.set(created);
+      this.copied.set(false);
+      this.adding.set(false);
+      this.name.set('');
+      this.code.set('');
+      this.notice.set({ kind: 'success', text: this.t('terminals.created') });
+      await this.refresh();
+    } catch (error) {
+      this.notice.set({ kind: 'error', text: error instanceof ApiError && error.status === 409 ? this.t('terminals.limitReached') : this.messageFor(error) });
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected askDeactivate(id: string): void {
+    this.reason.set('');
+    this.deactivating.set(id);
+  }
+
+  protected async deactivate(event: Event, row: Terminal): Promise<void> {
+    event.preventDefault();
+    this.busy.set(true);
+    try {
+      await this.api.post(`/terminals/${row.id}/deactivate`, { reason: this.reason() || undefined });
+      this.deactivating.set(null);
+      await this.refresh();
+    } catch (error) {
+      this.notice.set({ kind: 'error', text: this.messageFor(error) });
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected async copy(text: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(text);
+      this.copied.set(true);
+    } catch {
+      this.copied.set(false);
+    }
+  }
+
+  private messageFor(error: unknown): string {
+    if (error instanceof ApiError) {
+      if (error.code === 'ACCOUNT_READ_ONLY') return this.t('account.readOnlyAction');
+      if (error.status === 0) return this.t('errors.network');
+      if (error.errors.length) return error.errors.map((e) => `${e.field}: ${e.message}`).join(' · ');
+      if (error.message) return error.message;
+    }
+    return this.t('errors.generic');
+  }
+}

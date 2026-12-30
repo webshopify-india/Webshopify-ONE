@@ -68,7 +68,7 @@ Choose Electron unless Tauri meets every pass threshold and at least one of: mem
 - `Docs/Research/Technology-Benchmark-Report.md` with raw numbers, machine specifications, screenshots of receipts, and defects found
 - `Docs/Research/Hardware-Compatibility.md` updated with tested models and results
 - `Docs/Architecture/Decisions/ADR-002-desktop-runtime.md`
-- Prototype source kept in a separate private repository until G10; this repository holds no application code before then
+- Prototype source lives wherever the technical lead decides (this repository now holds application code under OD-019, or a separate folder); the benchmark build is not product code and ADR-002 stays provisional until G06
 
 ## 8. Timeline
 
