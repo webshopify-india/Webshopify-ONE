@@ -79,7 +79,7 @@ A person who works at one open branch sees no choice and no mention of branches:
 - **A reorder level belongs to the item, not to the branch.** A branch that does not keep an item shows it as "low" when the item has a reorder level (ISS-054).
 - **A supplier's account is the shop's.** Someone limited to one branch who may see purchases sees the whole account with each supplier, amounts of other branches' bills included, though not those bills.
 - **The list of people is the shop's.** A manager limited to a branch sees the names of everyone with access, and can change only the people of their own branches.
-- **Lowering a plan below the number of open branches** is not handled here: the branches stay open and no further one can be added. What a change of plan does to them is not decided; it is a question for the owner when paid plans open (WSO-029).
+- **Lowering a plan below the number of open branches** is not handled here: the branches stay open and no further one can be added. What a change of plan does to them is not decided (OD-031).
 - **No "all branches" view** on the stock and purchase screens. The API gives one (a list without a branch) to whoever may see every branch; the screens always name the working branch.
 - **Moving stock between branches** is two entries by hand until transfers exist (WSO-041).
 - **A counter's code** may be up to eight characters today, while the bill number has room for two (ISS-056). The series is settled when the counter is built.
@@ -101,4 +101,4 @@ A person who works at one open branch sees no choice and no mention of branches:
 - The M05 item "branch-scoped access" is now true of the application's API, not only of the counter's PIN.
 - Every new route that reads or writes something kept by branch must ask `BranchAccessService`. The API scenario for branches lists the routes that exist and fails when one of them stops asking; a new route has to be added to it.
 - Three things are the database's own: a branch is never deleted, a closed branch says when, and prefixes do not read alike.
-- For the owner to confirm: that a closed branch does not count towards the plan (point 3), and the two acceptance criteria added with this decision (AC-ADMIN-013, AC-ADMIN-014).
+- For the owner: whether a closed branch should count towards the plan (point 3) and what a smaller plan does to a shop's branches (OD-031), and the two acceptance criteria added with this decision (AC-ADMIN-013, AC-ADMIN-014).
