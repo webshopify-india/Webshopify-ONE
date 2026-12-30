@@ -235,6 +235,15 @@ main:focus {
 .ws-sticker--qr .ws-sticker__detail {
   max-width: 100%;
 }
+/* The batch a label names: one line, the expiry date first. */
+.ws-sticker__batch {
+  overflow-x: clip;
+  overflow-y: visible;
+  font-size: 2mm;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .ws-qr {
   display: inline-flex;
 }

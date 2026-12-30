@@ -1618,11 +1618,50 @@ for (const lang of LANGS) {
           expect([Math.round(first.x), Math.round(first.y)]).toEqual([0, 0]);
           for (let i = 0; i < 5; i++) expect(await read(i), `QR label ${i} as printed`).toEqual([i < 3 ? 'QRCode 8901030895500' : i === 3 ? 'QRCode 0400000000015' : 'QRCode T3']);
           await page.emulateMedia({ media: 'screen' });
-          // Back to bars: the item without a barcode has no label again, and the page says why.
+
+          // ---- an item kept by batch: the label names the batch and its expiry date, in words and in the QR code ----
+          const tea = lang === 'ta' ? 'தேயிலை 250 கி' : 'Tea 250 g';
+          const expiry = new Date(Date.parse(`${new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())}T00:00:00Z`) + 10 * 86_400_000).toISOString().slice(0, 10);
+          const onLabel = `${expiry.slice(8, 10)}/${expiry.slice(5, 7)}/${expiry.slice(2, 4)}`;
+          await page.getByLabel(t('labels.addItem'), { exact: true }).fill('Tea');
+          await page.getByRole('button', { name: `${t('purchases.add')}: ${tea}`, exact: true }).click();
+          const teaRow = page.getByRole('row').filter({ hasText: tea });
+          const batch = page.getByLabel(`${t('labels.batch')}: ${tea}`, { exact: true });
+          // The batch past its date was written off and is not offered. Of those in stock the first to expire is
+          // proposed, as the stock itself is used.
+          await expect(batch.locator('option', { hasText: 'T-OLD' })).toHaveCount(0);
+          await expect(batch.locator('option', { hasText: 'T-NEW' })).toHaveCount(1);
+          await expect(batch.locator('option').first()).toHaveText(t('labels.batch.none'));
+          await expect(batch.locator('option:checked')).toHaveText(`T-NEW · ${t('labels.exp')} ${onLabel}`);
+          await expect(labels).toHaveCount(6);
+          const batchCode = `W1*8901030895494*BT-NEW*E${expiry.slice(2, 4)}${expiry.slice(5, 7)}${expiry.slice(8, 10)}`;
+          expect(await read(5)).toEqual([`QRCode ${batchCode}`]);
+          await expect(labels.nth(5)).toContainText(`${t('labels.exp')} ${onLabel} · T-NEW`);
+          // The row says word for word what the QR code holds.
+          await expect(teaRow).toContainText(t('labels.qrCarries', { code: batchCode }));
+          expect(await fits()).toEqual([]);
+          // What the QR code says of the batch is what the counter will be told.
+          const named = (await (await page.request.get(`/api/v1/catalogue/scan?code=${encodeURIComponent(batchCode)}`)).json()) as { how: string; quantity: number; price: number; batchNo: string; expiryDate: string; product: { name: string } };
+          expect([named.how, named.product.name, named.quantity, named.price, named.batchNo, named.expiryDate]).toEqual(['label', 'Tea 250 g', 1, 115, 'T-NEW', expiry]);
+          await labels.nth(5).screenshot({ path: test.info().outputPath(`43-label-qr-batch-${lang}.png`) });
+          await teaRow.screenshot({ path: test.info().outputPath(`44-labels-batch-row-${lang}.png`), scale: 'css' });
+          // Without a batch the QR code is the item's number again, and the label says nothing of a batch.
+          await batch.selectOption('');
+          expect(await read(5)).toEqual(['QRCode 8901030895494']);
+          await expect(labels.nth(5)).not.toContainText('T-NEW');
+          await batch.selectOption({ label: `T-NEW · ${t('labels.exp')} ${onLabel}` });
+          expect(await read(5)).toEqual([`QRCode ${batchCode}`]);
+
+          // Back to bars: the item without a barcode has no label again, and the page says why. A barcode has no
+          // room for a batch either, and the page says that too.
           await code.selectOption('barcode');
           await expect(sugarRow).toContainText(t('labels.noBarcode'));
-          await expect(labels).toHaveCount(4);
+          await expect(teaRow).toContainText(t('labels.batch.barcodeHint'));
+          await expect(page.getByLabel(`${t('labels.batch')}: ${tea}`, { exact: true })).toHaveCount(0);
+          await expect(labels).toHaveCount(5);
           expect(await read(0)).toEqual(['EAN13 8901030895500']);
+          expect(await read(4)).toEqual(['EAN13 8901030895494']);
+          await expect(labels.nth(4)).not.toContainText('T-NEW');
 
           // ---- from the list of products straight to the label of one item ----
           await page.getByRole('link', { name: t('nav.products'), exact: true }).click();
