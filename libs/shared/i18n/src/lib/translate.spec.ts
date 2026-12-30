@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { adminDictionaries } from './admin.dictionary';
 import { entryDictionaries } from './entry.dictionary';
-import { LANGS, formatInr, isLang, translate } from './translate';
+import { LANGS, formatInr, formatWhenInIndia, isLang, translate } from './translate';
 
 describe('translate', () => {
   it('returns the Tamil string and falls back to English for a missing key', () => {
@@ -56,6 +56,15 @@ describe('entry dictionary', () => {
       expect(entryDictionaries.en[key], key).toMatch(/5/);
       expect(entryDictionaries.ta[key], key).toMatch(/5/);
     }
+  });
+});
+
+describe('formatWhenInIndia', () => {
+  it('shows a moment on the shop’s clock, whatever clock the device keeps', () => {
+    // A quarter to seven in the evening in London is a quarter past midnight, the next day, in India.
+    expect(formatWhenInIndia('2026-12-30T18:45:00.000Z')).toBe('2026-12-31 00:15');
+    expect(formatWhenInIndia(new Date('2027-04-01T03:30:59Z'))).toBe('2027-04-01 09:00');
+    expect(formatWhenInIndia('not a date')).toBe('');
   });
 });
 

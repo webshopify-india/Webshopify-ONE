@@ -684,4 +684,394 @@ describe.skipIf(!hasDb)('API end to end', () => {
     expect(verifiedAgain.status).toBe(200);
     expect((verifiedAgain.json['user'] as Json)['preferredLanguage']).toBe('ta');
   });
+
+  it('buys from suppliers: a bill is received into stock with batch and cost, returns reverse it, and dues always add up (AC-PUR-001 to 003)', async () => {
+    const owner = await signIn(`7${suffix}7`);
+    const auth = { authorization: `Bearer ${owner.token}` };
+    const created = await call('POST', '/organisations', { legalName: 'Anbu Stores', tradeName: 'Anbu Stores', gstScheme: 'regular', gstin: '33PQRST5678K1Z2', stateCode: '33', ownerName: 'Anbu' }, auth);
+    expect(created.status).toBe(201);
+    const orgId = (created.json['organisation'] as Json)['id'] as string;
+    const branchId = ((await call('GET', '/organisations/current', undefined, auth)).json['branches'] as Json[])[0]['id'] as string;
+    const rice = (await call('POST', '/catalogue/products', { name: 'Ponni Rice', name_ta: 'பொன்னி அரிசி', unit: 'kg', tax_class: '5%', hsn: '1006', selling_price: 62.5, is_loose: true }, auth)).json;
+    const soap = (await call('POST', '/catalogue/products', { name: 'Bath Soap 100 g', name_ta: 'குளியல் சோப்பு 100 கி', tax_class: '18%', selling_price: 30 }, auth)).json;
+    const riceVariant = (rice['variant'] as Json)['id'] as string;
+    const soapVariant = (soap['variant'] as Json)['id'] as string;
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+    const post = (url: string, body: Json, headers = auth) => call('POST', `/purchases${url}`, body, headers);
+    const onHand = async (variantId: string) => ((await call('GET', `/inventory/levels?branchId=${branchId}`, undefined, auth)).json as unknown as Json[]).find((r) => r['variantId'] === variantId)?.['onHand'];
+    const dues = async (supplierId: string) => ((await call('GET', '/purchases/suppliers', undefined, auth)).json as unknown as Json[]).find((r) => r['id'] === supplierId)?.['dues'];
+
+    // ---- suppliers: one in the State, one outside it, one unregistered ----
+    const balaji = await post('/suppliers', { name: 'Sri Balaji Agencies', nameTa: 'ஸ்ரீ பாலாஜி ஏஜென்சீஸ்', phone: '044 2345 6789', gstin: '33aabcb1234d1z9', paymentTermsDays: 15, openingBalance: 1000 });
+    expect(balaji.status).toBe(201);
+    expect(balaji.json).toMatchObject({ gstin: '33AABCB1234D1Z9', gstScheme: 'regular', stateCode: '33', paymentTermsDays: 15, dues: 1000 });
+    const balajiId = balaji.json['id'] as string;
+    const kerala = await post('/suppliers', { name: 'Kerala Spices', gstin: '32AAACK4321E1Z7' });
+    expect(kerala.json).toMatchObject({ stateCode: '32', gstScheme: 'regular', dues: 0 });
+    const farmer = await post('/suppliers', { name: 'Local Farmer', phone: '9876501234' });
+    expect(farmer.json).toMatchObject({ gstScheme: 'unregistered', stateCode: '33', gstin: null });
+    expect((await post('/suppliers', { name: 'sri balaji agencies' })).json['code']).toBe('SUPPLIER_EXISTS');
+    expect((await post('/suppliers', { name: 'Other', gstin: '33AABCB1234D1Z9' })).json['code']).toBe('GSTIN_EXISTS');
+    expect(((await post('/suppliers', { name: 'Bad', gstin: 'NOTAGSTIN' })).json['errors'] as Json[]).map((e) => e['field'])).toContain('gstin');
+    expect(((await post('/suppliers', { name: 'Bad', gstScheme: 'regular' })).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['gstin']);
+    expect(((await post('/suppliers', { name: 'Bad', gstin: '33AABCB9999D1Z9', stateCode: '29' })).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['stateCode']);
+    const renamed = await call('PATCH', `/purchases/suppliers/${farmer.json['id']}`, { paymentTermsDays: 7, phone: '9876501235' }, auth);
+    expect(renamed.json).toMatchObject({ name: 'Local Farmer', paymentTermsDays: 7, phone: '9876501235' });
+
+    // ---- what a bill would come to, without writing anything ----
+    const lines = [
+      { variantId: riceVariant, qty: 10, unitCost: 52.5, batchNo: 'R-01', expiryDate: '2028-06-30' },
+      { variantId: soapVariant, qty: 24, unitCost: 20, discount: 12 },
+    ];
+    const preview = await post('/bills/preview', { branchId, supplierId: balajiId, billDate: today, roundOff: 0.5, lines });
+    expect(preview.status).toBe(200);
+    expect(preview.json).toMatchObject({ taxTreatment: 'gst', interState: false, grossValue: 1005, discountTotal: 12, taxableValue: 993, cgst: 55.25, sgst: 55.25, igst: 0, roundOff: 0.5, grandTotal: 1104 });
+    expect(((await call('GET', '/purchases/bills', undefined, auth)).json as unknown as Json[]).length).toBe(0);
+    expect(await onHand(riceVariant)).toBe(0);
+
+    // ---- AC-PUR-001: the bill, the stock, the batch, the cost price and the supplier's ledger, in one step ----
+    const bill = await post('/bills', { branchId, supplierId: balajiId, supplierInvoiceNo: 'INV-101', billDate: today, roundOff: 0.5, lines });
+    expect(bill.status).toBe(201);
+    const billId = bill.json['id'] as string;
+    expect(bill.json).toMatchObject({ supplierInvoiceNo: 'INV-101', taxableValue: 993, grandTotal: 1104, returnedTotal: 0 });
+    const billLines = bill.json['lines'] as Json[];
+    expect(billLines[0]).toMatchObject({ lineNo: 1, name: 'Ponni Rice', qty: 10, taxRatePercent: 5, taxableValue: 525, cgst: 13.13, sgst: 13.13, lineTotal: 551.26, stockUnitCost: 52.5, batchNo: 'R-01', expiryDate: '2028-06-30', returnableQty: 10 });
+    expect(billLines[1]).toMatchObject({ lineNo: 2, qty: 24, discount: 12, taxableValue: 468, cgst: 42.12, sgst: 42.12, lineTotal: 552.24, stockUnitCost: 19.5, batchNo: null });
+    expect(await onHand(riceVariant)).toBe(10);
+    expect(await onHand(soapVariant)).toBe(24);
+    const riceLedger = (await call('GET', `/inventory/movements?variantId=${riceVariant}&branchId=${branchId}`, undefined, auth)).json as unknown as Json[];
+    expect(riceLedger.map((m) => [m['reason'], m['qtyText'], m['refType']])).toEqual([['purchase', '+10', 'purchase_line']]);
+    // A regular taxpayer takes credit for the tax, so the item costs what the bill says before tax.
+    expect(((await call('GET', `/catalogue/products/${rice['id']}`, undefined, auth)).json['variant'] as Json)['costPrice']).toBe(52.5);
+    expect(((await call('GET', `/catalogue/products/${soap['id']}`, undefined, auth)).json['variant'] as Json)['costPrice']).toBe(19.5);
+    expect(await dues(balajiId)).toBe(2104);
+
+    // The same bill cannot be entered twice, whatever the capitals; a batch keeps its dates; nothing is half-written.
+    expect((await post('/bills', { branchId, supplierId: balajiId, supplierInvoiceNo: 'inv-101', billDate: today, lines })).json).toMatchObject({ code: 'DUPLICATE_BILL', billId });
+    const clash = await post('/bills', { branchId, supplierId: balajiId, supplierInvoiceNo: 'INV-102', billDate: today, lines: [{ variantId: soapVariant, qty: 5, unitCost: 20 }, { variantId: riceVariant, qty: 5, unitCost: 50, batchNo: 'R-01', expiryDate: '2029-01-01' }] });
+    expect(clash.status).toBe(409);
+    expect(clash.json['code']).toBe('BATCH_MISMATCH');
+    expect(await onHand(soapVariant)).toBe(24);
+    expect(((await call('GET', '/purchases/bills', undefined, auth)).json as unknown as Json[]).length).toBe(1);
+
+    // What the form must be told.
+    const refused = async (body: Json) => ((await post('/bills', { branchId, supplierId: balajiId, supplierInvoiceNo: 'X-1', billDate: today, ...body })).json['errors'] as Json[]).map((e) => e['field']);
+    expect(await refused({ lines: [{ variantId: soapVariant, qty: 1.5, unitCost: 20 }] })).toEqual(['lines.0.qty']); // pieces
+    expect(await refused({ lines: [{ variantId: soapVariant, qty: 1, unitCost: 20, discount: 20.01 }] })).toEqual(['lines.0.discount']);
+    expect(await refused({ lines: [{ variantId: orgId, qty: 1, unitCost: 20 }] })).toEqual(['lines.0.variantId']);
+    expect(await refused({ lines: [{ variantId: soapVariant, qty: 1, unitCost: 20, expiryDate: '2028-01-01' }] })).toEqual(['lines.0.batchNo']);
+    expect(await refused({ billDate: '2999-01-01', lines })).toEqual(['billDate']);
+    expect(await refused({ lines: [] })).toEqual(['lines']);
+    expect(await refused({ supplierInvoiceNo: '', lines })).toEqual(['supplierInvoiceNo']);
+
+    // ---- another State: IGST. An unregistered supplier: no tax lines. Prices that already hold the tax. ----
+    const fromKerala = await post('/bills', { branchId, supplierId: kerala.json['id'], supplierInvoiceNo: 'K/77', billDate: today, lines: [{ variantId: soapVariant, qty: 10, unitCost: 20 }] });
+    expect(fromKerala.json).toMatchObject({ interState: true, taxableValue: 200, cgst: 0, sgst: 0, igst: 36, grandTotal: 236 });
+    const fromFarmer = await post('/bills', { branchId, supplierId: farmer.json['id'], supplierInvoiceNo: '12', billDate: today, lines: [{ variantId: riceVariant, qty: 20, unitCost: 48 }] });
+    expect(fromFarmer.json).toMatchObject({ taxTreatment: 'none', taxableValue: 960, cgst: 0, sgst: 0, igst: 0, grandTotal: 960 });
+    expect(((await post('/bills', { branchId, supplierId: farmer.json['id'], supplierInvoiceNo: '13', billDate: today, taxTreatment: 'gst', lines: [{ variantId: riceVariant, qty: 1, unitCost: 48 }] })).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['taxTreatment']);
+    const inclusive = await post('/bills', { branchId, supplierId: balajiId, supplierInvoiceNo: 'INV-103', billDate: today, pricesIncludeTax: true, lines: [{ variantId: riceVariant, qty: 2, unitCost: 105 }] });
+    expect(inclusive.json).toMatchObject({ pricesIncludeTax: true, taxableValue: 200, cgst: 5, sgst: 5, grandTotal: 210 });
+    expect(await onHand(riceVariant)).toBe(32);
+    expect(await onHand(soapVariant)).toBe(34);
+    expect(await dues(balajiId)).toBe(2314);
+
+    // ---- AC-PUR-002: a return takes the stock back out and tells the supplier's ledger which bill it belongs to ----
+    const riceLineId = billLines[0]['id'] as string;
+    const soapLineId = billLines[1]['id'] as string;
+    const back = await post(`/bills/${billId}/returns`, { returnDate: today, reference: 'DN-1', reason: 'Damp bags', lines: [{ lineId: riceLineId, qty: 4 }] });
+    expect(back.status).toBe(201);
+    expect(back.json).toMatchObject({ returnedTotal: 220.5 });
+    expect((back.json['lines'] as Json[])[0]).toMatchObject({ returnedQty: 4, returnableQty: 6 });
+    expect((back.json['returns'] as Json[])[0]).toMatchObject({ reference: 'DN-1', reason: 'Damp bags', total: 220.5 });
+    expect(await onHand(riceVariant)).toBe(28);
+    expect(await dues(balajiId)).toBe(2093.5);
+    const afterReturn = (await call('GET', `/inventory/movements?variantId=${riceVariant}&branchId=${branchId}`, undefined, auth)).json as unknown as Json[];
+    expect([afterReturn[0]['reason'], afterReturn[0]['qtyText'], afterReturn[0]['refType'], afterReturn[0]['note']]).toEqual(['purchase_return', '−4', 'purchase_return_line', 'Damp bags']);
+    const statement = (await call('GET', `/purchases/suppliers/${balajiId}/ledger`, undefined, auth)).json;
+    const entries = statement['entries'] as Json[];
+    expect(entries.map((e) => [e['type'], e['amount'], e['balance']])).toEqual([
+      ['opening', 1000, 1000],
+      ['bill', 1104, 2104],
+      ['bill', 210, 2314],
+      ['return', -220.5, 2093.5],
+    ]);
+    expect(entries[3]).toMatchObject({ refType: 'purchase_return', refId: (back.json['returns'] as Json[])[0]['id'], note: 'DN-1' });
+    expect(entries[1]).toMatchObject({ refType: 'purchase_bill', refId: billId, note: 'INV-101' });
+    // More than is left is refused; the rest goes back and the two parts add up to the line exactly.
+    expect(((await post(`/bills/${billId}/returns`, { lines: [{ lineId: riceLineId, qty: 6.001 }] })).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['lines.0.qty']);
+    expect(((await post(`/bills/${billId}/returns`, { lines: [{ lineId: riceLineId, qty: 1 }, { lineId: riceLineId, qty: 1 }] })).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['lines.1.lineId']);
+    const rest = await post(`/bills/${billId}/returns`, { lines: [{ lineId: riceLineId, qty: 6 }] });
+    expect(rest.json).toMatchObject({ returnedTotal: 551.26 });
+    expect((rest.json['lines'] as Json[])[0]).toMatchObject({ returnedQty: 10, returnableQty: 0 });
+    expect(await dues(balajiId)).toBe(1762.74);
+
+    // A shop that blocks negative stock cannot send back what is no longer on the shelf.
+    expect((await call('POST', '/inventory/adjustments', { branchId, variantId: soapVariant, reason: 'wastage', quantity: 30 }, auth)).json).toMatchObject({ onHand: 4 });
+    expect((await call('PUT', '/settings/inventory.negative_stock', { value: 'block' }, auth)).status).toBe(200);
+    expect((await post(`/bills/${billId}/returns`, { lines: [{ lineId: soapLineId, qty: 5 }] })).json['code']).toBe('NEGATIVE_STOCK');
+    expect((await post(`/bills/${billId}/returns`, { lines: [{ lineId: soapLineId, qty: 4 }] })).status).toBe(201);
+    expect(await onHand(soapVariant)).toBe(0);
+
+    // ---- AC-PUR-003: payments; what is owed is always bills minus payments and returns (plus the opening balance) ----
+    const pay = (supplierId: string, body: Json, headers = auth) => post(`/suppliers/${supplierId}/payments`, body, headers);
+    expect((await pay(balajiId, { amount: 500, mode: 'cash', reference: 'Receipt 88' })).json).toMatchObject({ amount: 500 });
+    expect(((await pay(balajiId, { amount: 0, mode: 'cash' })).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['amount']);
+    expect(((await pay(balajiId, { amount: 10, mode: 'barter' })).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['mode']);
+    expect(((await pay(balajiId, { amount: 10, mode: 'upi', billId: fromKerala.json['id'] })).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['billId']);
+    expect((await pay(balajiId, { amount: 300.25, mode: 'upi', billId })).status).toBe(201);
+    const soapBack = ((await call('GET', `/purchases/bills/${billId}`, undefined, auth)).json['returnedTotal'] as number) - 551.26;
+    const final = (await call('GET', `/purchases/suppliers/${balajiId}/ledger`, undefined, auth)).json;
+    const byType = (type: string) => (final['entries'] as Json[]).filter((e) => e['type'] === type).reduce((sum, e) => sum + Math.round((e['amount'] as number) * 100), 0);
+    expect(byType('bill')).toBe(110400 + 21000);
+    expect(byType('payment')).toBe(-80025);
+    expect(byType('return')).toBe(-Math.round((551.26 + soapBack) * 100));
+    expect(Math.round((final['dues'] as number) * 100)).toBe(byType('opening') + byType('bill') + byType('payment') + byType('return'));
+    expect(await dues(balajiId)).toBe(final['dues']);
+    // Paying more than is owed leaves an advance with the supplier.
+    expect((await pay(farmer.json['id'] as string, { amount: 1000, mode: 'cash' })).json).toMatchObject({ dues: -40 });
+
+    // ---- who may do what ----
+    const invite = async (phone: string, role: string) => {
+      expect((await call('POST', '/users', { name: role, phone, role }, auth)).status).toBe(201);
+      return { authorization: `Bearer ${(await signIn(phone)).token}`, 'x-org-id': orgId };
+    };
+    const manager = await invite(`7${suffix}1`, 'manager');
+    const accountant = await invite(`7${suffix}2`, 'accountant');
+    const cashier = await invite(`7${suffix}3`, 'cashier');
+    expect((await post('/bills', { branchId, supplierId: balajiId, supplierInvoiceNo: 'INV-104', billDate: today, lines: [{ variantId: soapVariant, qty: 6, unitCost: 21 }] }, manager)).status).toBe(201);
+    expect((await pay(balajiId, { amount: 1, mode: 'cash' }, manager)).status).toBe(201);
+    expect((await call('GET', '/purchases/bills', undefined, accountant)).status).toBe(200);
+    expect((await call('GET', `/purchases/suppliers/${balajiId}/ledger`, undefined, accountant)).status).toBe(200);
+    expect((await post('/bills', { branchId, supplierId: balajiId, supplierInvoiceNo: 'INV-105', billDate: today, lines: [{ variantId: soapVariant, qty: 1, unitCost: 21 }] }, accountant)).status).toBe(403);
+    expect((await post('/suppliers', { name: 'Nope' }, accountant)).status).toBe(403);
+    expect((await pay(balajiId, { amount: 1, mode: 'cash' }, accountant)).status).toBe(403);
+    expect((await call('GET', '/purchases/suppliers', undefined, cashier)).status).toBe(403);
+    expect((await call('GET', `/purchases/bills/${billId}`, undefined, cashier)).status).toBe(403);
+
+    // ---- another shop sees none of it; history cannot be edited; every step is in the audit log ----
+    const other = await signIn(`8${suffix}7`);
+    const authOther = { authorization: `Bearer ${other.token}` };
+    expect((await call('POST', '/organisations', { legalName: 'Next Door Stores', tradeName: 'Next Door Stores', gstScheme: 'unregistered' }, authOther)).status).toBe(201);
+    expect((await call('GET', `/purchases/bills/${billId}`, undefined, authOther)).status).toBe(404);
+    expect((await call('GET', `/purchases/suppliers/${balajiId}/ledger`, undefined, authOther)).status).toBe(404);
+    expect(((await call('GET', '/purchases/suppliers', undefined, authOther)).json as unknown as Json[]).length).toBe(0);
+    expect((await call('POST', `/purchases/bills/${billId}/returns`, { lines: [{ lineId: soapLineId, qty: 1 }] }, authOther)).status).toBe(404);
+    const handle = createDb(process.env['DATABASE_URL'] as string, { max: 1 });
+    try {
+      const inOrg = <T>(run: Parameters<typeof withTenant<T>>[2]) => withTenant(handle.db, { orgId }, run);
+      await expect(inOrg((tx) => tx.execute(sql`UPDATE purchase.purchase_bill SET grand_total = 1 WHERE id = ${billId}`))).rejects.toThrow();
+      await expect(inOrg((tx) => tx.execute(sql`DELETE FROM purchase.purchase_line WHERE bill_id = ${billId}`))).rejects.toThrow();
+      await expect(inOrg((tx) => tx.execute(sql`UPDATE purchase.supplier_ledger_entry SET amount = 1 WHERE supplier_id = ${balajiId}`))).rejects.toThrow();
+      await expect(inOrg((tx) => tx.execute(sql`DELETE FROM purchase.supplier_payment WHERE supplier_id = ${balajiId}`))).rejects.toThrow();
+      await expect(inOrg((tx) => tx.execute(sql`DELETE FROM purchase.supplier WHERE id = ${balajiId}`))).rejects.toThrow();
+      const keys = (await inOrg((tx) => tx.select({ entity: auditLog.entity, action: auditLog.action }).from(auditLog).where(eq(auditLog.orgId, orgId)))).map((r) => `${r.entity}:${r.action}`);
+      for (const key of ['supplier:create', 'supplier:update', 'purchase_bill:receive', 'purchase_return:create', 'supplier_payment:create']) expect(keys).toContain(key);
+      // The stock ledger and the on-hand agree, item by item, after everything above.
+      const drift = await inOrg((tx) =>
+        tx.execute(sql`SELECT s.variant_id FROM inventory.stock_snapshot s JOIN (SELECT location_id, variant_id, sum(qty_delta) AS total FROM inventory.stock_movement GROUP BY 1, 2) m USING (location_id, variant_id) WHERE s.qty_on_hand <> m.total`),
+      );
+      expect(drift.rows).toEqual([]);
+    } finally {
+      await handle.close();
+    }
+  }, 60_000);
+
+  it('counts the tax as cost in a shop that cannot take credit for it (ADR-015)', async () => {
+    const owner = await signIn(`7${suffix}8`);
+    const auth = { authorization: `Bearer ${owner.token}` };
+    expect((await call('POST', '/organisations', { legalName: 'Kani Stores', tradeName: 'Kani Stores', gstScheme: 'unregistered' }, auth)).status).toBe(201);
+    const branchId = ((await call('GET', '/organisations/current', undefined, auth)).json['branches'] as Json[])[0]['id'] as string;
+    const soap = (await call('POST', '/catalogue/products', { name: 'Bath Soap 100 g', tax_class: '18%', selling_price: 150 }, auth)).json;
+    const supplier = (await call('POST', '/purchases/suppliers', { name: 'Sri Balaji Agencies', gstin: '33AABCB1234D1Z9' }, auth)).json;
+    const bill = await call('POST', '/purchases/bills', { branchId, supplierId: supplier['id'], supplierInvoiceNo: 'INV-900', lines: [{ variantId: (soap['variant'] as Json)['id'], qty: 10, unitCost: 100 }] }, auth);
+    expect(bill.status).toBe(201);
+    expect(bill.json).toMatchObject({ taxableValue: 1000, cgst: 90, sgst: 90, grandTotal: 1180 });
+    expect((bill.json['lines'] as Json[])[0]).toMatchObject({ stockUnitCost: 118 });
+    expect(((await call('GET', `/catalogue/products/${soap['id']}`, undefined, auth)).json['variant'] as Json)['costPrice']).toBe(118);
+  });
+
+  it('puts mistakes right without editing history: a wrong bill is cancelled and entered again, a wrong balance is corrected, and two people saving at once get a plain answer (ADR-015)', async () => {
+    const owner = await signIn(`7${suffix}9`);
+    const auth = { authorization: `Bearer ${owner.token}` };
+    const created = await call('POST', '/organisations', { legalName: 'Selvam Stores', tradeName: 'Selvam Stores', gstScheme: 'regular', gstin: '33LMNOP4321Q1Z6', stateCode: '33', ownerName: 'Selvam' }, auth);
+    expect(created.status).toBe(201);
+    const orgId = (created.json['organisation'] as Json)['id'] as string;
+    const branchId = ((await call('GET', '/organisations/current', undefined, auth)).json['branches'] as Json[])[0]['id'] as string;
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+    const post = (url: string, body: Json, headers = auth) => call('POST', `/purchases${url}`, body, headers);
+    const oil = (await call('POST', '/catalogue/products', { name: 'Gingelly Oil 1 L', name_ta: 'நல்லெண்ணெய் 1 லி', tax_class: '5%', selling_price: 320, cost_price: 250 }, auth)).json;
+    const oilVariant = (oil['variant'] as Json)['id'] as string;
+    const onHand = async () => ((await call('GET', `/inventory/levels?branchId=${branchId}`, undefined, auth)).json as unknown as Json[]).find((r) => r['variantId'] === oilVariant)?.['onHand'];
+    const cost = async () => ((await call('GET', `/catalogue/products/${oil['id']}`, undefined, auth)).json['variant'] as Json)['costPrice'];
+    const supplier = await post('/suppliers', { name: 'Sakthi Traders', gstin: '33AAGFS1234H1Z5', openingBalance: 100 });
+    expect(supplier.status).toBe(201);
+    const supplierId = supplier.json['id'] as string;
+    const dues = async () => ((await call('GET', '/purchases/suppliers', undefined, auth)).json as unknown as Json[]).find((r) => r['id'] === supplierId)?.['dues'];
+    const buy = (invoiceNo: string, qty: number, unitCost: number, extra: Json = {}, headers = auth) =>
+      post('/bills', { branchId, supplierId, supplierInvoiceNo: invoiceNo, billDate: today, lines: [{ variantId: oilVariant, qty, unitCost }], ...extra }, headers);
+    const cancel = (billId: unknown, body: Json, headers = auth) => post(`/bills/${String(billId)}/cancel`, body, headers);
+
+    // ---- a bill typed wrongly: 100 where the supplier's bill says 10 ----
+    const wrong = await buy('INV-7', 100, 260.37, { roundOff: 0.14 });
+    expect(wrong.status).toBe(201);
+    expect(wrong.json).toMatchObject({ taxableValue: 26037, roundOff: 0.14, cancelledAt: null, cancelReason: null });
+    const wrongTotal = wrong.json['grandTotal'] as number;
+    expect(await onHand()).toBe(100);
+    expect(await cost()).toBe(260.37);
+    expect(await dues()).toBe(Math.round((100 + wrongTotal) * 100) / 100);
+
+    // It cannot be cancelled without saying why.
+    expect(((await cancel(wrong.json['id'], {})).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['reason']);
+    expect(((await cancel(wrong.json['id'], { reason: 'x' })).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['reason']);
+    expect(await onHand()).toBe(100);
+
+    // Cancelled: the goods leave stock again, the cost price is what it was, the whole total (round-off too) is off the account.
+    const cancelled = await cancel(wrong.json['id'], { reason: 'Typed 100 for 10' });
+    expect(cancelled.status).toBe(200);
+    expect(cancelled.json).toMatchObject({ id: wrong.json['id'], cancelReason: 'Typed 100 for 10', cancelledBy: 'Selvam', grandTotal: wrongTotal });
+    expect(cancelled.json['cancelledAt']).toBeTruthy();
+    expect((cancelled.json['lines'] as Json[])[0]).toMatchObject({ qty: 100, returnedQty: 0, returnableQty: 0 });
+    expect(await onHand()).toBe(0);
+    expect(await cost()).toBe(250);
+    expect(await dues()).toBe(100);
+    const moves = (await call('GET', `/inventory/movements?variantId=${oilVariant}&branchId=${branchId}`, undefined, auth)).json as unknown as Json[];
+    expect(moves.map((m) => [m['reason'], m['qtyText'], m['refType'], m['note']])).toEqual([
+      ['purchase', '−100', 'purchase_line', 'Typed 100 for 10'],
+      ['purchase', '+100', 'purchase_line', null],
+    ]);
+    const statement = ((await call('GET', `/purchases/suppliers/${supplierId}/ledger`, undefined, auth)).json['entries'] as Json[]).map((e) => [e['type'], e['amount'], e['balance']]);
+    expect(statement).toEqual([
+      ['opening', 100, 100],
+      ['bill', wrongTotal, Math.round((100 + wrongTotal) * 100) / 100],
+      ['cancellation', -wrongTotal, 100],
+    ]);
+    // A cancelled bill stays to be read, and nothing more can be done with it.
+    expect((await call('GET', `/purchases/bills/${String(wrong.json['id'])}`, undefined, auth)).json).toMatchObject({ cancelReason: 'Typed 100 for 10' });
+    expect((await cancel(wrong.json['id'], { reason: 'Again' })).json['code']).toBe('BILL_CANCELLED');
+    expect((await post(`/bills/${String(wrong.json['id'])}/returns`, { lines: [{ lineId: (wrong.json['lines'] as Json[])[0]['id'], qty: 1 }] })).json['code']).toBe('BILL_CANCELLED');
+
+    // ---- the same number, entered again as the supplier's bill really reads ----
+    const right = await buy('inv-7', 10, 260.37);
+    expect(right.status).toBe(201);
+    expect(await onHand()).toBe(10);
+    expect(await cost()).toBe(260.37);
+    expect((await buy('INV-7', 10, 260.37)).json).toMatchObject({ code: 'DUPLICATE_BILL', billId: right.json['id'] });
+    const listed = (await call('GET', '/purchases/bills', undefined, auth)).json as unknown as Json[];
+    expect(listed.map((b) => [String(b['supplierInvoiceNo']).toUpperCase(), Boolean(b['cancelledAt'])]).sort()).toEqual([
+      ['INV-7', false],
+      ['INV-7', true],
+    ]);
+
+    // Goods that really went back are a return; a bill with returns is not cancelled.
+    expect((await post(`/bills/${String(right.json['id'])}/returns`, { lines: [{ lineId: (right.json['lines'] as Json[])[0]['id'], qty: 2 }] })).status).toBe(201);
+    expect((await cancel(right.json['id'], { reason: 'Second thoughts' })).json['code']).toBe('BILL_HAS_RETURNS');
+    expect(await onHand()).toBe(8);
+
+    // A cancelled bill gives the cost price back only when it was the last to set it.
+    const earlier = await buy('INV-8', 5, 255);
+    const later = await buy('INV-9', 5, 270);
+    expect(await cost()).toBe(270);
+    expect((await cancel(earlier.json['id'], { reason: 'Entered against the wrong supplier' })).status).toBe(200);
+    expect(await cost()).toBe(270);
+    expect(await onHand()).toBe(13);
+
+    // ---- who may cancel ----
+    const invite = async (phone: string, role: string) => {
+      expect((await call('POST', '/users', { name: role, phone, role }, auth)).status).toBe(201);
+      return { authorization: `Bearer ${(await signIn(phone)).token}`, 'x-org-id': orgId };
+    };
+    const manager = await invite(`7${suffix}4`, 'manager');
+    const accountant = await invite(`7${suffix}5`, 'accountant');
+    expect((await cancel(later.json['id'], { reason: 'Not ours' }, accountant)).status).toBe(403);
+    expect((await cancel(later.json['id'], { reason: 'Not ours' }, manager)).status).toBe(200);
+    // Before INV-9 the item cost 255.
+    expect(await cost()).toBe(255);
+    expect(await onHand()).toBe(8);
+    // Another shop cannot even see the bill.
+    const outsider = { authorization: `Bearer ${(await signIn(`7${suffix}6`)).token}` };
+    expect((await call('POST', '/organisations', { legalName: 'Other Stores', tradeName: 'Other Stores', gstScheme: 'unregistered' }, outsider)).status).toBe(201);
+    expect((await cancel(right.json['id'], { reason: 'Not mine' }, outsider)).status).toBe(404);
+
+    // A shop that blocks negative stock cannot cancel a bill whose goods are already gone.
+    const sold = await buy('INV-10', 6, 262);
+    expect((await call('POST', '/inventory/adjustments', { branchId, variantId: oilVariant, reason: 'wastage', quantity: 10 }, auth)).json).toMatchObject({ onHand: 4 });
+    expect((await call('PUT', '/settings/inventory.negative_stock', { value: 'block' }, auth)).status).toBe(200);
+    expect((await cancel(sold.json['id'], { reason: 'Typed twice' })).json).toMatchObject({ code: 'NEGATIVE_STOCK', onHand: 4, after: -2 });
+    expect((await call('GET', `/purchases/bills/${String(sold.json['id'])}`, undefined, auth)).json).toMatchObject({ cancelledAt: null });
+    expect(await onHand()).toBe(4);
+
+    // ---- a balance corrected by the owner, with the reason; never by editing a row ----
+    const adjust = (body: Json, headers = auth) => post(`/suppliers/${supplierId}/adjustments`, body, headers);
+    const before = (await dues()) as number;
+    const corrected = await adjust({ amount: -50.5, note: 'Discount agreed on the phone' });
+    expect(corrected.status).toBe(201);
+    expect(corrected.json).toMatchObject({ amount: -50.5, dues: Math.round((before - 50.5) * 100) / 100 });
+    expect(((await adjust({ amount: 0, note: 'Nothing' })).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['amount']);
+    expect(((await adjust({ amount: 10 })).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['note']);
+    expect(((await adjust({ amount: 10, note: 'Tomorrow', date: '2999-01-01' })).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['date']);
+    expect((await adjust({ amount: 10, note: 'Not allowed' }, manager)).status).toBe(403);
+    expect((await adjust({ amount: 10, note: 'Not allowed' }, accountant)).status).toBe(403);
+    const ledger = (await call('GET', `/purchases/suppliers/${supplierId}/ledger`, undefined, auth)).json;
+    const entries = ledger['entries'] as Json[];
+    expect(entries[entries.length - 1]).toMatchObject({ type: 'adjustment', amount: -50.5, note: 'Discount agreed on the phone' });
+    const paise = (type: string) => entries.filter((e) => e['type'] === type).reduce((sum, e) => sum + Math.round((e['amount'] as number) * 100), 0);
+    expect(Math.round((ledger['dues'] as number) * 100)).toBe(paise('opening') + paise('bill') + paise('cancellation') + paise('return') + paise('payment') + paise('adjustment'));
+
+    // ---- two people saving at the same moment ----
+    expect((await call('PUT', '/settings/inventory.negative_stock', { value: 'allow' }, auth)).status).toBe(200);
+    const twice = await Promise.all([buy('INV-20', 3, 261), buy('INV-20', 3, 261)]);
+    expect(twice.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(twice.find((r) => r.status === 409)?.json['code']).toBe('DUPLICATE_BILL');
+    expect(await onHand()).toBe(7);
+    const sameName = await Promise.all([post('/suppliers', { name: 'Twin Traders' }), post('/suppliers', { name: 'twin traders' })]);
+    expect(sameName.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(sameName.find((r) => r.status === 409)?.json['code']).toBe('SUPPLIER_EXISTS');
+    // Two returns of 6 out of 10: the second is worked out after the first, and is refused.
+    const ten = await buy('INV-21', 10, 261);
+    const tenLine = (ten.json['lines'] as Json[])[0]['id'];
+    const both = await Promise.all([1, 2].map(() => post(`/bills/${String(ten.json['id'])}/returns`, { lines: [{ lineId: tenLine, qty: 6 }] })));
+    expect(both.map((r) => r.status).sort()).toEqual([201, 400]);
+    expect(((await call('GET', `/purchases/bills/${String(ten.json['id'])}`, undefined, auth)).json['lines'] as Json[])[0]).toMatchObject({ returnedQty: 6, returnableQty: 4 });
+    // A return and a cancellation of the same bill: one of them, never both.
+    const torn = await buy('INV-22', 4, 261);
+    const [asReturn, asCancel] = await Promise.all([
+      post(`/bills/${String(torn.json['id'])}/returns`, { lines: [{ lineId: (torn.json['lines'] as Json[])[0]['id'], qty: 1 }] }),
+      cancel(torn.json['id'], { reason: 'Entered twice' }),
+    ]);
+    expect([asReturn.status, asCancel.status]).toSatisfy((pair: number[]) => (pair[0] === 201 && pair[1] === 409) || (pair[0] === 409 && pair[1] === 200));
+    expect(asReturn.status === 201 ? asCancel.json['code'] : asReturn.json['code']).toBe(asReturn.status === 201 ? 'BILL_HAS_RETURNS' : 'BILL_CANCELLED');
+    // Two bills with the same two items in opposite order do not lock each other out.
+    const salt = (await call('POST', '/catalogue/products', { name: 'Salt 1 kg', tax_class: '5%', selling_price: 25 }, auth)).json;
+    const saltVariant = (salt['variant'] as Json)['id'] as string;
+    const crossed = await Promise.all([
+      post('/bills', { branchId, supplierId, supplierInvoiceNo: 'INV-30', billDate: today, lines: [{ variantId: oilVariant, qty: 1, unitCost: 261 }, { variantId: saltVariant, qty: 1, unitCost: 18 }] }),
+      post('/bills', { branchId, supplierId, supplierInvoiceNo: 'INV-31', billDate: today, lines: [{ variantId: saltVariant, qty: 1, unitCost: 18 }, { variantId: oilVariant, qty: 1, unitCost: 261 }] }),
+    ]);
+    expect(crossed.map((r) => r.status)).toEqual([201, 201]);
+
+    // ---- the database itself keeps a cancellation final, and the books still agree ----
+    const handle = createDb(process.env['DATABASE_URL'] as string, { max: 1 });
+    try {
+      const inOrg = <T>(run: Parameters<typeof withTenant<T>>[2]) => withTenant(handle.db, { orgId }, run);
+      await expect(inOrg((tx) => tx.execute(sql`UPDATE purchase.purchase_bill SET cancel_reason = 'Something else' WHERE id = ${wrong.json['id']}`))).rejects.toThrow();
+      await expect(inOrg((tx) => tx.execute(sql`UPDATE purchase.purchase_bill SET cancelled_at = NULL, cancel_reason = NULL WHERE id = ${wrong.json['id']}`))).rejects.toThrow();
+      await expect(inOrg((tx) => tx.execute(sql`UPDATE purchase.purchase_bill SET supplier_invoice_no = 'INV-99' WHERE id = ${right.json['id']}`))).rejects.toThrow();
+      const keys = (await inOrg((tx) => tx.select({ entity: auditLog.entity, action: auditLog.action }).from(auditLog).where(eq(auditLog.orgId, orgId)))).map((r) => `${r.entity}:${r.action}`);
+      for (const key of ['purchase_bill:receive', 'purchase_bill:cancel', 'supplier_ledger_entry:adjust']) expect(keys).toContain(key);
+      const drift = await inOrg((tx) =>
+        tx.execute(sql`SELECT s.variant_id FROM inventory.stock_snapshot s JOIN (SELECT location_id, variant_id, sum(qty_delta) AS total FROM inventory.stock_movement GROUP BY 1, 2) m USING (location_id, variant_id) WHERE s.qty_on_hand <> m.total`),
+      );
+      expect(drift.rows).toEqual([]);
+      // What the stock ledger says was bought is what the bills that still count say.
+      const bought = await inOrg((tx) =>
+        tx.execute(sql`SELECT
+          (SELECT coalesce(sum(qty_delta), 0) FROM inventory.stock_movement WHERE reason = 'purchase' AND variant_id = ${oilVariant}) AS ledger,
+          (SELECT coalesce(sum(l.qty), 0) FROM purchase.purchase_line l JOIN purchase.purchase_bill b ON b.id = l.bill_id WHERE b.cancelled_at IS NULL AND l.variant_id = ${oilVariant}) AS bills`),
+      );
+      expect(Number(bought.rows[0]['ledger'])).toBe(Number(bought.rows[0]['bills']));
+    } finally {
+      await handle.close();
+    }
+  }, 90_000);
 });

@@ -64,7 +64,7 @@ Large tenants: the shard key is `org_id`. A tenant can be moved to a dedicated d
 ## 4. Identity and access
 
 - Identities: phone number with OTP (SMS through a DLT-registered sender), email with password or magic link; optional TOTP for owners.
-- Roles per membership: `owner`, `manager`, `cashier`, `accountant`, `staff`, later `partner`. Permissions are grouped by module and action (`sales.bill.create`, `sales.bill.void`, `inventory.stock.adjust`, `ledger.report.view`).
+- Roles per membership: `owner`, `manager`, `cashier`, `accountant`, `staff`, later `partner`. Permissions are grouped by module and action (`sales.bill.create`, `sales.bill.void`, `inventory.stock.adjust`, `purchase.bill.create`, `ledger.report.view`). A permission that no role is given, such as `purchase.ledger.adjust` (a correction on a supplier's account, ADR-015), belongs to the owner alone.
 - Branch scope: a membership lists the branches it may act on; `owner` implies all.
 - Cashier at the POS: a local PIN unlocks the terminal; the terminal, not the cashier, holds the device credential. Manager approvals (discount above limit, void) use the manager's PIN and are logged.
 - Device management: a terminal is registered with a one-time code from the admin app; it can be deactivated remotely; a deactivated terminal cannot sync and shows a locked screen while preserving unsynced bills for recovery.

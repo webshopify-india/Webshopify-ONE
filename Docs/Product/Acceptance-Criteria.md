@@ -71,6 +71,9 @@ Each criterion is testable and names its evidence. Performance figures are targe
 | AC-PUR-001 | A purchase bill with goods receipt updates stock, batch and cost price and posts to the supplier ledger | Integration test |
 | AC-PUR-002 | A purchase return reverses stock and posts a ledger entry referencing the bill | Integration test |
 | AC-PUR-003 | Supplier dues equal bills minus payments and returns at any time | Property test |
+| AC-PUR-004 | A purchase bill entered by mistake is cancelled with a reason, never edited: stock, cost price and supplier dues return to what they were, the bill stays readable, and its number can be entered again (ADR-015) | Integration test |
+| AC-PUR-005 | A supplier's balance is corrected only by a ledger entry of its own with a reason, by the owner; the application cannot change or delete a purchase document or a ledger row | Integration test |
+| AC-PUR-006 | Two people saving at the same moment cannot enter one bill twice, return more than was bought, or lose an entry to a deadlock | Integration test |
 
 ## CRM
 

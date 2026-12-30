@@ -269,8 +269,11 @@ sequenceDiagram
 | Products | `/app/products` | Names in Tamil and English, unit, GST class by date, prices, barcode, search | Built |
 | Import | `/app/products/import` | Check a CSV, list errors by row, write all or nothing | Built |
 | Stock | `/app/stock` | A permanent history of every change, opening stock, wastage, counts, low stock | Built |
+| Purchases | `/app/purchases`, `/app/purchases/new`, `/app/purchases/:id` | Enter a supplier's bill and receive its goods in one step, with GST by date, batch and expiry; send goods back; cancel a bill entered by mistake and enter it again | Built (WSO-038, ADR-015); purchase orders and GST purchase reports arrive in M10 |
+| Suppliers | `/app/suppliers` | Suppliers with GSTIN and credit days, what is owed to each, payments, a statement, and a correction of the balance by the owner | Built (WSO-038) |
 | Plan and payment | `/app/subscription` | The plan, its state and the days left; the plans on offer with their prices; choosing one | Built (WSO-028); real payment waits for WSO-029 |
-| Purchases, billing, customers and kadan, GST reports, website, online store | — | — | Planned (M06, M07, M08, M09, M10) |
+| Batches and expiry, stock counts, transfers, labels | — | — | Planned (M06: WSO-039 to WSO-042) |
+| Billing, customers and kadan, GST reports, website, online store | — | — | Planned (M07, M08, M09, M10) |
 
 ## 9. The billing counter and sync (planned, M07)
 
@@ -330,7 +333,9 @@ Still to join the tile, each with the work that needs it: the worker and Valkey 
 | Deployment as one tile, behind the main website's tunnel | Live at `https://one.webshopify.in` (WSO-030) | — |
 | Public launch of `one.webshopify.in` | Blocked | SMS sender (OD-029; codes are passed on by the operator meanwhile, ADR-014), legal texts (OD-026), opening date (OD-025), monitoring (OD-021), off-server backups (OD-028) |
 | Customer website addresses | Blocked | The domain for customer websites (OD-011) |
-| Purchases, billing counter, websites, store, finance | Planned | M06 to M10 |
+| Suppliers, purchase bills, returns, payments and the supplier ledger | Built (WSO-038) | — |
+| Batches and expiry, stock counts, transfers, labels | Planned | M06 |
+| Billing counter, websites, store, finance | Planned | M07 to M10 |
 
 ## 14. Launch checklist for one.webshopify.in
 

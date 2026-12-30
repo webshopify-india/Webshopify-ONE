@@ -21,6 +21,18 @@ export function translate(dicts: Dictionaries, lang: Lang, key: string, params?:
   return raw.replace(/\{(\w+)\}/g, (match, name: string) => (name in params ? String(params[name]) : match));
 }
 
+/**
+ * A moment as the shop's clock shows it: 2026-12-31 00:15. The shops are in
+ * India, so the time is India's, whatever clock the device or the server keeps.
+ */
+export function formatWhenInIndia(when: string | Date): string {
+  const date = typeof when === 'string' ? new Date(when) : when;
+  if (Number.isNaN(date.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(date);
+  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  return `${part('year')}-${part('month')}-${part('day')} ${part('hour')}:${part('minute')}`;
+}
+
 /** Indian digit grouping with the rupee sign: 124500 → ₹1,24,500.00 */
 export function formatInr(amount: number, options: { decimals?: number } = {}): string {
   const decimals = options.decimals ?? 2;

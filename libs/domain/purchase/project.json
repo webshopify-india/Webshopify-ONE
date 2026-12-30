@@ -1,0 +1,12 @@
+{
+  "name": "purchase",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/domain/purchase/src",
+  "projectType": "library",
+  "tags": [
+    "type:domain",
+    "scope:purchase"
+  ],
+  "// targets": "to see all targets run: nx show project purchase --web",
+  "targets": {}
+}

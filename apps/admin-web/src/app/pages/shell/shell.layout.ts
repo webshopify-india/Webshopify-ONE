@@ -56,6 +56,10 @@ type NoticeTone = 'info' | 'warn' | 'stop';
           }
           <a routerLink="/app/products" routerLinkActive="is-active">{{ t('nav.products') }}</a>
           <a routerLink="/app/stock" routerLinkActive="is-active">{{ t('nav.stock') }}</a>
+          @if (seesPurchases()) {
+            <a routerLink="/app/purchases" routerLinkActive="is-active">{{ t('nav.purchases') }}</a>
+            <a routerLink="/app/suppliers" routerLinkActive="is-active">{{ t('nav.suppliers') }}</a>
+          }
           <a routerLink="/app/subscription" routerLinkActive="is-active">{{ t('nav.subscription') }}</a>
           <span class="shell__nav-soon" aria-disabled="true">{{ t('nav.sales') }} <small>{{ t('nav.comingSoon') }}</small></span>
           <span class="shell__nav-soon" aria-disabled="true">{{ t('nav.customers') }} <small>{{ t('nav.comingSoon') }}</small></span>
@@ -100,6 +104,8 @@ export class ShellLayout {
   protected readonly session = inject(SessionStore);
   private readonly router = inject(Router);
   private readonly document = inject(DOCUMENT);
+  /** Owners, managers and accountants see purchases and suppliers; the API enforces the same rule. */
+  protected readonly seesPurchases = computed(() => ['owner', 'manager', 'accountant'].includes(this.session.selected()?.role ?? ''));
   /** Owners and managers see People; the API enforces the same rule. */
   protected readonly managesPeople = computed(() => ['owner', 'manager'].includes(this.session.selected()?.role ?? ''));
 

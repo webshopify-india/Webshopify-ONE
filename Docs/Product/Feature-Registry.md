@@ -81,6 +81,7 @@ IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in t
 | F-PUR-003 | Purchase returns | R1 | P1 | AC-PUR-002 |
 | F-PUR-004 | Supplier ledger, dues and payments | R1 | P0 | AC-PUR-003 |
 | F-PUR-005 | Purchase orders with approvals | R1.1 | P2 | — |
+| F-PUR-006 | Cancel a purchase bill entered by mistake and enter it again; correct a supplier's balance with a reason (ADR-015) | R1 | P0 | AC-PUR-004, AC-PUR-005, AC-PUR-006 |
 
 ## CRM — One CRM
 

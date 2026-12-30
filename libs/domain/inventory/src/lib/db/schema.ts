@@ -4,7 +4,7 @@
  * infra/db/migrations/0006_inventory.sql with row-level security.
  */
 import { sql } from 'drizzle-orm';
-import { boolean, index, numeric, pgSchema, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, date, index, numeric, pgSchema, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { unit, variant } from '@webshopify-one/catalogue';
 import { branch, organisation, user } from '@webshopify-one/core';
 
@@ -20,6 +20,7 @@ export const movementReasonEnum = inventory.enum('movement_reason', [
   'transfer_out',
   'count',
   'wastage',
+  'purchase_return',
 ]);
 
 /** Where stock sits inside a branch; one default location per branch in R1. */
@@ -42,6 +43,27 @@ export const location = inventory.table(
   (t) => [uniqueIndex('location_org_branch_name_uq').on(t.orgId, t.branchId, t.name)],
 );
 
+/** A lot of one item as it arrived: its number, dates, the MRP printed on it and what it cost (migration 0008). */
+export const batch = inventory.table(
+  'batch',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organisation.id),
+    variantId: uuid('variant_id')
+      .notNull()
+      .references(() => variant.id),
+    batchNo: text('batch_no').notNull(),
+    mfgDate: date('mfg_date'),
+    expiryDate: date('expiry_date'),
+    mrp: numeric('mrp', { precision: 12, scale: 2 }),
+    costPrice: numeric('cost_price', { precision: 14, scale: 4 }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('batch_org_variant_batch_no_uq').on(t.orgId, t.variantId, t.batchNo)],
+);
+
 /** Every stock change, with its reason and reference. The application may only insert. */
 export const stockMovement = inventory.table(
   'stock_movement',
@@ -59,7 +81,7 @@ export const stockMovement = inventory.table(
     variantId: uuid('variant_id')
       .notNull()
       .references(() => variant.id),
-    batchId: uuid('batch_id'),
+    batchId: uuid('batch_id').references(() => batch.id),
     qtyDelta: numeric('qty_delta', { precision: 14, scale: 3 }).notNull(),
     unitId: uuid('unit_id')
       .notNull()
@@ -68,7 +90,7 @@ export const stockMovement = inventory.table(
     refType: text('ref_type'),
     refId: uuid('ref_id'),
     note: text('note'),
-    costPrice: numeric('cost_price', { precision: 12, scale: 2 }),
+    costPrice: numeric('cost_price', { precision: 14, scale: 4 }),
     terminalId: uuid('terminal_id'),
     createdBy: uuid('created_by').references(() => user.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
