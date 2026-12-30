@@ -4,6 +4,15 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-30 — Batches and expiry, and stock counts, released to the live site (WSO-039, WSO-040)
+
+- **Released** on the owner's word as version `2026.12.30-dee1dcd`: the head of `feat/wso-040-stock-counts`, with CI green on that very commit, after a backup. `release.mjs` took 46 seconds; the four services were replaced between 07:04:30 and 07:04:37 UTC and PostgreSQL was not restarted.
+- **Database**: migrations 0010 and 0011 applied at 07:04:31 UTC to a database with no shop in it. Three new tables, the stricter references to a batch, two triggers and five role permissions. Nothing had to be carried over: no stock entry existed, so no batch figure was computed.
+- **Checked** on the server and from the internet (TEST_LOG, "release"): 46 gateway checks and 14 baseline items on the server; the new tables fenced by shop; a backup that restores (42 tables, 78 rows, no difference); 45 checks and a real browser in both languages through Cloudflare; the new API addresses answer "sign in first" and the delivered application holds the two new pages. The main website was not touched.
+- **Going back from this version** (new, and written into the runbook): the images of `2026.12.30-004d3d9` stay on the server and that version can read the changed database, but it does not keep the figure of each batch (ADR-017). If it ever runs while shops hold stock by batch, those figures fall behind the ledger and have to be rebuilt from it before a newer version runs again. No command does that yet (ISS-050 now says so). With no shop on the live site today it costs nothing; it is recorded so that it is not found out later.
+- **Not measured**: how long the site was away. Docker no longer held the events when they were asked for; from the start times it was about ten seconds at most.
+- **Not checked on the live site**: a sign-in, and so the two features with real entries. The owner's first sign-in remains that check.
+
 ## 2026-12-30 — M06 fifth slice: stock count sessions (WSO-040)
 
 - **Database** (`infra/db/migrations/0011_stock_counts.sql`): `inventory.stock_count` (a number in the shop, a name, every item or one category, `open`, `posted` or `cancelled`; one open count per branch) and `inventory.stock_count_line` (one part of an item: what was found, what the records said at that moment, and how many corrections by hand the ledger held for it then). Two triggers keep a posted or cancelled count and its lines from changing. Forced row-level security; a count is never deleted.

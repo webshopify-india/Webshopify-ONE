@@ -80,6 +80,8 @@ node scripts/deploy/release.mjs --no-build --version 2026.12.30-4f152b4
 
 This changes the programs only. Database changes are forward-only: if the newer version changed the database in a way the older one cannot read, restore a backup instead (below).
 
+One case to know: versions before `2026.12.30-dee1dcd` do not keep the figure of each batch (`inventory.batch_stock`, ADR-017). They can read the database as it is now, but while one of them runs, entries by batch leave those figures behind the stock ledger. Go back past that version only while no shop holds stock by batch, or rebuild the figures from the ledger before a newer version runs again; no command does that yet (ISS-050).
+
 ## Check the tile at any time
 
 ```sh
@@ -153,6 +155,6 @@ Staging gets its own identifier, port (4091), network name, address range, secre
 
 Checked on the server on 2026-12-30 (details in `Docs/Project/TEST_LOG.md`, WSO-030): the tile through its gateway; a real browser over HTTPS under the public host name with a local stand-in for Cloudflare, including sign-in and the session cookie; every container replaced with the data intact; the limit on code requests; the database closed to the server and to the internet; a backup and its restore drill.
 
-The route through Cloudflare was added on 2026-12-30 and checked from the internet the same day: the gateway checks and a real browser in both languages, read-only. The same day the stricter content policy (ADR-016) went live and was checked the same way: Cloudflare's own script carries the page's nonce and the browser blocks nothing.
+The route through Cloudflare was added on 2026-12-30 and checked from the internet the same day: the gateway checks and a real browser in both languages, read-only. The same day the stricter content policy (ADR-016) went live and was checked the same way: Cloudflare's own script carries the page's nonce and the browser blocks nothing. Every release since is recorded in `Docs/Project/TEST_LOG.md` under "release", with what was read before and after it.
 
 Not checked on the live site: a sign-in (it writes a person and a shop into the live data). The first sign-in by the owner is that check: open `https://one.webshopify.in`, start the demo, and read the code as described under "Give someone a sign-in code".
