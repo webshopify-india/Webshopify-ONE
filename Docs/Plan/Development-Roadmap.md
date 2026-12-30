@@ -126,6 +126,8 @@ Gates G01 to G10 are the ten research approval gates from the December 2026 draf
 - M05 started on 2026-12-29 under OD-019; G10 was passed early and G01–G09 remain review checkpoints inside P0.
 - M05 also carries the entry site at `one.webshopify.in` and the 5-day demo (OD-022 and OD-023, added 2026-12-30). Paid sign-up with real money needs approved prices and the payment partner (OD-007, OD-009) and completes in M11.
 - M06 started early on 2026-12-29 with the catalogue and the stock ledger (WSO-025, WSO-026); its target date is unchanged.
+- M05 also carries the deployment: since 2026-12-30 the product runs as one 6DAiNAS-OS tile on the company's server behind the main website's Cloudflare Tunnel and answers at `one.webshopify.in` (OD-008, ADR-013). This replaces rented hosting for the pilot stage; hosting is decided again before general availability (M11).
+- M04 design work started early: the design system and the billing-screen concept on 2026-12-29 (WSO-018), and the entry site in the main website's look on 2026-12-30 (OD-027, WSO-031). Its dates are unchanged.
 - M07 needs M05 (tenancy, auth) and the catalogue from M06; its alpha pilot needs the signed pilots from G03.
 - M08 and M09 need M06 (catalogue) and M07 (stock movements); M09 needs the payment gateway agreement (OD-009).
 - M10 needs billing data from M07 and purchase data from M06; its chartered-accountant validation needs the review from G08.

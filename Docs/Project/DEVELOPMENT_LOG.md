@@ -4,6 +4,12 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-30 — Project tasks brought up to date
+
+- `milestones.json`: M05's hosting line now says what was decided and built (one tile on the company's server, OD-008), with staging as its own line; the audit line names what it covers today; the entry-site line carries the main website's look (OD-027); one exit criterion added for the tile's checks. M04 is in progress (the design work started early). `Development-Roadmap.md` and `Development-Plan.md` say the same. Synced to GitHub; 12 of the 16 boxes of the M05 issue are ticked, each with its proof, and the 4 open ones name what they need.
+- `TASKS.md`: WSO-001, WSO-004 and WSO-019 moved to REVIEW (their work was done and only the status was stale). Eleven tasks added so that what comes next is written down: WSO-032 SMS sender (blocked, OD-029), WSO-033 off-server backups (blocked, OD-028), WSO-034 security baseline (ready), WSO-035 e-mail sign-in, WSO-036 staging (ready, needs a host name), WSO-037 error tracking and uptime (blocked, OD-021), WSO-038 purchases and goods receipt (ready), WSO-039 to WSO-042 for the rest of M06.
+- `PROJECT_STATUS.md`: next steps rewritten as two lists, the owner's and engineering's.
+
 ## 2026-12-30 — One tile on the company's server, and the entry site in the Webshopify identity (WSO-030, WSO-031)
 
 Owner directions of the day: use the Cloudflare connection of `www.webshopify.in`; everything as a single 6DAiNAS-OS / CasaOS tile (OD-008); take the main website's UI and pages as the reference for `one.webshopify.in` (OD-027).
