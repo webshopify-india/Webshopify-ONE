@@ -83,7 +83,9 @@ This changes the programs only. Database changes are forward-only: if the newer 
 ## Check the tile at any time
 
 ```sh
-node scripts/deploy/smoke.mjs        # read-only: about 36 checks through the gateway
+node scripts/deploy/smoke.mjs                                           # on the server, through the gateway (read-only)
+node scripts/deploy/smoke.mjs --base https://one.webshopify.in           # the same from the internet, through Cloudflare
+node scripts/deploy/browser-check.mjs --public https://one.webshopify.in # a real browser in both languages (read-only)
 docker compose --env-file infra/casaos/.env -f infra/casaos/docker-compose.yml ps -a
 ```
 
@@ -146,4 +148,6 @@ Staging gets its own identifier, port (4091), network name, address range, secre
 
 Checked on the server on 2026-12-30 (details in `Docs/Project/TEST_LOG.md`, WSO-030): the tile through its gateway; a real browser over HTTPS under the public host name with a local stand-in for Cloudflare, including sign-in and the session cookie; every container replaced with the data intact; the limit on code requests; the database closed to the server and to the internet; a backup and its restore drill.
 
-Not checked: the route through Cloudflare itself, because it does not exist until the owner adds it. After adding it, open `https://one.webshopify.in` and sign in once.
+The route through Cloudflare was added on 2026-12-30 and checked from the internet the same day: the gateway checks and a real browser in both languages, read-only.
+
+Not checked on the live site: a sign-in (it writes a person and a shop into the live data). The first sign-in by the owner is that check: open `https://one.webshopify.in`, start the demo, and read the code as described under "Give someone a sign-in code".

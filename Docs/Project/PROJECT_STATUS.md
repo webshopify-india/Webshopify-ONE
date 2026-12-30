@@ -7,7 +7,7 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 | Item | State |
 | --- | --- |
 | Stage | M05 Platform Core (development started 2026-12-29 by OD-019), with M06 catalogue and stock started early; M00 discovery continues opportunistically |
-| Product home | `one.webshopify.in` (OD-022): introduction, sign-in and the application. A visitor starts a 5-day demo or a paid account (OD-023). Design: `Docs/Architecture/System-Design.md`. Built and tested in both languages (WSO-028); the pages follow the look of `www.webshopify.in` (OD-027, WSO-031). **Running** as one tile on the company's server behind the main website's Cloudflare Tunnel (OD-008, ADR-013, WSO-030), checked there on 2026-12-30. Not reachable from the internet yet: the owner adds the route in Cloudflare (`Docs/Operations/Runbooks/Deployment.md`). Not open to the public: SMS sender (OD-029; codes are passed on by a person meanwhile), legal texts (OD-026), opening date (OD-025) |
+| Product home | **Live at `https://one.webshopify.in` since 2026-12-30** (OD-022): introduction, sign-in and the application, as one tile on the company's server behind the main website's Cloudflare Tunnel (OD-008, ADR-013, WSO-030). A visitor starts a 5-day demo or a paid account (OD-023). The pages follow the look of `www.webshopify.in` (OD-027, WSO-031). Checked on the server and from the internet (TEST_LOG). Not open to the public yet: search engines are told not to list it; sign-in codes are passed on by a person until the SMS sender exists (OD-029, ADR-014); legal texts (OD-026) and the opening date (OD-025) are open. Design: `Docs/Architecture/System-Design.md`; operation: `Docs/Operations/Runbooks/Deployment.md` |
 | Next release | 01012027 Foundation: documentation set (plus any M05 scaffold) on `main`, tagged `v01012027`; then 01062027 Retail Alpha |
 | Production development | Authorised early by OD-019 (2026-12-29); G10 recorded as passed; G01–G09 remain review checkpoints |
 | Repository | Public (OD-003) |
@@ -37,7 +37,7 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 - OD-014 chartered accountant engagement for G08.
 - OD-017 pilot geography and interviewers.
 - OD-007 prices and OD-009 payment partner: paid sign-up cannot open without both (WSO-029).
-- The route for `one.webshopify.in` in the Cloudflare dashboard (hosting itself is decided and built: OD-008); OD-021 monitoring providers.
+- OD-021 monitoring providers: nobody is told when the live site is down.
 - OD-028 a copy of the daily backups off the server; OD-029 the SMS sender for sign-in codes.
 - OD-011 the domain for customer websites, now that `one.webshopify.in` is the product's own host.
 - OD-024 rules at the end of a demo; OD-025 the opening date of public sign-up; OD-026 legal texts for the entry site.

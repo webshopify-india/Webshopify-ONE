@@ -6,6 +6,7 @@
  * Usage:
  *   node scripts/deploy/smoke.mjs                              production tile on 127.0.0.1:4090
  *   node scripts/deploy/smoke.mjs --base http://127.0.0.1:4091 another tile
+ *   node scripts/deploy/smoke.mjs --base https://one.webshopify.in the same checks from the internet, through Cloudflare
  *   --robots noindex|index      what search engines must be told (default noindex: staging and before launch)
  *   --version <v>               the version the API must report
  *   --sign-in --env-file <f>    also sign in once with a code read from the API's log. This creates a
@@ -15,6 +16,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import http from 'node:http';
+import https from 'node:https';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -29,15 +31,18 @@ const base = new URL(value('base', 'http://127.0.0.1:4090'));
 const robots = value('robots', 'noindex');
 const expectedVersion = value('version', null);
 const envFile = value('env-file', 'infra/casaos/.env');
+const secure = base.protocol === 'https:';
+/** On the server itself the gateway is asked directly; from the internet Cloudflare stands in between. */
+const direct = ['127.0.0.1', 'localhost'].includes(base.hostname);
 
 /** One request, no redirects followed, any header allowed (Host included). */
 function request(pathname, { method = 'GET', headers = {}, body } = {}) {
   return new Promise((resolve) => {
     const payload = body === undefined ? undefined : JSON.stringify(body);
-    const req = http.request(
+    const req = (secure ? https : http).request(
       {
         host: base.hostname,
-        port: base.port,
+        port: base.port || (secure ? 443 : 80),
         path: pathname,
         method,
         headers: { ...(payload ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } : {}), ...headers },
@@ -174,13 +179,15 @@ for (const [file, type] of [
 }
 
 // ---- Host names ---------------------------------------------------------------
-{
-  const res = await request('/', { headers: { host: 'evil.example' } });
-  check('another host name gets no answer at all', res.status === 0, `${res.status}`);
-}
-{
+if (direct) {
+  // Asked of the gateway itself. From the internet Cloudflare answers for unknown host names before the gateway is reached.
+  const other = await request('/', { headers: { host: 'evil.example' } });
+  check('another host name gets no answer at all', other.status === 0, `${other.status}`);
   const res = await request('/', { headers: { ...english, host: 'one.webshopify.in' } });
   check('the public host name is served', res.status === 200, `${res.status}`);
+} else {
+  const res = await request('/', { headers: english });
+  check('the site is reached through Cloudflare', /cloudflare/i.test(header(res, 'server')) && header(res, 'cf-ray') !== '', `server: ${header(res, 'server')} cf-ray: ${header(res, 'cf-ray')}`);
 }
 
 // ---- Sign-in round trip (throwaway tiles only) ---------------------------------

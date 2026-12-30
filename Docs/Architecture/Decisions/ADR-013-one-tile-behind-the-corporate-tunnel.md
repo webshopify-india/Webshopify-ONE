@@ -1,6 +1,6 @@
 # ADR-013 — Deployment: one 6DAiNAS-OS tile on the company's server, behind the main website's Cloudflare Tunnel
 
-Status: Accepted (OD-008, 2026-12-30). Built and checked on the server (WSO-030); `one.webshopify.in` answers once its route is added in Cloudflare · Date: 2026-12-30 · Deciders: Founder
+Status: Accepted (OD-008, 2026-12-30). Built, checked on the server and live at `https://one.webshopify.in` since the owner added the route on 2026-12-30 (WSO-030) · Date: 2026-12-30 · Deciders: Founder
 
 ## Context
 
@@ -122,4 +122,4 @@ The backups are on this server only. Where the off-server copy goes is OD-028.
 
 ## Verification
 
-Recorded in `Docs/Project/TEST_LOG.md` under WSO-030: the checks through the gateway (`scripts/deploy/smoke.mjs`), a real browser over HTTPS under the public host name with a local stand-in for Cloudflare (`scripts/deploy/browser-check.mjs`), replacement of every container with the data intact, the rate limit, the closed database, and the backup with its restore drill. Not verified: the route through Cloudflare itself, which does not exist until the owner adds it.
+Recorded in `Docs/Project/TEST_LOG.md` under WSO-030: the checks through the gateway (`scripts/deploy/smoke.mjs`), a real browser over HTTPS under the public host name with a local stand-in for Cloudflare (`scripts/deploy/browser-check.mjs`), replacement of every container with the data intact, the rate limit, the closed database, and the backup with its restore drill. The route through Cloudflare was added by the owner on 2026-12-30 and checked the same day from the internet: the checks through the gateway, and a real browser in both languages, read-only. The route was first entered with the main website's service (`http://nginx:80`) and answered 502 until its service URL was corrected; how to read what the tunnel holds is in the runbook.

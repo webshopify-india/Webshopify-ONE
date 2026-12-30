@@ -14,6 +14,11 @@
  *
  *   node scripts/deploy/browser-check.mjs --env-file infra/casaos/.env.check [--shots <folder>]
  *
+ * The live site, through Cloudflare itself, is checked with --public. That mode
+ * only reads: no stand-in, no sign-in, nothing written to the tile's data.
+ *
+ *   node scripts/deploy/browser-check.mjs --public https://one.webshopify.in [--shots <folder>]
+ *
  * Every check prints PASS or FAIL; the exit code is the number of failures.
  */
 import { chromium } from '@playwright/test';
@@ -28,15 +33,19 @@ const value = (name, fallback) => {
   const at = args.indexOf(`--${name}`);
   return at >= 0 && args[at + 1] ? args[at + 1] : fallback;
 };
+/** The live site through Cloudflare: read-only. */
+const live = value('public', null);
 const envFile = path.resolve(root, value('env-file', 'infra/casaos/.env.check'));
 const shots = value('shots', null) ? path.resolve(root, value('shots', null)) : null;
-const settings = Object.fromEntries(
-  readFileSync(envFile, 'utf8')
-    .split('\n')
-    .filter((line) => /^[A-Z_]+=/.test(line))
-    .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]),
-);
-const host = settings.WSO_PUBLIC_HOST || 'one.webshopify.in';
+const settings = live
+  ? {}
+  : Object.fromEntries(
+      readFileSync(envFile, 'utf8')
+        .split('\n')
+        .filter((line) => /^[A-Z_]+=/.test(line))
+        .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]),
+    );
+const host = live ? new URL(live).hostname : settings.WSO_PUBLIC_HOST || 'one.webshopify.in';
 const edge = settings.WSO_EDGE_NETWORK || 'webshopify-net';
 const alias = settings.WSO_EDGE_ALIAS || 'webshopify-one-gateway';
 const front = `${settings.WSO_APP_ID || 'webshopify-one'}-tls-check`;
@@ -57,33 +66,35 @@ const docker = (argv, options = {}) => execFileSync('docker', argv, { encoding: 
 // The one-day certificate and its key live in the project's own tmp folder (Git ignores it) and are removed at the end.
 mkdirSync(path.join(root, 'tmp'), { recursive: true });
 const work = mkdtempSync(path.join(root, 'tmp', 'tls-check-'));
-execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', `/CN=${host}`, '-addext', `subjectAltName=DNS:${host}`, '-keyout', path.join(work, 'key.pem'), '-out', path.join(work, 'cert.pem')], { stdio: 'ignore' });
-writeFileSync(
-  path.join(work, 'front.conf'),
-  `server {
-  listen 443 ssl;
-  server_name ${host};
-  ssl_certificate /tls/cert.pem;
-  ssl_certificate_key /tls/key.pem;
-  location / {
-    resolver 127.0.0.11 valid=5s ipv6=off;
-    set $tile http://${alias}:80;
-    proxy_pass $tile;
-    proxy_http_version 1.1;
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-Proto https;
-    # A documentation address (RFC 5737), as if the visitor came from the internet.
-    proxy_set_header CF-Connecting-IP 203.0.113.7;
+if (!live) {
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', `/CN=${host}`, '-addext', `subjectAltName=DNS:${host}`, '-keyout', path.join(work, 'key.pem'), '-out', path.join(work, 'cert.pem')], { stdio: 'ignore' });
+  writeFileSync(
+    path.join(work, 'front.conf'),
+    `server {
+    listen 443 ssl;
+    server_name ${host};
+    ssl_certificate /tls/cert.pem;
+    ssl_certificate_key /tls/key.pem;
+    location / {
+      resolver 127.0.0.11 valid=5s ipv6=off;
+      set $tile http://${alias}:80;
+      proxy_pass $tile;
+      proxy_http_version 1.1;
+      proxy_set_header Host $host;
+      proxy_set_header X-Forwarded-Proto https;
+      # A documentation address (RFC 5737), as if the visitor came from the internet.
+      proxy_set_header CF-Connecting-IP 203.0.113.7;
+    }
   }
+  `,
+  );
+  try {
+    docker(['rm', '-f', front]);
+  } catch {
+    // not there
+  }
+  docker(['run', '-d', '--name', front, '--network', edge, '-p', `127.0.0.1:${port}:443`, '-v', `${work}:/tls:ro`, '-v', `${path.join(work, 'front.conf')}:/etc/nginx/conf.d/default.conf:ro`, 'nginx:1.28-alpine']);
 }
-`,
-);
-try {
-  docker(['rm', '-f', front]);
-} catch {
-  // not there
-}
-docker(['run', '-d', '--name', front, '--network', edge, '-p', `127.0.0.1:${port}:443`, '-v', `${work}:/tls:ro`, '-v', `${path.join(work, 'front.conf')}:/etc/nginx/conf.d/default.conf:ro`, 'nginx:1.28-alpine']);
 
 /** The code a person would be given: the newest one in the API's log for that number. */
 async function codeFor(phone) {
@@ -99,11 +110,12 @@ async function codeFor(phone) {
 
 let browser;
 try {
-  browser = await chromium.launch({ args: [`--host-resolver-rules=MAP ${host} 127.0.0.1:${port}`] });
+  browser = await chromium.launch(live ? {} : { args: [`--host-resolver-rules=MAP ${host} 127.0.0.1:${port}`] });
   if (shots) mkdirSync(shots, { recursive: true });
 
   for (const lang of ['en', 'ta']) {
-    const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: `${lang}-IN`, viewport: { width: 1280, height: 800 } });
+    // The live site must present a certificate the browser trusts; only the stand-in's is made on the spot.
+    const context = await browser.newContext({ ignoreHTTPSErrors: !live, locale: `${lang}-IN`, viewport: { width: 1280, height: 800 } });
     const page = await context.newPage();
     const problems = [];
     const foreign = new Set();
@@ -116,7 +128,11 @@ try {
       if (response.status() >= 400 && !expected) problems.push(`${response.status()} ${pathname}`);
     });
     page.on('pageerror', (error) => problems.push(String(error).slice(0, 200)));
-    page.on('requestfailed', (request) => problems.push(`request failed: ${request.url().slice(0, 120)} ${request.failure()?.errorText ?? ''}`));
+    page.on('requestfailed', (request) => {
+      // A request the browser itself gave up because the person moved to another page is not a failure of the site.
+      if (request.failure()?.errorText === 'net::ERR_ABORTED') return;
+      problems.push(`request failed: ${request.url().slice(0, 120)} ${request.failure()?.errorText ?? ''}`);
+    });
     page.on('request', (request) => {
       const url = request.url();
       if (!url.startsWith(origin) && !url.startsWith('data:') && !url.startsWith('blob:')) foreign.add(new URL(url).origin);
@@ -150,6 +166,25 @@ try {
     check(`[${lang}] after that choice the root address opens in the chosen language`, new URL(page.url()).pathname === (other === 'ta' ? '/ta' : '/') && again.status() === 200, page.url());
     await page.getByRole('banner').getByRole('link', { name: lang === 'ta' ? 'தமிழ்' : 'English', exact: true }).click();
     await page.waitForURL(`${origin}${home}`);
+
+    if (live) {
+      // Read-only from here: the plans and the way in are shown, and nothing is entered.
+      await page.getByRole('banner').getByRole('link', { name: /^(Plans|திட்டங்கள்)$/ }).click();
+      await page.waitForURL(`${origin}${lang === 'ta' ? '/ta/pricing' : '/pricing'}`);
+      // The note appears once the plan list has been read from the API.
+      const note = await page
+        .locator('.tiles__note')
+        .waitFor({ timeout: 15000 })
+        .then(() => true, () => false);
+      check(`[${lang}] the plans page shows the demo and says paid plans are not open yet`, note && (await page.locator('.tiles .tile').count()) === 1);
+      await page.goto(`${origin}/sign-in`, { waitUntil: 'networkidle' });
+      check(`[${lang}] the sign-in page is shown in ${lang}`, (await page.locator('#phone').count()) === 1 && (await page.locator('html').getAttribute('lang')) === lang);
+      if (shots) await page.screenshot({ path: path.join(shots, `live-sign-in-${lang}.png`) });
+      check(`[${lang}] nothing was blocked, failed or reported as an error in the browser`, problems.length === 0, problems.join('\n      '));
+      check(`[${lang}] no request left the site (fonts, scripts and pictures are its own)`, foreign.size === 0, [...foreign].join(', '));
+      await context.close();
+      continue;
+    }
 
     // From the introduction to a working shop.
     await page.locator('.hero a[href="/start"]').click();
@@ -189,10 +224,12 @@ try {
   check('the browser check ran to its end', false, String(error?.stack ?? error).slice(0, 600));
 } finally {
   await browser?.close();
-  try {
-    docker(['rm', '-f', front]);
-  } catch {
-    // already gone
+  if (!live) {
+    try {
+      docker(['rm', '-f', front]);
+    } catch {
+      // already gone
+    }
   }
   rmSync(work, { recursive: true, force: true });
 }

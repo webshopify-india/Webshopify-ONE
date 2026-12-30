@@ -1,6 +1,6 @@
 # System Design: how Webshopify One works, end to end
 
-Status: Draft v1 for owner review; the entry site and accounts described here are built (WSO-028), and the product runs as one tile on the company's server (WSO-030) · Owner: Founder (technical lead) · Last updated: 2026-12-30 · Decisions: OD-008, OD-022, OD-023, OD-027, ADR-011 to ADR-014
+Status: Draft v1 for owner review; the entry site and accounts described here are built (WSO-028), and the product runs as one tile on the company's server and answers at `https://one.webshopify.in` since 2026-12-30 (WSO-030), not yet open to the public · Owner: Founder (technical lead) · Last updated: 2026-12-30 · Decisions: OD-008, OD-022, OD-023, OD-027, ADR-011 to ADR-014
 
 This is the map of the whole system: where a person arrives, how an account is created, what happens when a demo ends, how the billing counter and the shop's website connect, and where the data lives. Each part links to the document that holds its detail. Every part carries its state: **Built** (in the repository with tests), **In progress**, **Blocked** (waits for an owner decision) or **Planned** (with its milestone).
 
@@ -317,7 +317,7 @@ Still to join the tile, each with the work that needs it: the worker and Valkey 
 | --- | --- |
 | Developer machine | Built: PostgreSQL and Valkey in Docker, the API and the web application run locally |
 | Continuous integration | Built: on every change, the checks, the browser suite in both languages and the backup drill run against a fresh database; a second job builds the tile's images, starts the tile and checks it through its gateway, in a real browser over HTTPS, and its backup |
-| Production | Built (WSO-030): the tile runs on the company's server and passed its checks there on 2026-12-30. It answers at `one.webshopify.in` once the owner adds the route in Cloudflare; until launch it tells search engines not to list it. One server means one point of failure and at most a day of lost data: right for pilots, decided again before general availability (ADR-013) |
+| Production | Live (WSO-030): the tile runs on the company's server and answers at `https://one.webshopify.in` since 2026-12-30, through the main website's tunnel; it passed its checks on the server and from the internet. It tells search engines not to list it until launch, and sign-in codes are passed on by a person (ADR-014). One server means one point of failure and at most a day of lost data: right for pilots, decided again before general availability (ADR-013) |
 | Staging | Ready, not started: the same tile with its own settings file, port, secrets, database and backup folder (`Docs/Operations/Runbooks/Deployment.md`) |
 
 ## 13. Built, blocked, next
@@ -327,7 +327,7 @@ Still to join the tile, each with the work that needs it: the worker and Valkey 
 | Platform core, sign-in, people, catalogue, stock | Built | — |
 | Entry site, 5-day demo, account states, plan page | Built (WSO-028) | — |
 | Paid sign-up with real money | Blocked (WSO-029) | Prices (OD-007), payment partner (OD-009) |
-| Deployment as one tile, behind the main website's tunnel | Built (WSO-030) | The route in Cloudflare, added by the owner |
+| Deployment as one tile, behind the main website's tunnel | Live at `https://one.webshopify.in` (WSO-030) | — |
 | Public launch of `one.webshopify.in` | Blocked | SMS sender (OD-029; codes are passed on by the operator meanwhile, ADR-014), legal texts (OD-026), opening date (OD-025), monitoring (OD-021), off-server backups (OD-028) |
 | Customer website addresses | Blocked | The domain for customer websites (OD-011) |
 | Purchases, billing counter, websites, store, finance | Planned | M06 to M10 |
@@ -336,7 +336,7 @@ Still to join the tile, each with the work that needs it: the worker and Valkey 
 
 | # | Item | Owner | State |
 | --- | --- | --- | --- |
-| 1 | Route `one.webshopify.in` on the main website's tunnel to `http://webshopify-one-gateway:80`; Cloudflare adds the DNS record | Founder | Ready to add: the tile is running (`Docs/Operations/Runbooks/Deployment.md`) |
+| 1 | Route `one.webshopify.in` on the main website's tunnel to `http://webshopify-one-gateway:80`; Cloudflare adds the DNS record | Founder | Done 2026-12-30 |
 | 2 | Hosting: the company's server, one tile (ADR-013) | Founder | Decided (OD-008) and built; decided again before general availability |
 | 3 | SMS sender for sign-in codes, registered for transactional messages | Founder | Not started (OD-029). Until then the operator passes codes on (ADR-014), which is not fit for public sign-up |
 | 4 | Privacy notice, terms, refund policy, contact and grievance details in both languages | Founder with legal review | Waiting (OD-026) |
