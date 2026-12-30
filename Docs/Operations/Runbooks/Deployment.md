@@ -82,6 +82,8 @@ This changes the programs only. Database changes are forward-only: if the newer 
 
 One case to know: versions before `2026.12.30-dee1dcd` do not keep the figure of each batch (`inventory.batch_stock`, ADR-017). They can read the database as it is now, but while one of them runs, entries by batch leave those figures behind the stock ledger. Go back past that version only while no shop holds stock by batch, or rebuild the figures from the ledger before a newer version runs again; no command does that yet (ISS-050).
 
+A second case: versions before `2026.12.30-3a63c4c` do not hold a person to the branches they work at, and accept entries for a closed branch (ADR-019, ISS-058). They read the database as it is now. Go back past that version only while no shop has a second branch.
+
 ## Check the tile at any time
 
 ```sh

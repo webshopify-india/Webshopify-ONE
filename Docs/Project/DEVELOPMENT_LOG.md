@@ -4,6 +4,16 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-30 — Branches released to the live site (WSO-043)
+
+- **Released** on the owner's word as version `2026.12.30-3a63c4c`: the head of `feat/wso-043-branches`, with CI green on that very commit, after a backup. `release.mjs` took 47 seconds; PostgreSQL was not restarted.
+- **Database**: migration 0012 applied at 08:47:53 UTC to a database with no shop in it. A branch now has a status, bill prefixes are held apart by the database, and the application's role can no longer delete a branch. Nothing had to be carried over.
+- **How long the site was away, measured this time**: about 9½ seconds (08:47:50 to 08:47:59 UTC), all of it refused connections while the gateway was replaced, none of it errors. The earlier releases were not measured.
+- **A mistake in the measuring**: the probe that read the site during the release was to stop when the release ended. The command ended the wrong process and the probe went on for about three minutes, reading two addresses three times a second, until it was stopped by hand. It only read, and every answer was 200. The next measurement starts the probe so that it ends with the release.
+- **Checked** on the server and from the internet (TEST_LOG, "release"): 46 gateway checks and 14 baseline items on the server; the new rules read in the live database; a backup that restores (42 tables, 80 rows, no difference); 45 checks and a real browser in both languages through Cloudflare; the branches API answers "sign in first" and the delivered application holds the Branches page. The main website was not touched.
+- **Going back from this version** (written into the runbook): the earlier version reads the database as it is, but does not hold a person to their branches and accepts entries for a closed branch. With no shop on the live site today that costs nothing.
+- **Not checked on the live site**: a sign-in, and so branches in use. The owner's first sign-in remains that check.
+
 ## 2026-12-30 — M06 sixth slice: branches, the branch one works in, and access by branch (WSO-043)
 
 - **Why now.** Transfers (WSO-041) need two branches and no shop could add one. Preparing it showed three gaps: no way to add a branch, no choice of branch on screen, and a person's list of branches enforced in one place only (ISS-058). ADR-019 records what was decided.
