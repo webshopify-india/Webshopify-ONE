@@ -56,7 +56,9 @@
         "window"
       ],
       "outputs": [
-        "{workspaceRoot}/dist/apps/pos-desktop/electron"
+        "{workspaceRoot}/dist/apps/pos-desktop/electron",
+        "{workspaceRoot}/dist/apps/pos-desktop/tauri",
+        "{workspaceRoot}/dist/apps/pos-desktop/window-tauri"
       ],
       "cache": true,
       "inputs": [

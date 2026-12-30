@@ -1,0 +1,14 @@
+{
+  "productName": "Webshopify One Counter",
+  "version": "0.0.1",
+  "identifier": "in.webshopify.one.counter",
+  "build": { "frontendDist": "../../../dist/apps/pos-desktop/window-tauri" },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; base-uri 'self'; form-action 'none'",
+      "freezePrototype": false
+    }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.png", "icons/icon.ico"] }
+}

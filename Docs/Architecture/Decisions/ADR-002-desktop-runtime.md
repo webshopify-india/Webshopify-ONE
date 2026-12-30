@@ -25,6 +25,20 @@ On 2026-12-29 the founder authorised production development ahead of the gates. 
 
 Sources: `Docs/Research/Raw/A3-technology-platform.md`.
 
+## Evidence gathered on 2026-12-31 (the software part of the benchmark)
+
+The same billing window was built in both and measured on a Windows server for one hour (`Docs/Research/Technology-Benchmark-Report.md` §7).
+
+- **Tauri uses more memory, not less**: 387 against 311 MB after the start, 274 against 122 MB after an hour and 840 bills. The rule asks for 40 percent less.
+- **It starts no faster**: 0.71 against 0.47 s, with the files already in memory. The rule's cold start from a hard disk is not measured.
+- **It is much smaller**: 22 against 105 MB packed.
+- Neither lost a bill, and scanning feels the same in both.
+- The counter's store runs on Node. Under Tauri that means a second program beside the window, or the store written anew in Rust.
+
+**Recommendation: stay with Electron.** Nothing measured so far meets the rule for changing. The decision stays provisional until G06, because a data-centre server is not the low-end PC the rule names, and no device has been tried in either.
+
+The counter's logic (`apps/pos-desktop/counter`) no longer knows which window it runs in, and the Tauri shell stays in the repository until G06, so that both can be measured on the shop's PC. If G06 confirms Electron, `apps/pos-desktop/tauri` and its workflow are removed.
+
 ## Decision rule
 
 Choose Electron unless Tauri meets every pass threshold in the benchmark plan and at least one of: working-set memory lower by 40 percent or more on the low-end PC; cold start faster by two seconds or more on an HDD machine; or Electron fails a hardware test that Tauri passes. Plugin maturity for printing, serial and SQLite, and the effort to maintain Rust code, are recorded as qualitative factors.

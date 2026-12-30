@@ -1,0 +1,83 @@
+# The billing counter in Electron and in Tauri, measured beside each other on a real Windows (ADR-002, WSO-006).
+# Started by hand. A server in a data centre, not a shop's PC: it compares the two, it does not say how fast a shop will be.
+name: Counter benchmark (Windows)
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: How long both go on billing (B6 asks for 60)
+        default: '60'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pos-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      NX_DAEMON: 'false'
+      CI: 'true'
+      MINUTES: ${{ inputs.minutes }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: The window, Electron's part and the counter's program
+        run: |
+          pnpm nx build pos-desktop
+          node node_modules/electron/install.js
+      - name: Tauri's part
+        working-directory: apps/pos-desktop/tauri
+        run: cargo build --release --locked
+      - name: Lay each out as a shop would get it, and weigh them (B7)
+        shell: pwsh
+        run: |
+          $built = 'dist/apps/pos-desktop'
+          Copy-Item apps/pos-desktop/tauri/target/release/webshopify-one-counter.exe $built/tauri/
+          Copy-Item (Get-Command node).Source $built/tauri/node.exe
+          New-Item -ItemType Directory weigh/tauri | Out-Null
+          Copy-Item -Recurse node_modules/electron/dist weigh/electron
+          New-Item -ItemType Directory weigh/electron/resources/app | Out-Null
+          Copy-Item -Recurse $built/electron, $built/window weigh/electron/resources/app/
+          Copy-Item $built/tauri/webshopify-one-counter.exe, $built/tauri/node.exe, $built/tauri/helper.cjs weigh/tauri/
+          Get-ChildItem -Recurse weigh -Include *.map | Remove-Item
+          foreach ($shell in 'electron', 'tauri') {
+            7z a -mx=7 -bso0 "$shell.7z" "./weigh/$shell/*"
+            $mb = (Get-ChildItem -Recurse -File "weigh/$shell" | Measure-Object Length -Sum).Sum / 1MB
+            '{0}: {1:N0} MB on the disk, {2:N0} MB packed' -f "B7 $shell", $mb, ((Get-Item "$shell.7z").Length / 1MB)
+          }
+          'node.exe alone: {0:N0} MB' -f ((Get-Item weigh/tauri/node.exe).Length / 1MB)
+          'the program of Tauri alone: {0:N1} MB' -f ((Get-Item weigh/tauri/webshopify-one-counter.exe).Length / 1MB)
+      - name: The machine
+        shell: pwsh
+        run: |
+          (Get-CimInstance Win32_OperatingSystem).Caption
+          (Get-CimInstance Win32_Processor).Name
+          '{0:N0} GB' -f ((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
+          (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}').pv
+          node --version
+      - name: Let the measuring script reach Tauri's browser engine
+        # WebView2 takes no such setting from the environment of an administrator, which this machine's user is
+        # (learn.microsoft.com/microsoft-edge/webview2/concepts/security), but from a policy. The program itself opens no port.
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Force $key | Out-Null
+          Set-ItemProperty $key 'webshopify-one-counter.exe' '--remote-debugging-port=9334 --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection'
+      - name: Measure
+        env:
+          TSX_TSCONFIG_PATH: tsconfig.base.json
+        run: node --no-warnings --import tsx apps/pos-desktop/e2e/compare.ts --minutes=${{ env.MINUTES }}

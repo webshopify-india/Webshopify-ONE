@@ -2620,8 +2620,8 @@ describe.skipIf(!hasDb)('API end to end', () => {
         costsIn(answer.json, names);
         text += JSON.stringify(answer.json);
       }
-      // 37.43 itself, two packets, seven and nine of them: what a cost could be worked back from.
-      return { names: [...names].sort(), figures: ['37.43', '74.86', '262.01', '336.87'].filter((f) => text.includes(f)), answered };
+      // 37.43 itself, two packets, seven and nine of them: what a cost could be worked back from. Not a time of day: 21:35:37.431Z holds 37.43 too.
+      return { names: [...names].sort(), figures: ['37.43', '74.86', '262.01', '336.87'].filter((f) => new RegExp(`(?<!\\d:)${f.replace('.', '\\.')}`).test(text)), answered };
     };
     const as = async (role: string, n: number) => {
       expect((await call('POST', '/users', { name: role, phone: `9${alt}${n}`, role }, auth)).status).toBe(201);

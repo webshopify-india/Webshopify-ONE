@@ -4,6 +4,15 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — Electron and Tauri beside each other on Windows (WSO-006, part 4)
+
+- The counter's logic moved out of Electron's part into `apps/pos-desktop/counter`. Electron calls it directly; Tauri runs it as a Node program beside the window and talks to it line by line. The window is the same file in both.
+- In Tauri the window's questions go one after the other, except printing, so that a late draft cannot bring back a bill that has been sold.
+- A workflow started by hand, `Counter benchmark (Windows)`, builds both, weighs them and lets them bill side by side for an hour. Two runs failed first (`TEST_LOG.md`).
+- Result: Tauri takes more memory and starts slower, and is a fifth of the size to download. By the rule of ADR-002 Electron stays; G06 decides with the low-end PC. The Tauri part is a benchmark and not product code, and goes when G06 confirms Electron.
+- Deviation from the plan: the plan named `better-sqlite3` for Electron and a plugin or sidecar for Tauri. Both use Node's own SQLite here, so that the same store is compared.
+- Put right on the way: the item list of the billing screen did not fill its height.
+
 ## 2026-12-31 — Receipts in Tamil and English (WSO-006, part 3)
 
 - **What there is.** After a bill is saved its receipt goes to the printer, 80 mm or 58 mm: English in the printer's letters, Tamil as a picture (ADR-024). F9 prints again, marked as a copy.
