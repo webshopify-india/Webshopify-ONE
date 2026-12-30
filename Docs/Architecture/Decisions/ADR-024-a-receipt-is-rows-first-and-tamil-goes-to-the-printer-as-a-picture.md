@@ -9,7 +9,8 @@ A bill sold over the counter is printed on 80 mm or 58 mm paper, in Tamil or Eng
 ## Decision
 
 1. **The kind of document follows from the shop and the goods**, never from the cashier: tax invoice, bill of supply, invoice-cum-bill of supply, or cash memo without registration. Goods at a nil rate count as exempt. A shop under composition or without registration is asked for no tax anywhere, and the store refuses such a bill if it carries tax.
-2. **From ₹50,000 of taxable value on the store refuses a bill without the buyer's name, address and State** (rule 46(e)). The screen cannot take them yet and says so.
+2. **From ₹50,000 of taxable value on the store refuses a bill without the buyer's name, address and State** (rule 46(e)). Since part 6 the screen asks for them before it takes the money, and any smaller bill can name its buyer too (rule 46(f)).
+   **A buyer whose address is in another State is refused**, however small the bill: naming that State on the bill moves the place of supply there (IGST Act, section 10(1)(ca), since 2023-10-01), and the tax would be IGST, which the counter does not work out yet (ISS-076). A bill that names nobody is supplied where the shop is.
 3. **A bill keeps what its receipt needs**: the shop as it was that day, each line's unit and Tamil name, the cash handed over. It prints the same in a year.
 4. **A receipt is rows first** (`receipt.ts`), without any idea of a printer. Whoever prints breaks lines that are too wide; nothing is cut off.
 5. **Plain letters go as text, anything else as a picture** (`GS v 0`, in bands of 128 rows). The window draws the picture, because it can shape Tamil; the counter's process sends it. This works the same in Electron and Tauri.

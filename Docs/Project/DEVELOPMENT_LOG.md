@@ -4,6 +4,13 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — A bill can name its buyer (WSO-006, part 6)
+
+- **What there is.** F4 asks for the buyer's name and address in the one field of the screen. From a taxable value of ₹50,000 on the counter asks by itself before it takes the money, and then goes on with the way of paying that was chosen. The buyer is kept with the unfinished bill, goes with the saved one and is printed.
+- **A name does not wander.** It goes when the bill is saved or emptied, so the next buyer does not get it.
+- **Found in the law:** naming a buyer's State on a bill makes that State the place of supply (IGST Act, section 10(1)(ca)). The store now refuses a buyer of another State, which it took until today with CGST and SGST. No such bill was ever made: the screen could not name a buyer (ISS-076).
+- Opened: ISS-076 (IGST), ISS-077 (GSTIN of a registered buyer). Closed: ISS-074.
+
 ## 2026-12-31 — The receipt printer is chosen on a page, and Windows' queues are a road (WSO-006, part 5)
 
 - **What there is.** F12 opens the printer's page: a printer installed in Windows, one on the network, or none; paper of 80 or 58 mm; a test page. The choice is kept in the counter's store. The bill waits behind the page.
