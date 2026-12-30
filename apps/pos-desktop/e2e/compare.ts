@@ -43,11 +43,15 @@ async function start(shell: Shell): Promise<Running> {
   const { program, first, port } = SHELLS[shell];
   const from = performance.now();
   const child = spawn(program, [...first, `--data=${path.join(dir, shell)}`, `--demo=${GOODS}`, `--printer=file:${paper(shell)}`, ...(windows ? [] : ['--no-sandbox']), ...(shell === 'electron' ? [`--remote-debugging-port=${port}`] : [])], {
-    stdio: 'ignore', env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`, WEBVIEW2_USER_DATA_FOLDER: path.join(dir, `${shell}-web`) },
+    stdio: 'ignore', env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` },
   });
   let browser: Browser | undefined;
   while (!browser) {
-    if (performance.now() - from > 120_000 || child.exitCode !== null) throw new Error(`${shell} did not start (${child.exitCode})`);
+    if (performance.now() - from > 60_000 || child.exitCode !== null) {
+      const there = child.exitCode === null ? family(child.pid as number).map((p) => p.name) : [];
+      child.kill('SIGKILL');
+      throw new Error(`${shell} opened no port to drive it by (exit ${child.exitCode}); running: ${there.join(', ')}`);
+    }
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => undefined);
     if (!browser) await pause(20);
   }
@@ -198,6 +202,10 @@ main()
   })
   .finally(async () => {
     await pause(1_000);
-    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+    } catch (error) {
+      console.error(`left behind: ${dir} (${String(error)})`);
+    }
     process.exit();
   });

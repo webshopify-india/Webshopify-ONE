@@ -71,6 +71,14 @@ jobs:
           '{0:N0} GB' -f ((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
           (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}').pv
           node --version
+      - name: Let the measuring script reach Tauri's browser engine
+        # WebView2 takes no such setting from the environment of an administrator, which this machine's user is
+        # (learn.microsoft.com/microsoft-edge/webview2/concepts/security), but from a policy. The program itself opens no port.
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Force $key | Out-Null
+          Set-ItemProperty $key 'webshopify-one-counter.exe' '--remote-debugging-port=9334 --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection'
       - name: Measure
         env:
           TSX_TSCONFIG_PATH: tsconfig.base.json
