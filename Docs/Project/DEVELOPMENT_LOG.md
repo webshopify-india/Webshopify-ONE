@@ -4,6 +4,15 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — The receipt printer is chosen on a page, and Windows' queues are a road (WSO-006, part 5)
+
+- **What there is.** F12 opens the printer's page: a printer installed in Windows, one on the network, or none; paper of 80 or 58 mm; a test page. The choice is kept in the counter's store. The bill waits behind the page.
+- **Printing on Windows** goes into the printer's queue as raw bytes, and only a receipt that has left the queue counts as sent (ADR-025). One that stays is taken out, so that F9 does not bring a second original.
+- **New dependency:** `koffi` 3.6.0 (MIT), for Windows' own functions. Its install script is not run; the compiled part comes as a package for the platform.
+- **New job:** `Counter on Windows` runs all scenarios of the window there, and the printing against real print queues that end in files, on every pull request that touches the counter.
+- **Found by it:** the Tamil screens ran past the edge on a narrow screen. Repaired.
+- **Not built: the scale.** What the Essae scale sends is not published (`Hardware-Compatibility.md` §10), and there is none to listen to. A setting that nobody can try would only look finished. AC-POS-014 stays open until the scale is here.
+
 ## 2026-12-31 — Electron and Tauri beside each other on Windows (WSO-006, part 4)
 
 - The counter's logic moved out of Electron's part into `apps/pos-desktop/counter`. Electron calls it directly; Tauri runs it as a Node program beside the window and talks to it line by line. The window is the same file in both.
