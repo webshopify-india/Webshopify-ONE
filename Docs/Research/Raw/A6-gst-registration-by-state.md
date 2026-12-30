@@ -64,10 +64,10 @@ Section 25(5), page 53:
 | A registration is for one State (s.22(1), s.25(1)) | An organisation holds one GSTIN and one State. A branch added to it is in that State: the State is not asked for and cannot be given |
 | An establishment in another State is the establishment of a distinct person (s.25(5)) | A place in another State is another organisation in the product, with its own GSTIN, its own bill series and its own records. One person may belong to several organisations and switch between them |
 | A business with a separate registration for a second place in the same State is likewise two distinct persons (s.25(2) proviso, s.25(4)) | Not modelled as a branch either: such a place is another organisation. A branch has no GSTIN of its own |
-| Branches of one registration in one State are one person | Goods moved between two branches of a shop do not leave the registered person. What document, if any, has to travel with them is a question for transfers (WSO-041) and has **not** been looked up here |
+| Branches of one registration in one State are one person | Goods moved between two branches of a shop do not leave the registered person. What document has to travel with them is not part of this note; it was looked up separately the same day (`A7-goods-moved-between-branches.md`) |
 
 ## Not established here
 
 - Whether section 22 or 25 changed after 30 September 2020 (see above).
 - The rule for a shop that is **not** registered and has places in two States. The product applies the same rule (a branch is in the shop's State) because it keeps one State per organisation; that is a product rule, not a statement of law.
-- Anything about e-way bills or delivery challans for goods moved between branches.
+- Anything about e-way bills or delivery challans for goods moved between branches: see A7.

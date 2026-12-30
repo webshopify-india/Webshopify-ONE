@@ -60,7 +60,7 @@ Tasks in `TASKS.md` on 2026-12-30: 43 in all; 29 delivered and waiting for the o
 
 **For engineering, with no decision needed**
 
-1. In M06: transfers between branches (WSO-041; first look up which document has to travel with goods moved between two branches of one GST registration); barcodes and labels (WSO-042; printing needs the printers from the M01 benchmark).
+1. In M06: transfers between branches (WSO-041; what the Rules say about goods moved without a sale is read and recorded: a delivery challan, and an e-way bill above the threshold, RC-081 to RC-083); barcodes and labels (WSO-042; printing needs the printers from the M01 benchmark).
 2. From the security baseline's open items: fence people's records by shop (ISS-042); make references between a shop's tables carry the shop, as batches now do (ISS-048); consider holding the fence between branches in the database too (ISS-057); make the restore drill independent of the live database (ISS-039); image scanning and a package list per image (ISS-044); update the build and test tools past their advisories (ISS-043).
 3. Say every field error in the reader's language: today the API's English sentence is shown on Tamil screens (ISS-052). Needed before a shop that reads only Tamil uses the product.
 4. Measure the remaining lists (people, counters, suppliers, purchases) at laptop width in Tamil, as the product, stock and expiry lists are now measured (ISS-053).
