@@ -23,6 +23,11 @@ barcodes (Database-Design §catalog; WSO-025, WSO-042; ADR-021).
     in numeric, alphanumeric or byte writing (ADR-022).
   - `label-code.ts`: what the QR code of one of the shop's labels says
     (`W1*item*Q…*P…`), written and read.
+- `src/lib/pack-label.ts`: what the label of a pack made up in advance must
+  say under the Packaged Commodities Rules (ADR-023): how a net quantity and a
+  unit sale price are worded, what a shop declares once, what is missing on a
+  label, and its words in capitals. The reading of the Rules is in
+  `Docs/Research/Raw/A8-shop-barcodes-and-pack-labels.md`, section 5.
 
 Run `nx test catalogue` for the unit tests. The bars are checked by handing a
 picture of each symbol to a decoder written by other people (`zxing-wasm`, a

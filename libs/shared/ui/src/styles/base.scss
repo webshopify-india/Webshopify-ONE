@@ -109,15 +109,20 @@ main:focus {
  * A label is one page of its own size when printed; everything else on the
  * screen stays off the paper.
  */
+/* A label wider than the screen, as a pack label is on a phone, scrolls inside this frame and not the page. */
 .ws-stickers {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
+  max-width: 100%;
+  overflow-x: auto;
 }
 .ws-sticker {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
+  /* A label is the size of its paper on any screen: never squeezed to fit, or it would be judged too full when it is not. */
+  flex: 0 0 auto;
   overflow: hidden;
   padding: 0.8mm 1.5mm;
   background: #fff;
@@ -244,6 +249,89 @@ main:focus {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/*
+ * The pack label (WSO-044, ADR-023): the declarations of a pack made up in advance.
+ * Rule 7 of the Packaged Commodities Rules sets a least height for every numeral and
+ * letter of a declaration, by the size of the pack's front; `--pack-h` is that height.
+ * Capitals and numerals are drawn a tenth higher than it: `font-size-adjust` makes a
+ * capital 0.7 of the font size in whichever font draws it, and the font size is 1.572
+ * times the height asked for (0.7 × 1.572 = 1.1). A browser that does not know
+ * `font-size-adjust` draws the page's fonts as they are, whose capitals are 0.7 of the
+ * font size or more. The declarations are all in capitals; the symbols of the units
+ * (g, kg, ml, cm, m) are the only small letters, and are drawn so that the lowest of
+ * them, such as the m of ml, is as high as the capital beside it.
+ */
+.ws-pack {
+  --pack-h: 1mm;
+  padding: 1mm 1.5mm;
+  font-size: calc(var(--pack-h) * 1.572);
+  font-size-adjust: cap-height 0.7;
+}
+.ws-pack--h10 {
+  --pack-h: 1mm;
+}
+.ws-pack--h15 {
+  --pack-h: 1.5mm;
+}
+.ws-pack--h25 {
+  --pack-h: 2.5mm;
+}
+.ws-pack--h40 {
+  --pack-h: 4mm;
+}
+.ws-pack--h60 {
+  --pack-h: 6mm;
+}
+.ws-pack__name,
+.ws-pack__line,
+.ws-pack__ta {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ws-pack__line {
+  line-height: 1.3;
+}
+.ws-pack__name {
+  font-size: 1.2em;
+  font-weight: 700;
+  line-height: 1.25;
+}
+/*
+ * Rule 8(1): the area around the net quantity is free of print, above and below for at least the
+ * height of its numerals, and to the left and right for at least twice that. A numeral is 1.1 times
+ * `--pack-h` high (see above); the space is kept on the label itself, whatever the pack is printed with.
+ */
+.ws-pack__net {
+  margin: calc(var(--pack-h) * 1.25) calc(var(--pack-h) * 2.5);
+}
+/* The Tamil name stands beside the declarations and is none of them: it keeps the size its own font gives it. */
+.ws-pack__ta {
+  font-size-adjust: none;
+  line-height: 1.5;
+}
+.ws-pack__unit {
+  font-size: 1.4em;
+  font-size-adjust: ex-height 0.5;
+  line-height: 1;
+}
+.ws-pack__code {
+  display: flex;
+  justify-content: center;
+  margin-top: auto;
+  padding-top: 0.8mm;
+}
+.ws-sticker--75x50 {
+  width: 75mm;
+  height: 50mm;
+}
+.ws-sticker--100x75 {
+  width: 100mm;
+  height: 75mm;
+}
+.ws-sticker--100x150 {
+  width: 100mm;
+  height: 150mm;
+}
 .ws-qr {
   display: inline-flex;
 }
@@ -275,6 +363,18 @@ main:focus {
   size: 50mm 38mm;
   margin: 0;
 }
+@page ws-sticker-75x50 {
+  size: 75mm 50mm;
+  margin: 0;
+}
+@page ws-sticker-100x75 {
+  size: 100mm 75mm;
+  margin: 0;
+}
+@page ws-sticker-100x150 {
+  size: 100mm 150mm;
+  margin: 0;
+}
 @media print {
   /* Where labels are on the page, they are all that prints: every branch of the page that holds none is left out, */
   *:has(.ws-stickers) > *:not(:has(.ws-stickers)):not(.ws-stickers) {
@@ -294,6 +394,8 @@ main:focus {
   }
   .ws-stickers {
     display: block;
+    max-width: none;
+    overflow: visible;
   }
   .ws-sticker {
     outline: none;
@@ -308,6 +410,15 @@ main:focus {
   }
   .ws-sticker--50x38 {
     page: ws-sticker-50x38;
+  }
+  .ws-sticker--75x50 {
+    page: ws-sticker-75x50;
+  }
+  .ws-sticker--100x75 {
+    page: ws-sticker-100x75;
+  }
+  .ws-sticker--100x150 {
+    page: ws-sticker-100x150;
   }
 }
 

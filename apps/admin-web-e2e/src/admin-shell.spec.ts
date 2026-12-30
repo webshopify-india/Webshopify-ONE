@@ -1,7 +1,8 @@
-import { expect, test as base, type Page, type Response } from '@playwright/test';
+import { expect, test as base, type Locator, type Page, type Response } from '@playwright/test';
 import { LANGS, adminDictionaries, entryDictionaries, translate, type Lang } from '@webshopify-one/i18n';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { inflateSync } from 'node:zlib';
 import pg from 'pg';
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader';
 
@@ -112,6 +113,240 @@ async function barcodesIn(png: Buffer): Promise<string[]> {
 
 /** CSS pixels as millimetres: what a length on screen is on paper. */
 const mm = (px: number) => (px * 25.4) / 96;
+
+/** A screenshot as rows of pixels: as much of the PNG format as a browser's screenshot uses (eight bits, RGB or RGBA, not interlaced). */
+function decodePng(png: Buffer): { width: number; height: number; channels: number; data: Buffer } {
+  if (png.toString('latin1', 1, 4) !== 'PNG') throw new Error('not a PNG');
+  let offset = 8;
+  let width = 0;
+  let height = 0;
+  let channels = 0;
+  const parts: Buffer[] = [];
+  while (offset < png.length) {
+    const length = png.readUInt32BE(offset);
+    const type = png.toString('latin1', offset + 4, offset + 8);
+    const body = png.subarray(offset + 8, offset + 8 + length);
+    if (type === 'IHDR') {
+      width = body.readUInt32BE(0);
+      height = body.readUInt32BE(4);
+      if (body[8] !== 8 || (body[9] !== 2 && body[9] !== 6) || body[12] !== 0) throw new Error('a PNG of a kind a screenshot is not');
+      channels = body[9] === 6 ? 4 : 3;
+    }
+    if (type === 'IDAT') parts.push(body);
+    offset += 12 + length;
+  }
+  const raw = inflateSync(Buffer.concat(parts));
+  const stride = width * channels;
+  const data = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)];
+    const line = y * (stride + 1) + 1;
+    for (let x = 0; x < stride; x++) {
+      const left = x >= channels ? data[y * stride + x - channels] : 0;
+      const up = y > 0 ? data[(y - 1) * stride + x] : 0;
+      const upLeft = y > 0 && x >= channels ? data[(y - 1) * stride + x - channels] : 0;
+      let predicted = 0;
+      if (filter === 1) predicted = left;
+      else if (filter === 2) predicted = up;
+      else if (filter === 3) predicted = (left + up) >> 1;
+      else if (filter === 4) {
+        const estimate = left + up - upLeft;
+        const [a, b, c] = [Math.abs(estimate - left), Math.abs(estimate - up), Math.abs(estimate - upLeft)];
+        predicted = a <= b && a <= c ? left : b <= c ? up : upLeft;
+      } else if (filter !== 0) throw new Error(`a PNG filter that does not exist: ${filter}`);
+      data[y * stride + x] = (raw[line + x] + predicted) & 255;
+    }
+  }
+  return { width, height, channels, data };
+}
+
+/** Whether one pixel of a screenshot is dark: more than half covered, since the edge of a letter lies where its grey passes the middle. */
+function dark(image: ReturnType<typeof decodePng>, x: number, y: number): boolean {
+  const at = (y * image.width + x) * image.channels;
+  return image.data[at] * 0.299 + image.data[at + 1] * 0.587 + image.data[at + 2] * 0.114 < 128;
+}
+
+/** Where the dark ink inside one box of a screenshot is and how large, in pixels of the screenshot; a height of nought where the box is blank. */
+function inkIn(image: ReturnType<typeof decodePng>, box: { x: number; y: number; width: number; height: number }): { top: number; left: number; height: number; width: number } {
+  const [x0, x1] = [Math.max(0, Math.floor(box.x)), Math.min(image.width, Math.ceil(box.x + box.width))];
+  const [y0, y1] = [Math.max(0, Math.floor(box.y)), Math.min(image.height, Math.ceil(box.y + box.height))];
+  let [top, bottom, left, right] = [-1, -1, -1, -1];
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      if (!dark(image, x, y)) continue;
+      if (top < 0) top = y;
+      bottom = y;
+      if (left < 0 || x < left) left = x;
+      if (x > right) right = x;
+    }
+  }
+  return top < 0 ? { top: 0, left: 0, height: 0, width: 0 } : { top, left, height: bottom - top + 1, width: right - left + 1 };
+}
+
+/**
+ * The free space around the net quantity on a pack label as drawn, in heights of its own numerals (rule 8(1)).
+ * The label is photographed twice, once with only the net quantity showing and once with only the rest, so that the
+ * ink of the one is never taken for the ink of the other. Above and below are looked at across the width the
+ * declaration and its side spaces take, left and right across its height and the spaces above and below; where
+ * there is no other ink the space ends at the edge of the label.
+ */
+async function spaceAroundQuantity(label: Locator): Promise<{ numeralMm: number; above: number; below: number; left: number; right: number }> {
+  const show = (what: 'quantity' | 'rest' | 'all') =>
+    label.evaluate((el, what) => {
+      // The lines are hidden, never the label: a photograph waits for what it is of to be visible.
+      for (const line of Array.from(el.children) as HTMLElement[]) {
+        line.style.visibility = what === 'all' || (what === 'quantity') === line.classList.contains('ws-pack__net') ? '' : 'hidden';
+      }
+    }, what);
+  const { dotsPerPixel, numerals } = await label.evaluate((el) => {
+    const origin = el.getBoundingClientRect();
+    const numerals: Array<{ x: number; y: number; width: number; height: number }> = [];
+    const words = document.createTreeWalker(el.querySelector('.ws-pack__net') as HTMLElement, NodeFilter.SHOW_TEXT);
+    for (let node = words.nextNode(); node; node = words.nextNode()) {
+      for (const found of (node.textContent ?? '').matchAll(/\d/g)) {
+        const range = document.createRange();
+        range.setStart(node, found.index);
+        range.setEnd(node, found.index + 1);
+        const r = range.getBoundingClientRect();
+        numerals.push({ x: r.left - origin.left, y: r.top - origin.top, width: r.width, height: r.height });
+      }
+    }
+    return { dotsPerPixel: window.devicePixelRatio, numerals };
+  });
+  await show('quantity');
+  const quantity = decodePng(await label.screenshot({ timeout: 10_000 }));
+  await show('rest');
+  const rest = decodePng(await label.screenshot({ timeout: 10_000 }));
+  await show('all');
+  const own = inkIn(quantity, { x: 0, y: 0, width: quantity.width, height: quantity.height });
+  const numeral = Math.max(...numerals.map((n) => inkIn(quantity, { x: n.x * dotsPerPixel, y: n.y * dotsPerPixel, width: n.width * dotsPerPixel, height: n.height * dotsPerPixel }).height));
+  const clamp = (n: number, most: number) => Math.min(Math.max(Math.round(n), 0), most);
+  const [x0, x1] = [clamp(own.left - 2 * numeral, rest.width), clamp(own.left + own.width + 2 * numeral, rest.width)];
+  const [y0, y1] = [clamp(own.top - numeral, rest.height), clamp(own.top + own.height + numeral, rest.height)];
+  const rowHasInk = (y: number) => Array.from({ length: x1 - x0 }, (_, i) => x0 + i).some((x) => dark(rest, x, y));
+  const columnHasInk = (x: number) => Array.from({ length: y1 - y0 }, (_, i) => y0 + i).some((y) => dark(rest, x, y));
+  /** How far from one line outwards until a line with ink, or to the edge. */
+  const free = (from: number, step: 1 | -1, end: number, hasInk: (line: number) => boolean) => {
+    let line = from;
+    while (line !== end && !hasInk(line)) line += step;
+    return Math.abs(line - from);
+  };
+  return {
+    numeralMm: mm(numeral / dotsPerPixel),
+    above: free(own.top - 1, -1, -1, rowHasInk) / numeral,
+    below: free(own.top + own.height, 1, rest.height, rowHasInk) / numeral,
+    left: free(own.left - 1, -1, -1, columnHasInk) / numeral,
+    right: free(own.left + own.width, 1, rest.width, columnHasInk) / numeral,
+  };
+}
+
+/** The capitals and numerals a declaration is written in, and the small letters of the unit symbols. */
+const PACK_CAPITALS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+const PACK_UNIT_LETTERS = 'gkmlcL';
+
+/**
+ * Draw every letter and numeral a pack label can hold, each in a cell of its own, in the classes the label itself
+ * uses for a pack of that size; photograph them and measure the ink. Beside them a black block twenty CSS pixels
+ * high and forty wide (5.29 by 10.58 mm), which shows that the measuring itself is right.
+ */
+interface PackLetters {
+  block: { height: number; width: number };
+  letters: Array<{ glyph: string; unit: boolean; height: number; width: number }>;
+  fontSizeMm: number;
+  adjust: string;
+  /** How the photograph's width compares with the drawing's: 1 when it is a photograph of exactly that. */
+  photographed: number;
+}
+
+async function measurePackLetters(page: Page, heightClass: string): Promise<PackLetters> {
+  const draw = () =>
+    page.evaluate(
+      ({ heightClass, capitals, units }) => {
+        let probe = document.getElementById('pack-probe');
+        if (!probe) {
+          probe = document.createElement('div');
+          probe.id = 'pack-probe';
+          probe.className = `ws-sticker ws-pack ws-pack--${heightClass}`;
+          // Set one property at a time: the content policy lets a script do that, and nothing else of an inline style.
+          probe.style.position = 'absolute';
+          probe.style.left = '0';
+          probe.style.top = '0';
+          probe.style.zIndex = '99999';
+          probe.style.width = 'max-content';
+          probe.style.height = 'auto';
+          probe.style.outline = 'none';
+          const row = (glyphs: string, unit: boolean) => {
+            const line = document.createElement('div');
+            line.className = 'ws-pack__line';
+            line.style.whiteSpace = 'nowrap';
+            for (const glyph of glyphs) {
+              const cell = document.createElement('span');
+              cell.style.display = 'inline-block';
+              cell.style.padding = '0 1.5mm';
+              cell.dataset['glyph'] = glyph;
+              cell.dataset['unit'] = unit ? '1' : '0';
+              const letter = document.createElement('span');
+              if (unit) letter.className = 'ws-pack__unit';
+              letter.textContent = glyph;
+              cell.appendChild(letter);
+              line.appendChild(cell);
+            }
+            return line;
+          };
+          probe.appendChild(row(capitals, false));
+          probe.appendChild(row(units, true));
+          const block = document.createElement('div');
+          block.dataset['block'] = '1';
+          // Whole CSS pixels: the browser draws the edges of a box on whole pixels, and a size in millimetres is none.
+          block.style.width = '40px';
+          block.style.height = '20px';
+          block.style.margin = '8px';
+          block.style.background = '#000';
+          probe.appendChild(block);
+          document.body.appendChild(probe);
+        }
+        const origin = probe.getBoundingClientRect();
+        const at = (el: Element) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.left - origin.left, y: r.top - origin.top, width: r.width, height: r.height };
+        };
+        const style = getComputedStyle(probe.querySelector('.ws-pack__line') as HTMLElement);
+        return {
+          dotsPerPixel: window.devicePixelRatio,
+          width: origin.width,
+          height: origin.height,
+          block: at(probe.querySelector('[data-block]') as HTMLElement),
+          cells: Array.from(probe.querySelectorAll<HTMLElement>('[data-glyph]')).map((cell) => ({ glyph: String(cell.dataset['glyph']), unit: cell.dataset['unit'] === '1', box: at(cell) })),
+          fontSizePx: parseFloat(style.fontSize),
+          adjust: style.getPropertyValue('font-size-adjust'),
+        };
+      },
+      { heightClass, capitals: PACK_CAPITALS, units: PACK_UNIT_LETTERS },
+    );
+  await page.evaluate(() => document.getElementById('pack-probe')?.remove());
+  // A font that arrives while the drawing is photographed moves it: photograph again until it stood still.
+  let drawn = await draw();
+  let image = decodePng(await page.locator('#pack-probe').screenshot());
+  for (let again = 0; again < 5; again++) {
+    const after = await draw();
+    if (JSON.stringify(after) === JSON.stringify(drawn)) break;
+    drawn = after;
+    image = decodePng(await page.locator('#pack-probe').screenshot());
+  }
+  await page.evaluate(() => document.getElementById('pack-probe')?.remove());
+  // The browser's own count of dots to a CSS pixel; the block of known size shows that the whole of the measuring agrees with it.
+  const scale = drawn.dotsPerPixel;
+  const scaled = (box: { x: number; y: number; width: number; height: number }, around = 0) => ({ x: (box.x - around) * scale, y: (box.y - around) * scale, width: (box.width + 2 * around) * scale, height: (box.height + 2 * around) * scale });
+  const onPaper = (ink: { height: number; width: number }) => ({ height: mm(ink.height / scale), width: mm(ink.width / scale) });
+  return {
+    // The block has eight pixels of white on every side: it is looked for a little beyond its own edge.
+    block: onPaper(inkIn(image, scaled(drawn.block, 4))),
+    letters: drawn.cells.map((cell) => ({ glyph: cell.glyph, unit: cell.unit, ...onPaper(inkIn(image, scaled(cell.box))) })),
+    fontSizeMm: mm(drawn.fontSizePx),
+    adjust: drawn.adjust,
+    photographed: image.width / (drawn.width * scale),
+  };
+}
 
 async function hydrated(page: Page): Promise<void> {
   await expect(page.locator('[ngh]')).toHaveCount(0);
@@ -1260,12 +1495,14 @@ for (const lang of LANGS) {
         // Something to send: five more of the sugar at the first branch.
         await page.getByRole('link', { name: t('nav.stock'), exact: true }).click();
         const sugar = page.getByRole('row').filter({ hasText: 'Sugar' }).first();
+        const before = (await figure(sugar)) + 5;
         await sugar.getByRole('button', { name: t('stock.adjust'), exact: true }).click();
         await page.getByLabel(t('stock.reason'), { exact: true }).selectOption('adjustment');
         await page.getByLabel(t('stock.quantity'), { exact: true }).fill('5');
         await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
         await expect(page.getByText(t('stock.saved'), { exact: true })).toBeVisible();
-        const before = await figure(sugar);
+        // "Saved" is said a moment before the list is read again: the figure is waited for, not the word.
+        await expect(sugar.locator('.on-hand')).toHaveText(String(before));
 
         // ---- sending ----
         await page.getByRole('link', { name: t('nav.transfers'), exact: true }).click();
@@ -1710,7 +1947,443 @@ for (const lang of LANGS) {
           await expect(labels.first()).toContainText('₹70.00');
           // 21, scale code 00001, verifier 7, weight 0500, check digit 8: worked by hand.
           expect(await barcodesIn(await labels.first().screenshot())).toEqual(['EAN13 2100001705008']);
+
+          // ---- a pack label says who packs, and only the owner can say that ----
+          await page.getByRole('link', { name: t('pack.title'), exact: true }).click();
+          await expectPath(page, '/app/labels/pack');
+          await expect(page.getByTestId('pack-ask-owner')).toHaveText(t('pack.declared.askOwner'));
+          await expect(page.getByLabel(t('pack.packerName'), { exact: true })).toHaveCount(0);
+          await expect(page.getByRole('button', { name: t('pack.declared.save'), exact: true })).toHaveCount(0);
+          await page.getByLabel(t('pack.choose'), { exact: true }).fill('Detergent');
+          await page.getByRole('button', { name: `${t('purchases.add')}: ${{ ta: 'சலவைத் தூள் 1 கி', en: 'Detergent Powder 1 kg' }[lang]}`, exact: true }).click();
+          await page.getByLabel(t('pack.unit'), { exact: true }).selectOption('kg');
+          await page.getByLabel(t('pack.quantity'), { exact: true }).fill('1');
+          await page.getByLabel(t('pack.made'), { exact: true }).fill(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()).slice(0, 7));
+          // Everything else is there; the label is still not drawn, and not printed.
+          await expect(page.getByTestId('pack-problems').locator('li')).toHaveText([t('pack.problem.DECLARATIONS_NEEDED')]);
+          await expect(labels).toHaveCount(0);
+          await expect(page.getByRole('button', { name: t('labels.print'), exact: true })).toBeDisabled();
           await page.getByRole('button', { name: t('common.signOut'), exact: true }).click();
+        });
+      });
+
+      test.describe('a pack made up in advance', () => {
+        test.use({ deviceScaleFactor: 203.2 / 96 });
+
+        test('the owner prints a pack label: the shop says once who packs, every declaration the rules ask for is on the label in English, and a label with something missing or too full is not printed', async ({ page }) => {
+          const detergent = { ta: 'சலவைத் தூள் 1 கி', en: 'Detergent Powder 1 kg' }[lang];
+          const soda = { ta: 'சலவை சோடா', en: 'Washing Soda' }[lang];
+          const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+          const day = (offset: number) => new Date(Date.parse(`${today}T00:00:00Z`) + offset * 86_400_000).toISOString().slice(0, 10);
+          // The first day of this month and thirty-one days: always a day of next month.
+          const nextMonth = new Date(Date.parse(`${today.slice(0, 7)}-01T00:00:00Z`) + 31 * 86_400_000).toISOString().slice(0, 7);
+          const made = `MFD.: ${today.slice(5, 7)}/${today.slice(0, 4)}`;
+          const packedBy = 'PACKED BY: MURUGAN STORES, 12 CAR STREET, MADURAI, TAMIL NADU 625001';
+          const care = 'CONSUMER CARE: MURUGAN STORES, AT THE ADDRESS ABOVE, PHONE: 9876543210, E-MAIL: CARE@EXAMPLE.COM';
+          const declared = { packerName: 'Murugan Stores', packerAddress: '12 Car Street, Madurai, Tamil Nadu 625001', careName: 'Murugan Stores', careAddress: '', carePhone: '9876543210', careEmail: 'care@example.com' };
+          const labels = page.getByTestId('label');
+          const problems = page.getByTestId('pack-problems').locator('li');
+          const print = page.getByRole('button', { name: t('labels.print'), exact: true });
+          const field = (key: string) => page.getByLabel(t(key), { exact: true });
+          const stored = async () => ((await (await page.request.get('/api/v1/settings')).json()) as Record<string, unknown>)['labels.pack_declarations'];
+          /** The label as a buyer reads it, line by line. */
+          const lines = async () => (await labels.first().innerText()).split('\n').map((line) => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
+          /** Looked at from outside the page's own check: what reaches past the edge of a label, and what lies over what. */
+          const outside = () =>
+            page.evaluate(() =>
+              Array.from(document.querySelectorAll<HTMLElement>('.ws-pack')).flatMap((label, n) => {
+                const box = label.getBoundingClientRect();
+                const out: string[] = [];
+                const parts = Array.from(label.children).map((el) => ({ name: String(el.getAttribute('class')), box: el.getBoundingClientRect() }));
+                for (let i = 1; i < parts.length; i++) {
+                  if (parts[i].box.top < parts[i - 1].box.bottom - 0.5) out.push(`label ${n}: ${parts[i].name} lies over ${parts[i - 1].name}`);
+                }
+                for (const part of parts) {
+                  if (part.box.left < box.left - 0.5 || part.box.right > box.right + 0.5 || part.box.top < box.top - 0.5 || part.box.bottom > box.bottom + 0.5) out.push(`label ${n}: ${part.name} reaches past the label`);
+                }
+                return out;
+              }),
+            );
+
+          await page.goto('/app');
+          await page.getByRole('link', { name: t('nav.labels'), exact: true }).click();
+          await expectPath(page, '/app/labels');
+          await expect(page.getByTestId('pack-link')).toContainText(t('labels.packHelp'));
+          await page.getByRole('link', { name: t('pack.title'), exact: true }).click();
+          await expectPath(page, '/app/labels/pack');
+          await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('pack.title'));
+          // What this label is not, said before anything is asked.
+          await expect(page.getByTestId('pack-notice')).toHaveText(t('pack.notice'));
+          for (const key of ['pack.know.whole', 'pack.know.register', 'pack.know.small', 'pack.know.other']) await expect(page.getByText(t(key), { exact: true })).toBeVisible();
+
+          // ---- who packs, and where a buyer can complain: said once, in English, whole ----
+          expect(await stored()).toBeNull();
+          await expect(field('pack.packerName')).toBeVisible();
+          await field('pack.packerName').fill('முருகன் மளிகை');
+          await field('pack.packerAddress').fill('12 Car Street, Madurai');
+          await field('pack.careName').fill('Murugan Stores');
+          await field('pack.careAddress').fill('');
+          await field('pack.carePhone').fill('phone');
+          await field('pack.careEmail').fill('');
+          await page.getByRole('button', { name: t('pack.declared.save'), exact: true }).click();
+          for (const code of ['ENGLISH_NEEDED', 'PIN_NEEDED', 'PHONE_FORMAT', 'REQUIRED']) await expect(page.getByText(t(`pack.error.${code}`), { exact: true })).toBeVisible();
+          for (const key of ['pack.packerName', 'pack.packerAddress', 'pack.carePhone', 'pack.careEmail']) await expect(field(key)).toHaveAttribute('aria-invalid', 'true');
+          await expect(field('pack.careName')).not.toHaveAttribute('aria-invalid', 'true');
+          expect(await stored()).toBeNull();
+          await page.screenshot({ path: test.info().outputPath(`47-pack-declarations-${lang}.png`), fullPage: true, scale: 'css' });
+          await field('pack.packerName').fill(declared.packerName);
+          await field('pack.packerAddress').fill(declared.packerAddress);
+          await field('pack.carePhone').fill(declared.carePhone);
+          await field('pack.careEmail').fill(declared.careEmail);
+          await page.getByRole('button', { name: t('pack.declared.save'), exact: true }).click();
+          await expect(page.getByText(t('pack.declared.saved'), { exact: true })).toBeVisible();
+          await expect(page.getByTestId('pack-declared')).toContainText('Murugan Stores, 12 Car Street, Madurai, Tamil Nadu 625001');
+          await expect(page.getByTestId('pack-declared')).toContainText('Murugan Stores · 9876543210 · care@example.com');
+          await expect(field('pack.packerName')).toHaveCount(0);
+          expect(await stored()).toEqual(declared);
+
+          // ---- an item that is itself the pack: sold by the piece, holding one kilogram ----
+          await field('pack.choose').fill('Detergent');
+          await page.getByRole('button', { name: `${t('purchases.add')}: ${detergent}`, exact: true }).click();
+          await expect(field('pack.name')).toHaveValue('Detergent Powder 1 kg');
+          await expect(field('pack.unit')).toHaveValue('piece');
+          // Nothing is taken for granted: the quantity, the price and the month of manufacture are asked for.
+          await expect(problems).toHaveText([t('pack.problem.QUANTITY_NEEDED'), t('pack.problem.MRP_NEEDED'), t('pack.problem.MADE_NEEDED')]);
+          await expect(labels).toHaveCount(0);
+          await expect(print).toBeDisabled();
+          await field('pack.name').fill('Detergent Powder');
+          await field('pack.unit').selectOption('kg');
+          await field('pack.quantity').fill('1');
+          // The item is the pack, so its own MRP is proposed.
+          await expect(field('pack.mrp')).toHaveValue('99.00');
+          await expect(problems).toHaveText([t('pack.problem.MADE_NEEDED')]);
+          await expect(field('pack.made')).toHaveValue('');
+          await field('pack.made').fill(today.slice(0, 7));
+          await expect(labels).toHaveCount(1);
+          await expect(page.getByTestId('pack-problems')).toHaveCount(0);
+          // Exactly one kilogram: the price of the pack is the unit sale price, and no line says it twice.
+          await expect.poll(lines).toEqual(['DETERGENT POWDER', 'சலவைத் தூள் 1 கி', 'NET QUANTITY: 1 kg', 'MRP ₹99.00 (INCLUSIVE OF ALL TAXES)', made, packedBy, care]);
+          await expect(labels.first().locator('.ws-pack__unit')).toHaveText(['kg']);
+          await expect(print).toBeEnabled();
+          await expect.poll(outside).toEqual([]);
+
+          // Below one kilogram it is said in grams, with the price of one gram: 99 / 500 = 0.198.
+          await field('pack.quantity').fill('0.5');
+          await expect.poll(lines).toEqual(['DETERGENT POWDER', 'சலவைத் தூள் 1 கி', 'NET QUANTITY: 500 g', 'MRP ₹99.00 (INCLUSIVE OF ALL TAXES)', 'UNIT SALE PRICE: ₹0.20 PER g', made, packedBy, care]);
+          // By number: six of the item at its price, and the price of one.
+          await field('pack.unit').selectOption('piece');
+          await field('pack.quantity').fill('6');
+          await expect(field('pack.mrp')).toHaveValue('594.00');
+          await expect.poll(lines).toEqual(['DETERGENT POWDER', 'சலவைத் தூள் 1 கி', 'NET QUANTITY: 6 PIECES', 'MRP ₹594.00 (INCLUSIVE OF ALL TAXES)', 'UNIT SALE PRICE: ₹99.00 PER PIECE', made, packedBy, care]);
+          await expect(labels.first().locator('.ws-pack__unit')).toHaveCount(0);
+          await field('pack.quantity').fill('2.5');
+          await expect(problems).toHaveText([t('pack.problem.NUMBER_NOT_WHOLE')]);
+          await expect(labels).toHaveCount(0);
+          // A price that was typed is kept when the quantity changes: 95 / 500 = 0.19.
+          await field('pack.unit').selectOption('kg');
+          await field('pack.mrp').fill('95');
+          await field('pack.quantity').fill('0.5');
+          await expect.poll(async () => (await lines()).slice(2, 5)).toEqual(['NET QUANTITY: 500 g', 'MRP ₹95.00 (INCLUSIVE OF ALL TAXES)', 'UNIT SALE PRICE: ₹0.19 PER g']);
+          await field('pack.quantity').fill('1');
+
+          // ---- what cannot be true is not printed ----
+          await field('pack.name').fill('சலவைத் தூள்');
+          await expect(problems).toHaveText([t('pack.problem.NAME_NOT_ENGLISH')]);
+          await expect(labels).toHaveCount(0);
+          await expect(print).toBeDisabled();
+          await field('pack.name').fill('Detergent Powder');
+          await field('pack.made').fill(nextMonth);
+          await expect(problems).toHaveText([t('pack.problem.MADE_IN_FUTURE')]);
+          await field('pack.made').fill(today.slice(0, 7));
+          await field('pack.bestBefore').fill(day(-1));
+          await expect(problems).toHaveText([t('pack.problem.BEST_BEFORE_PAST')]);
+          await field('pack.bestBefore').fill(day(180));
+          await field('pack.madeBy').fill('காவேரி கெமிக்கல்ஸ்');
+          await expect(problems).toHaveText([t('pack.problem.MADE_BY_NOT_ENGLISH')]);
+          await expect(labels).toHaveCount(0);
+          // Where someone else made the goods, the maker is named before the packer; and a date for what does not keep.
+          await field('pack.madeBy').fill('Kaveri Chemicals, 4 Salt Road, Tuticorin, Tamil Nadu 628001');
+          const best = `BEST BEFORE: ${day(180).slice(8, 10)}/${day(180).slice(5, 7)}/${day(180).slice(0, 4)}`;
+          await expect.poll(lines).toEqual(['DETERGENT POWDER', 'சலவைத் தூள் 1 கி', 'NET QUANTITY: 1 kg', 'MRP ₹95.00 (INCLUSIVE OF ALL TAXES)', made, best, 'MANUFACTURED BY: KAVERI CHEMICALS, 4 SALT ROAD, TUTICORIN, TAMIL NADU 628001', packedBy, care]);
+          await field('pack.madeBy').fill('');
+          await field('pack.bestBefore').fill('');
+          await expect.poll(lines).toHaveLength(7);
+
+          // ---- the height of the letters follows the size of the pack, and a label holds what it holds ----
+          const paper = async () => {
+            const box = (await labels.first().boundingBox()) as { width: number; height: number };
+            return [Math.round(mm(box.width)), Math.round(mm(box.height))];
+          };
+          const letters = () =>
+            labels.first().evaluate((label) =>
+              Array.from(label.querySelectorAll<HTMLElement>('.ws-pack__name, .ws-pack__line')).map((el) => ({
+                name: el.className,
+                sizeMm: (parseFloat(getComputedStyle(el).fontSize) * 25.4) / 96,
+                adjust: getComputedStyle(el).getPropertyValue('font-size-adjust'),
+                // The words of the line itself, without the symbol of a unit.
+                own: Array.from(el.childNodes)
+                  .filter((node) => node.nodeType === Node.TEXT_NODE)
+                  .map((node) => node.textContent)
+                  .join(''),
+              })),
+            );
+          // A pack whose front is between 50 and 100 cm², as the page starts: letters of 1.5 mm at least, on 75 by 50 mm.
+          await expect(labels.first()).toHaveClass(/ws-pack--h15/);
+          await expect(page.getByTestId('pack-height')).toHaveText(t('pack.areaHelp', { mm: 1.5 }));
+          await expect.poll(paper).toEqual([75, 50]);
+          // A larger pack asks for letters of 2.5 mm, and this paper no longer holds them: said, shown, and not printed.
+          await field('pack.area').selectOption('upTo500');
+          await expect(labels.first()).toHaveClass(/ws-pack--h25/);
+          await expect(page.getByTestId('pack-height')).toHaveText(t('pack.areaHelp', { mm: 2.5 }));
+          await expect(problems).toHaveText([t('pack.problem.tooFull')]);
+          await expect(labels).toHaveCount(1);
+          await expect(print).toBeDisabled();
+          await expect.poll(outside).not.toEqual([]);
+          await field('labels.size').selectOption('100x75');
+          await expect(page.getByTestId('pack-problems')).toHaveCount(0);
+          await expect(print).toBeEnabled();
+          await expect.poll(paper).toEqual([100, 75]);
+          await expect.poll(outside).toEqual([]);
+          // Every declaration is drawn in the letters measured in the scenario below, the name larger; and none has a small letter of its own.
+          for (const line of await letters()) {
+            expect(line.sizeMm, line.name).toBeCloseTo(2.5 * 1.572 * (line.name.includes('ws-pack__name') ? 1.2 : 1), 2);
+            expect(line.adjust, line.name).toBe('cap-height 0.7');
+            expect(line.own, line.name).not.toMatch(/[a-z]/);
+          }
+          await page.screenshot({ path: test.info().outputPath(`45-pack-labels-${lang}.png`), fullPage: true, scale: 'css' });
+          await labels.first().screenshot({ path: test.info().outputPath(`46-pack-label-${lang}.png`) });
+          await field('pack.area').selectOption('upTo2500');
+          await expect(page.getByTestId('pack-height')).toHaveText(t('pack.areaHelp', { mm: 4 }));
+          await expect(problems).toHaveText([t('pack.problem.tooFull')]);
+          await field('labels.size').selectOption('100x150');
+          await expect(page.getByTestId('pack-problems')).toHaveCount(0);
+          await expect.poll(paper).toEqual([100, 150]);
+          await expect.poll(outside).toEqual([]);
+          await expectNothingCutOff(page);
+          // On a phone the label is wider than the screen. It stays the size of its paper and is judged as before;
+          // it scrolls in its own frame, and the page does not scroll sideways.
+          const screen = page.viewportSize() as { width: number; height: number };
+          await page.setViewportSize({ width: 360, height: 740 });
+          await expect.poll(paper).toEqual([100, 150]);
+          await expect(page.getByTestId('pack-problems')).toHaveCount(0);
+          await expect(print).toBeEnabled();
+          await expectNoSidewaysScroll(page);
+          expect(await page.getByTestId('label-sheet').evaluate((sheet) => sheet.scrollWidth > sheet.clientWidth)).toBe(true);
+          await page.setViewportSize(screen);
+          // The largest packs ask for letters of 6 mm: no label of these sizes holds the declarations, and the page says so.
+          await field('pack.area').selectOption('above2500');
+          await expect(page.getByTestId('pack-height')).toHaveText(t('pack.areaHelp', { mm: 6 }));
+          // There is no larger label to choose, and the page does not send anyone looking for one.
+          await expect(problems).toHaveText([t('pack.problem.tooFullLargest')]);
+          await expect(print).toBeDisabled();
+          // The smallest letters on the smallest paper.
+          await field('pack.area').selectOption('upTo50');
+          await field('labels.size').selectOption('50x38');
+          await expect(labels.first()).toHaveClass(/ws-pack--h10/);
+          await expect(page.getByTestId('pack-problems')).toHaveCount(0);
+          await expect.poll(paper).toEqual([50, 38]);
+          await expect.poll(outside).toEqual([]);
+          // As a printer of 203 dots to the inch draws them: no letter or numeral lower than the height asked for.
+          for (const [heightClass, least] of [['h10', 1], ['h15', 1.5], ['h25', 2.5]] as const) {
+            const dots = await measurePackLetters(page, heightClass);
+            expect(dots.block.height, `${heightClass}: the measuring block`).toBeCloseTo(mm(20), 0);
+            for (const letter of dots.letters) expect(letter.height, `${heightClass} in printer dots: ${letter.glyph} is ${letter.height.toFixed(3)} mm`).toBeGreaterThanOrEqual(least - 0.001);
+          }
+
+          // ---- a code beside the declarations, as the person printing chooses; it must tell the counter the truth ----
+          const units = { PCS: { ta: 'எண்ணிக்கை', en: 'Piece' }[lang], KG: { ta: 'கிலோ', en: 'Kilogram' }[lang] };
+          const held = (unit: keyof typeof units) => page.getByLabel(t('pack.held', { unit: units[unit] }), { exact: true });
+          const code = async () => barcodesIn(await labels.first().screenshot());
+          const scan = async (text: string) => (await (await page.request.get(`/api/v1/catalogue/scan?code=${encodeURIComponent(text)}`)).json()) as { how: string; quantity: number; price: number; expiryDate?: string; product: { name: string } };
+          await field('pack.area').selectOption('upTo100');
+          await field('labels.size').selectOption('100x75');
+          await expect(labels.first().locator('svg')).toHaveCount(0);
+          // Without a code there is nothing to tell the counter, and nothing is asked.
+          await expect(held('PCS')).toHaveCount(0);
+          await field('labels.code').selectOption('barcode');
+          // The item is the pack, so one pack is one of it, and the item's own barcode says just that.
+          await expect(held('PCS')).toHaveValue('1');
+          await expect.poll(code).toEqual(['EAN13 8901030895524']);
+          await expect(page.getByTestId('pack-scan')).toHaveText(t('pack.scan.barcode', { item: detergent, quantity: 1, unit: units.PCS }));
+          await expect.poll(outside).toEqual([]);
+          // A pack of six is not what a barcode says: the counter would take one for it. The label is not printed.
+          await field('pack.unit').selectOption('piece');
+          await field('pack.quantity').fill('6');
+          await expect(held('PCS')).toHaveValue('6');
+          await expect(problems).toHaveText([t('pack.problem.barcodeOne', { unit: units.PCS })]);
+          await expect(print).toBeDisabled();
+          await expect(page.getByTestId('pack-scan')).toHaveCount(0);
+          // A QR code says six.
+          await field('labels.code').selectOption('qr');
+          await expect.poll(code).toEqual(['QRCode W1*8901030895524*Q6*P95.00']);
+          await expect(page.getByTestId('pack-scan')).toHaveText(t('pack.scan.qr', { item: detergent, quantity: 6, unit: units.PCS, price: '₹95.00' }));
+          // Unless the six are one of the item, as with a carton that is sold as one: the person says so, and the code follows.
+          await held('PCS').fill('1');
+          await expect.poll(code).toEqual(['QRCode W1*8901030895524*Q1*P95.00']);
+          await held('PCS').fill('1.5');
+          await expect(problems).toHaveText([t('pack.problem.heldWhole', { unit: units.PCS })]);
+          await held('PCS').fill('');
+          await expect(problems).toHaveText([t('pack.problem.held')]);
+          await expect(print).toBeDisabled();
+          // Another quantity: what was typed for the last one is not kept, it is asked again.
+          await held('PCS').fill('1');
+          await expect(page.getByTestId('pack-problems')).toHaveCount(0);
+          await field('pack.quantity').fill('12');
+          await expect(held('PCS')).toHaveValue('');
+          await expect(problems).toHaveText([t('pack.problem.held')]);
+          await held('PCS').fill('1');
+          await field('pack.unit').selectOption('kg');
+          await field('pack.quantity').fill('1');
+          await held('PCS').fill('1');
+          await expect.poll(code).toEqual(['QRCode W1*8901030895524*Q1*P95.00']);
+          const one = await scan('W1*8901030895524*Q1*P95.00');
+          expect([one.how, one.quantity, one.price, one.product.name]).toEqual(['label', 1, 95, 'Detergent Powder 1 kg']);
+          await expect.poll(outside).toEqual([]);
+          await expect(print).toBeEnabled();
+
+          // ---- on paper: the labels and nothing else, each a page of its own size ----
+          await field('labels.copies').fill('0');
+          await expect(problems).toHaveText([t('pack.problem.copies')]);
+          await expect(print).toBeDisabled();
+          await field('labels.copies').fill('2');
+          await expect(labels).toHaveCount(2);
+          await page.emulateMedia({ media: 'print' });
+          await expect(page.getByRole('heading', { level: 1 })).toBeHidden();
+          await expect(page.getByTestId('pack-notice')).toBeHidden();
+          await expect(print).toBeHidden();
+          const corner = (await labels.first().boundingBox()) as { x: number; y: number; width: number; height: number };
+          expect([Math.round(corner.x), Math.round(corner.y)]).toEqual([0, 0]);
+          expect(mm(corner.width)).toBeCloseTo(100, 1);
+          await expect.poll(async () => barcodesIn(await labels.nth(1).screenshot())).toEqual(['QRCode W1*8901030895524*Q1*P95.00']);
+          const pdf = (await page.pdf({ preferCSSPageSize: true, printBackground: true })).toString('latin1');
+          // Two labels, two pages of 100 by 75 mm (283.46 by 212.60 points).
+          const pages = [...pdf.matchAll(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/g)].map((m) => [Math.round(Number(m[1])), Math.round(Number(m[2]))]);
+          expect(pages).toEqual([[283, 213], [283, 213]]);
+          await page.emulateMedia({ media: 'screen' });
+          await field('labels.copies').fill('1');
+
+          // ---- an item sold loose by weight, packed in advance: a quarter of a kilogram ----
+          const added = await page.request.post('/api/v1/catalogue/products', { data: { sku: 'WS1', name: 'Washing Soda', name_ta: 'சலவை சோடா', unit: 'KG', tax_class: 'GST18', hsn: '2836', selling_price: 60, is_loose: true } });
+          expect(added.status()).toBe(201);
+          const product = (await added.json()) as { id: string; variant: { sku: string } };
+          const sku = product.variant.sku;
+          await page.getByRole('button', { name: t('labels.weighed.change'), exact: true }).click();
+          await field('pack.choose').fill('Washing');
+          await page.getByRole('button', { name: `${t('purchases.add')}: ${soda}`, exact: true }).click();
+          await expect(field('pack.name')).toHaveValue('Washing Soda');
+          await expect(field('pack.unit')).toHaveValue('kg');
+          // Another item, another month of manufacture: it is asked for again.
+          await expect(field('pack.made')).toHaveValue('');
+          await field('pack.quantity').fill('0.25');
+          // A quarter of a kilogram at 60 a kilogram.
+          await expect(field('pack.mrp')).toHaveValue('15.00');
+          await field('pack.made').fill(today.slice(0, 7));
+          await field('labels.code').selectOption('none');
+          // 15 / 250 = 0.06 a gram.
+          await expect.poll(lines).toEqual(['WASHING SODA', 'சலவை சோடா', 'NET QUANTITY: 250 g', 'MRP ₹15.00 (INCLUSIVE OF ALL TAXES)', 'UNIT SALE PRICE: ₹0.06 PER g', made, packedBy, care]);
+          // The code says how much of the item the pack holds, in the unit the item is sold in, and the last day it is sold.
+          await field('labels.code').selectOption('qr');
+          await expect(held('KG')).toHaveValue('0.25');
+          await field('pack.bestBefore').fill(day(180));
+          const packCode = `W1*${sku}*Q0.25*P15.00*E${day(180).slice(2, 4)}${day(180).slice(5, 7)}${day(180).slice(8, 10)}`;
+          await expect.poll(code).toEqual([`QRCode ${packCode}`]);
+          await expect(page.getByTestId('pack-scan')).toHaveText(t('pack.scan.qr', { item: soda, quantity: 0.25, unit: units.KG, price: '₹15.00' }));
+          const pack = await scan(packCode);
+          expect([pack.how, pack.quantity, pack.price, pack.expiryDate, pack.product.name]).toEqual(['label', 0.25, 15, day(180), 'Washing Soda']);
+          // Given a barcode of its own, the item still cannot be told from it by the quarter: 1 kg would be billed.
+          expect((await page.request.post(`/api/v1/catalogue/products/${product.id}/barcode`)).status()).toBe(200);
+          await page.getByRole('button', { name: t('labels.weighed.change'), exact: true }).click();
+          await field('pack.choose').fill('Washing');
+          await page.getByRole('button', { name: `${t('purchases.add')}: ${soda}`, exact: true }).click();
+          await field('labels.code').selectOption('barcode');
+          await field('pack.made').fill(today.slice(0, 7));
+          await field('pack.quantity').fill('0.25');
+          await expect(problems).toHaveText([t('pack.problem.barcodeOne', { unit: units.KG })]);
+          await expect(print).toBeDisabled();
+          await field('pack.quantity').fill('1');
+          await expect(page.getByTestId('pack-problems')).toHaveCount(0);
+          await expect(print).toBeEnabled();
+          // Millilitres of an item sold by the kilogram: how much of it that is does not follow, so neither price nor quantity is made up.
+          await field('labels.code').selectOption('qr');
+          await field('pack.unit').selectOption('ml');
+          await field('pack.quantity').fill('250');
+          await expect(held('KG')).toHaveValue('');
+          await expect(field('pack.mrp')).toHaveValue('');
+          await expect(problems).toHaveText([t('pack.problem.MRP_NEEDED')]);
+          await field('pack.mrp').fill('18');
+          await expect(problems).toHaveText([t('pack.problem.held')]);
+          await held('KG').fill('0.3125');
+          await expect(problems).toHaveText([t('pack.problem.heldFine', { unit: units.KG, decimals: 3 })]);
+          await held('KG').fill('0.31');
+          await expect(page.getByTestId('pack-problems')).toHaveCount(0);
+          await expect(page.getByTestId('pack-scan')).toHaveText(t('pack.scan.qr', { item: soda, quantity: 0.31, unit: units.KG, price: '₹18.00' }));
+          await page.screenshot({ path: test.info().outputPath(`48-pack-label-code-${lang}.png`), fullPage: true, scale: 'css' });
+          await expect.poll(outside).toEqual([]);
+          await expectNoSidewaysScroll(page);
+        });
+      });
+
+      test.describe('the letters of a pack label', () => {
+        // Thirty dots to the millimetre: a letter one millimetre high is measured to a thirtieth of it.
+        test.use({ deviceScaleFactor: 8 });
+
+        test('every letter and numeral of a declaration is at least as high as the rules ask for a pack of that size, and no narrower than a third of its height', async ({ page }) => {
+          await page.goto('/app/labels/pack');
+          await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('pack.title'));
+          await page.evaluate(() => document.fonts.ready.then(() => undefined));
+          for (const [heightClass, least] of [['h10', 1], ['h15', 1.5], ['h25', 2.5], ['h40', 4], ['h60', 6]] as const) {
+            const measured = await measurePackLetters(page, heightClass);
+            // The measuring is right: the block of twenty by forty pixels is found as that, to a hundredth of a millimetre.
+            expect(measured.photographed, `${heightClass}: the photograph is of the drawing`).toBeCloseTo(1, 2);
+            expect(measured.block.height, `${heightClass}: the height of the block`).toBeCloseTo(mm(20), 2);
+            expect(measured.block.width, `${heightClass}: the width of the block`).toBeCloseTo(mm(40), 2);
+            expect(measured.letters).toHaveLength(PACK_CAPITALS.length + PACK_UNIT_LETTERS.length);
+            const lowest = (unit: boolean) => measured.letters.filter((l) => l.unit === unit).reduce((a, b) => (b.height < a.height ? b : a));
+            const highest = (unit: boolean) => measured.letters.filter((l) => l.unit === unit).reduce((a, b) => (b.height > a.height ? b : a));
+            console.log(
+              `pack letters ${lang} ${heightClass}: least ${least} mm; capitals and numerals ${lowest(false).height.toFixed(3)} (${lowest(false).glyph}) to ${highest(false).height.toFixed(3)} (${highest(false).glyph}) mm; unit letters ${lowest(true).height.toFixed(3)} (${lowest(true).glyph}) to ${highest(true).height.toFixed(3)} (${highest(true).glyph}) mm`,
+            );
+            const name = (letter: PackLetters['letters'][number]) => `${heightClass}: ${['the letter', 'the unit letter'][Number(letter.unit)]} ${letter.glyph}, ${letter.height.toFixed(3)} mm high and ${letter.width.toFixed(3)} mm wide`;
+            for (const letter of measured.letters) {
+              expect(letter.height, name(letter)).toBeGreaterThanOrEqual(least);
+              // And not out of all proportion: letters far larger than asked would fit on no paper.
+              expect(letter.height, name(letter)).toBeLessThan(least * [1.35, 1.9][Number(letter.unit)]);
+            }
+            // Rule 7(3): no narrower than a third of its height, but for 1, I and l.
+            for (const letter of measured.letters.filter((l) => !'1Il'.includes(l.glyph))) expect(letter.width, name(letter)).toBeGreaterThanOrEqual(letter.height / 3);
+            // How it is done, after what was measured: a capital is 0.7 of the font size in any font, and the font size 1.572 times the height asked for.
+            expect(measured.adjust, heightClass).toBe('cap-height 0.7');
+            expect(measured.fontSizeMm, heightClass).toBeCloseTo(least * 1.572, 2);
+          }
+        });
+
+        test('around the net quantity nothing is printed: above and below for the height of its numerals, to the left and right for twice that', async ({ page }) => {
+          await page.goto('/app/labels/pack');
+          // The shop's declarations are there since the scenario before.
+          await expect(page.getByTestId('pack-declared')).toBeVisible();
+          await page.getByLabel(t('pack.choose'), { exact: true }).fill('Detergent');
+          await page.getByRole('button', { name: `${t('purchases.add')}: ${{ ta: 'சலவைத் தூள் 1 கி', en: 'Detergent Powder 1 kg' }[lang]}`, exact: true }).click();
+          await page.getByLabel(t('pack.unit'), { exact: true }).selectOption('kg');
+          // Eight, nine and five are the numerals with most ink; and grams have a letter that hangs below the line.
+          await page.getByLabel(t('pack.quantity'), { exact: true }).fill('0.895');
+          await page.getByLabel(t('pack.made'), { exact: true }).fill(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()).slice(0, 7));
+          const label = page.getByTestId('label').first();
+          await expect(label).toContainText('NET QUANTITY: 895 g');
+          await page.evaluate(() => document.fonts.ready.then(() => undefined));
+          for (const [area, size, least] of [['upTo50', '50x38', 1], ['upTo100', '75x50', 1.5], ['upTo500', '100x75', 2.5], ['upTo2500', '100x150', 4]] as const) {
+            await page.getByLabel(t('pack.area'), { exact: true }).selectOption(area);
+            await page.getByLabel(t('labels.size'), { exact: true }).selectOption(size);
+            await expect(label).toHaveClass(new RegExp(`ws-sticker--${size}`));
+            await expect(page.getByTestId('pack-problems')).toHaveCount(0);
+            const space = await spaceAroundQuantity(label);
+            const said = `${size}: numerals ${space.numeralMm.toFixed(3)} mm; free above ${space.above.toFixed(2)}, below ${space.below.toFixed(2)}, left ${space.left.toFixed(2)}, right ${space.right.toFixed(2)} times that`;
+            console.log(`pack space ${lang} ${said}`);
+            expect(space.numeralMm, said).toBeGreaterThanOrEqual(least);
+            expect(space.above, said).toBeGreaterThanOrEqual(1);
+            expect(space.below, said).toBeGreaterThanOrEqual(1);
+            expect(space.left, said).toBeGreaterThanOrEqual(2);
+            expect(space.right, said).toBeGreaterThanOrEqual(2);
+          }
         });
       });
 

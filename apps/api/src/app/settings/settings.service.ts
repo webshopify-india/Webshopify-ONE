@@ -1,4 +1,5 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { parsePackDeclarations } from '@webshopify-one/catalogue';
 import { setting, withTenant, type DbHandle, type TenantContext, type Tx } from '@webshopify-one/core';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { PermissionsService } from '../auth/permissions.service';
@@ -9,8 +10,10 @@ import { AuditService } from '../platform/audit.service';
  * Organisation settings as effective-dated rows (core.setting): a change is a
  * new row, never an edit, so the value in force on any day can be replayed.
  * Only keys in this registry can be set; each has a default and a validator.
+ * A value with parts also has `clean`: what is stored is what was checked, not
+ * whatever else came with it.
  */
-export const SETTINGS: Record<string, { default: unknown; describe: string; valid: (v: unknown) => boolean }> = {
+export const SETTINGS: Record<string, { default: unknown; describe: string; valid: (v: unknown) => boolean; clean?: (v: unknown) => unknown }> = {
   'inventory.negative_stock': {
     default: 'warn',
     describe: 'What happens when a movement would take stock below zero: allow, warn (default, shown as an exception) or block',
@@ -20,6 +23,13 @@ export const SETTINGS: Record<string, { default: unknown; describe: string; vali
     default: 30,
     describe: 'How many days ahead a batch counts as near its expiry date: a whole number from 1 to 365 (30 by default)',
     valid: (v) => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 365,
+  },
+  'labels.pack_declarations': {
+    default: null,
+    describe:
+      'What the shop declares on every pack it makes up (Legal Metrology rules 6 and 10): packerName, packerAddress with street, city, State and PIN code, careName, careAddress (empty when it is the packer\'s), carePhone and careEmail',
+    valid: (v) => parsePackDeclarations(v).errors.length === 0,
+    clean: (v) => parsePackDeclarations(v).value,
   },
 };
 
@@ -54,11 +64,12 @@ export class SettingsService {
   }
 
   /** Owners only (core.setting.manage): append a new value and audit it. */
-  async set(ctx: TenantContext, key: string, value: unknown): Promise<{ key: string; value: unknown }> {
+  async set(ctx: TenantContext, key: string, sent: unknown): Promise<{ key: string; value: unknown }> {
     const def = SETTINGS[key];
     if (!def) throw new BadRequestException({ message: `Unknown setting ${key}`, code: 'UNKNOWN_SETTING' });
-    if (!def.valid(value)) throw new BadRequestException({ message: `Invalid value for ${key}: ${def.describe}`, code: 'INVALID_SETTING' });
+    if (!def.valid(sent)) throw new BadRequestException({ message: `Invalid value for ${key}: ${def.describe}`, code: 'INVALID_SETTING' });
     await this.permissions.require(ctx, 'core.setting.manage');
+    const value = def.clean ? def.clean(sent) : sent;
     return withTenant(this.handle.db, ctx, async (tx) => {
       const before = await this.getIn(tx, ctx.orgId, key);
       const [row] = await tx.insert(setting).values({ orgId: ctx.orgId, scope: 'org', key, value }).returning();
