@@ -9,8 +9,8 @@ IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in t
 | ID | Feature | Release | Priority | AC |
 | --- | --- | --- | --- | --- |
 | F-ADMIN-001 | Organisation setup with GST mode (regular, composition, unregistered), GSTIN, State, effective dates | R1 | P0 | AC-ADMIN-001 |
-| F-ADMIN-002 | Branches with address, place of supply, FSSAI number, invoice prefix; limits by plan | R1 | P0 | AC-ADMIN-002 |
-| F-ADMIN-003 | Users, roles (owner, manager, cashier, accountant), branch scopes, permission limits for discounts and voids | R1 | P0 | AC-ADMIN-003 |
+| F-ADMIN-002 | Branches of one shop, in its State and under its GST registration: address, FSSAI number, a bill prefix unlike any other branch's; limits by plan; closing and reopening | R1 | P0 | AC-ADMIN-002, AC-ADMIN-014 |
+| F-ADMIN-003 | Users, roles (owner, manager, cashier, accountant), branch scopes enforced on every route kept by branch, permission limits for discounts and voids | R1 | P0 | AC-ADMIN-003, AC-ADMIN-013 |
 | F-ADMIN-004 | Terminal registration by one-time code, device keys, channel, remote deactivation | R1 | P0 | AC-SYNC-006 |
 | F-ADMIN-005 | Audit log of money, stock, price, user and settings changes with actor, device and reason | R1 | P0 | AC-ADMIN-004 |
 | F-ADMIN-006 | Plan entitlements, 5-day demo, grace period, read-only and export-only states | R1 | P0 | AC-ADMIN-005 |

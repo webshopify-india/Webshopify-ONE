@@ -1,6 +1,7 @@
 import { SlicePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { ApiError, ApiService } from '../../core/api.service';
+import { BranchStore } from '../../core/branch.store';
 import { I18nService } from '../../core/i18n.service';
 
 interface Branch {
@@ -8,6 +9,7 @@ interface Branch {
   code: string;
   name: string;
   nameTa: string | null;
+  status?: string;
 }
 interface Terminal {
   id: string;
@@ -71,14 +73,14 @@ interface Created {
             <div class="ws-field">
               <label class="ws-label" for="branch">{{ t('terminals.branch') }}</label>
               <select id="branch" class="ws-select" (change)="branchId.set(value($event))">
-                @for (b of branches(); track b.id) {
-                  <option [value]="b.id" [selected]="b.id === branchId()">{{ branchName(b) }}</option>
+                @for (b of openBranches(); track b.id) {
+                  <option [value]="b.id" [selected]="b.id === chosenBranch()">{{ branchName(b) }}</option>
                 }
               </select>
             </div>
           </div>
           <div class="ws-row">
-            <button type="submit" class="ws-btn ws-btn--primary" [disabled]="busy() || !name() || !code() || !branchId()">{{ busy() ? t('common.loading') : t('common.create') }}</button>
+            <button type="submit" class="ws-btn ws-btn--primary" [disabled]="busy() || !name() || !code() || !chosenBranch()">{{ busy() ? t('common.loading') : t('common.create') }}</button>
             <button type="button" class="ws-btn ws-btn--ghost" (click)="adding.set(false)">{{ t('common.cancel') }}</button>
           </div>
         </form>
@@ -157,6 +159,14 @@ export class TerminalsPage implements OnInit {
   protected readonly name = signal('');
   protected readonly code = signal('');
   protected readonly branchId = signal('');
+  private readonly working = inject(BranchStore);
+  /** A counter is added at an open branch. */
+  protected readonly openBranches = computed(() => this.branches().filter((b) => b.status !== 'closed'));
+  /** The branch chosen in the form; until one is, the branch being worked in. */
+  protected readonly chosenBranch = computed(() => {
+    const open = this.openBranches();
+    return open.find((b) => b.id === this.branchId())?.id ?? open.find((b) => b.id === this.working.current()?.id)?.id ?? open[0]?.id ?? '';
+  });
   protected readonly reason = signal('');
 
   protected t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
@@ -184,7 +194,6 @@ export class TerminalsPage implements OnInit {
       ]);
       this.branches.set(current.branches);
       this.terminals.set(list);
-      if (!this.branchId() && current.branches[0]) this.branchId.set(current.branches[0].id);
     } catch (error) {
       this.notice.set({ kind: 'error', text: this.messageFor(error) });
     } finally {
@@ -197,7 +206,7 @@ export class TerminalsPage implements OnInit {
     this.busy.set(true);
     this.notice.set(null);
     try {
-      const created = await this.api.post<Created>('/terminals', { branchId: this.branchId(), code: this.code(), name: this.name() });
+      const created = await this.api.post<Created>('/terminals', { branchId: this.chosenBranch(), code: this.code(), name: this.name() });
       this.created.set(created);
       this.copied.set(false);
       this.adding.set(false);
@@ -242,6 +251,8 @@ export class TerminalsPage implements OnInit {
 
   private messageFor(error: unknown): string {
     if (error instanceof ApiError) {
+      if (error.code === 'BRANCH_CLOSED') return this.t('errors.branchClosed');
+      if (error.code === 'BRANCH_NOT_ALLOWED') return this.t('errors.branchNotAllowed');
       if (error.code === 'ACCOUNT_READ_ONLY') return this.t('account.readOnlyAction');
       if (error.status === 0) return this.t('errors.network');
       if (error.errors.length) return error.errors.map((e) => `${e.field}: ${e.message}`).join(' · ');

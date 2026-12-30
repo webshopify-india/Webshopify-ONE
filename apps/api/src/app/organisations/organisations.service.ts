@@ -1,7 +1,8 @@
 import { Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { branch, membership, organisation, user, withTenant, withoutTenant, type DbHandle, type TenantContext } from '@webshopify-one/core';
-import { eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
+import { BranchAccessService } from '../branches/branch-access.service';
 import { DB } from '../db/db.module';
 import { AuditService } from '../platform/audit.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
@@ -13,6 +14,7 @@ export class OrganisationsService {
     @Inject(DB) private readonly handle: DbHandle,
     private readonly audit: AuditService,
     private readonly subscriptions: SubscriptionsService,
+    private readonly access: BranchAccessService,
   ) {}
 
   /**
@@ -82,12 +84,14 @@ export class OrganisationsService {
     });
   }
 
-  /** The current organisation and its branches, within the caller's tenant context. */
+  /** The current organisation and the branches the caller works at, the one made at sign-up first. */
   async current(ctx: TenantContext) {
     return withTenant(this.handle.db, ctx, async (tx) => {
       const [org] = await tx.select().from(organisation).where(eq(organisation.id, ctx.orgId));
       if (!org) throw new NotFoundException('Organisation not found');
-      const branches = await tx.select().from(branch).where(eq(branch.orgId, ctx.orgId));
+      const here = this.access.condition(branch.id, await this.access.within(tx, ctx));
+      // The id is a time-ordered UUID: the first branch stays first however many are added.
+      const branches = await tx.select().from(branch).where(and(eq(branch.orgId, ctx.orgId), here)).orderBy(asc(branch.id));
       return { organisation: org, branches };
     });
   }

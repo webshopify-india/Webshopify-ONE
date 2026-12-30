@@ -16,7 +16,7 @@ Platform (Webshopify One)
 
 - A **user** is a person with a phone or email identity. A user may hold memberships in several organisations (an accountant serving many shops, a partner onboarding customers).
 - An **organisation** is the unit of isolation, billing and data ownership. Business A's data is never visible to Business B.
-- A **branch** carries legal and operational attributes for invoices and stock. The Lite plan has one branch; Retail up to three; Enterprise unlimited.
+- A **branch** carries legal and operational attributes for invoices and stock. The Lite plan has one branch; Retail up to three; Enterprise unlimited. The limit counts open branches. A branch is a place of the organisation under its GST registration and in its State; a place in another State, or one registered on its own, is another organisation (ADR-019, RC-078 to RC-080).
 - A **terminal** is a device identity with its own credentials, invoice series and sync cursor.
 
 ## 2. Isolation strategy: shared database, shared schema, row-level security
@@ -68,7 +68,7 @@ Large tenants: the shard key is `org_id`. A tenant can be moved to a dedicated d
 
 - Identities: phone number with OTP (SMS through a DLT-registered sender), email with password or magic link; optional TOTP for owners.
 - Roles per membership: `owner`, `manager`, `cashier`, `accountant`, `staff`, later `partner`. Permissions are grouped by module and action (`sales.bill.create`, `sales.bill.void`, `inventory.stock.adjust`, `purchase.bill.create`, `ledger.report.view`). A permission that no role is given, such as `purchase.ledger.adjust` (a correction on a supplier's account, ADR-015), belongs to the owner alone.
-- Branch scope: a membership lists the branches it may act on; `owner` implies all.
+- Branch scope: a membership lists the branches it may act on; `owner` implies all, and an empty list means every branch. A registered counter acts at its own branch. Since WSO-043 this is enforced for every route that reads or writes something kept by branch (stock, counts, purchase bills, counters), by one service that each of them asks (`BranchAccessService`, ADR-019): a list without a branch shows the caller's branches, naming another is refused, and nobody gives or changes access wider than their own. Between shops the fence is the database's row-level security (§2); between the branches of one shop it is the application's, because the database session carries the shop and not the person.
 - Cashier at the POS: a local PIN unlocks the terminal; the terminal, not the cashier, holds the device credential. Manager approvals (discount above limit, void) use the manager's PIN and are logged.
 - Device management: a terminal is registered with a one-time code from the admin app; it can be deactivated remotely; a deactivated terminal cannot sync and shows a locked screen while preserving unsynced bills for recovery.
 

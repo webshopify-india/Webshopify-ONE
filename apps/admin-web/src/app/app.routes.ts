@@ -32,6 +32,7 @@ export const appRoutes: Route[] = [
     loadComponent: () => import('./pages/shell/shell.layout').then((m) => m.ShellLayout),
     children: [
       { path: '', pathMatch: 'full', title: 'nav.dashboard', loadComponent: () => import('./pages/dashboard/dashboard.page').then((m) => m.DashboardPage) },
+      { path: 'branches', title: 'nav.branches', canActivate: [roleGuard(['owner', 'manager'])], loadComponent: () => import('./pages/branches/branches.page').then((m) => m.BranchesPage) },
       { path: 'terminals', title: 'nav.terminals', loadComponent: () => import('./pages/terminals/terminals.page').then((m) => m.TerminalsPage) },
       { path: 'users', title: 'nav.users', canActivate: [roleGuard(['owner', 'manager'])], loadComponent: () => import('./pages/users/users.page').then((m) => m.UsersPage) },
       { path: 'products', title: 'nav.products', loadComponent: () => import('./pages/products/products.page').then((m) => m.ProductsPage) },

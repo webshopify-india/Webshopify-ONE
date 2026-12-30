@@ -61,11 +61,11 @@ erDiagram
 
 ### core
 - `organisation` (id, legal_name, trade_name, trade_name_ta, gstin, gst_scheme `regular|composition|unregistered`, pan, state_code, default_language, status, settings jsonb); the plan is read from the active `subscription`
-- `branch` (id, org_id, code, name, address jsonb, state_code, place_of_supply, fssai_number, invoice_prefix, settings jsonb)
+- `branch` (id, org_id, code, name, name_ta, address jsonb `{line1, line2, city, pincode}`, state_code, place_of_supply, fssai_number, invoice_prefix, settings jsonb, status `open|closed`, closed_at). A branch is a place of the organisation in the organisation's own State: `state_code` and `place_of_supply` are copied from it and never given (ADR-019). `invoice_prefix` is two or three capitals or digits, unique in the organisation, and never the beginning of another branch's (a check, a unique index and a trigger, migration 0012): a bill number is type, branch and counter with nothing between them. A branch is closed, never deleted; the application's role cannot delete one. A new branch's `code` is its prefix; the first branch keeps `MAIN`
 - `terminal` (id, org_id, branch_id, code, name, device_public_key, status, channel `alpha|beta|stable`, last_sync_at, app_version)
 - `location` (id, org_id, branch_id, name, type `floor|godown|kitchen`) — implemented in the `inventory` schema with `is_default` (WSO-026)
 - `user` (id, phone, email, password_hash, name, preferred_language, totp_secret, status, demo_started_at)
-- `membership` (id, org_id, user_id, role, branch_scope uuid[], status)
+- `membership` (id, org_id, user_id, role, branch_scope uuid[], status). `branch_scope` lists the branches the person works at; empty means every branch, and an owner works everywhere whatever it says. It is enforced by the API for every route kept by branch (`BranchAccessService`, ADR-019), not by a database policy
 - `role_permission` (role, permission)
 - `entitlement` (id, org_id, subscription_id, module, feature, limit_value, enabled, effective_from, effective_to)
 - `audit_log` (id, org_id, actor_user_id, terminal_id, entity, entity_id, action, reason, before jsonb, after jsonb, created_at) — append-only, partitioned by month

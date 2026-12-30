@@ -1,18 +1,21 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ApiService } from '../../core/api.service';
+import { BranchLineComponent } from '../../core/branch-line.component';
+import { whenBranchChanges } from '../../core/branch.store';
 import { I18nService } from '../../core/i18n.service';
 import { SessionStore } from '../../core/session.store';
 
 @Component({
   selector: 'ws-dashboard-page',
-  imports: [RouterLink],
+  imports: [RouterLink, BranchLineComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ws-page">
       <header>
         <h1 class="ws-page-title">{{ t('dashboard.title') }}</h1>
         <p class="ws-page-subtitle">{{ t('dashboard.welcome', { name: session.user()?.name || '' }) }}</p>
+        <ws-branch-line />
       </header>
 
       <section class="ws-grid" aria-label="{{ t('dashboard.title') }}">
@@ -93,7 +96,7 @@ import { SessionStore } from '../../core/session.store';
     .steps__item--soon { color: var(--ink-muted); }
   `,
 })
-export class DashboardPage implements OnInit {
+export class DashboardPage {
   protected readonly i18n = inject(I18nService);
   protected readonly session = inject(SessionStore);
   private readonly api = inject(ApiService);
@@ -104,16 +107,21 @@ export class DashboardPage implements OnInit {
   protected readonly expiry = signal<{ expired: number; expiring: number; days: number } | null>(null);
   protected t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
 
-  async ngOnInit(): Promise<void> {
+  constructor() {
+    // The figures are the working branch's, like the lists they lead to.
+    whenBranchChanges((branch) => void this.load(branch ? `?branchId=${branch.id}` : ''));
+  }
+
+  private async load(of: string): Promise<void> {
     try {
-      const [low, exceptions] = await Promise.all([this.api.get<unknown[]>('/inventory/low-stock'), this.api.get<unknown[]>('/inventory/exceptions')]);
+      const [low, exceptions] = await Promise.all([this.api.get<unknown[]>(`/inventory/low-stock${of}`), this.api.get<unknown[]>(`/inventory/exceptions${of}`)]);
       this.lowStock.set(low.length);
       this.negative.set(exceptions.length);
     } catch {
       this.lowStock.set(0);
     }
     try {
-      const list = await this.api.get<{ alertDays: number; expired: { batches: number }; expiring: { batches: number } }>('/inventory/expiry');
+      const list = await this.api.get<{ alertDays: number; expired: { batches: number }; expiring: { batches: number } }>(`/inventory/expiry${of}`);
       this.expiry.set({ expired: list.expired.batches, expiring: list.expiring.batches, days: list.alertDays });
     } catch {
       this.expiry.set(null);

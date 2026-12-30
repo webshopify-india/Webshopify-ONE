@@ -2,9 +2,11 @@ import { ChangeDetectionStrategy, Component, DOCUMENT, OnInit, computed, inject,
 import { Router, RouterLink } from '@angular/router';
 import { formatInr } from '@webshopify-one/i18n';
 import { ApiError, ApiService, type ApiFieldError } from '../../core/api.service';
+import { BranchLineComponent } from '../../core/branch-line.component';
+import { BranchStore } from '../../core/branch.store';
 import { I18nService } from '../../core/i18n.service';
 import type { ProductView } from '../products/catalogue.types';
-import { todayInIndia, type Bill, type Branch, type Supplier } from './purchase.types';
+import { todayInIndia, type Bill, type Supplier } from './purchase.types';
 
 interface Line {
   key: number;
@@ -29,13 +31,14 @@ type LineField = 'qty' | 'unitCost' | 'discount' | 'batchNo' | 'expiryDate';
  */
 @Component({
   selector: 'ws-purchase-new-page',
-  imports: [RouterLink],
+  imports: [RouterLink, BranchLineComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ws-page">
       <p><a routerLink="/app/purchases">{{ t('purchases.back') }}</a></p>
       <header>
         <h1 class="ws-page-title">{{ t('purchases.new') }}</h1>
+        <ws-branch-line />
         <p class="ws-page-subtitle">{{ t('purchases.subtitle') }}</p>
       </header>
 
@@ -187,7 +190,9 @@ export class PurchaseNewPage implements OnInit {
   private readonly document = inject(DOCUMENT);
 
   protected readonly today = todayInIndia();
-  protected readonly branch = signal<Branch | null>(null);
+  private readonly branches = inject(BranchStore);
+  /** The branch that receives the goods: the one being worked in. */
+  protected readonly branch = this.branches.current;
   protected readonly suppliers = signal<Supplier[]>([]);
   protected readonly loaded = signal(false);
   protected readonly supplierId = signal('');
@@ -257,8 +262,7 @@ export class PurchaseNewPage implements OnInit {
 
   async ngOnInit(): Promise<void> {
     try {
-      const [current, suppliers] = await Promise.all([this.api.get<{ branches: Branch[] }>('/organisations/current'), this.api.get<Supplier[]>('/purchases/suppliers')]);
-      this.branch.set(current.branches[0] ?? null);
+      const suppliers = await this.api.get<Supplier[]>('/purchases/suppliers');
       this.suppliers.set(suppliers.filter((s) => s.status === 'active'));
     } catch (error) {
       this.notice.set(this.messageFor(error));
@@ -392,6 +396,8 @@ export class PurchaseNewPage implements OnInit {
 
   private messageFor(error: unknown): string {
     if (error instanceof ApiError) {
+      if (error.code === 'BRANCH_CLOSED') return this.t('errors.branchClosed');
+      if (error.code === 'BRANCH_NOT_ALLOWED') return this.t('errors.branchNotAllowed');
       if (error.code === 'ACCOUNT_READ_ONLY') return this.t('account.readOnlyAction');
       if (error.code === 'DUPLICATE_BILL') return this.t('purchases.error.duplicate');
       if (error.code === 'BATCH_MISMATCH') return this.t('purchases.error.batch');

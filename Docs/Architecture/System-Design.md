@@ -90,7 +90,7 @@ Addresses on `one.webshopify.in`:
 | `/sign-in` | Sign in with a one-time code sent to the mobile number | No | Not indexed |
 | `/setup` | Name the shop, GST status, language | Yes | Not indexed |
 | `/app` | Dashboard | Yes | Not indexed |
-| `/app/terminals`, `/app/users`, `/app/products`, `/app/products/import`, `/app/stock`, `/app/expiry`, `/app/counts`, `/app/counts/:id`, `/app/subscription` | Counters, people, products, import, stock, expiry, stock counts, plan and payment | Yes | Not indexed |
+| `/app/branches`, `/app/terminals`, `/app/users`, `/app/products`, `/app/products/import`, `/app/stock`, `/app/expiry`, `/app/counts`, `/app/counts/:id`, `/app/subscription` | Branches, counters, people, products, import, stock, expiry, stock counts, plan and payment | Yes | Not indexed |
 | `/api/v1/…` | The API for the application, the billing counter and later the phone apps | By cookie or token | Not indexed |
 | Any other address | A page that says the address does not exist, with a way back home | No | Answered with HTTP 404; not indexed |
 
@@ -238,10 +238,11 @@ State: the mechanism is built and tested with a test provider that works only in
 | --- | --- | --- |
 | Owner, manager, accountant, staff | Mobile number and a one-time code; the session lasts thirty days on that browser | Built (WSO-020) |
 | A person with several shops | Picks the shop in the header; the API checks the membership on every request | Built |
+| A person who works at several branches of a shop | Picks the branch in the header; every screen about stock, counts, purchases and counters follows it and says which branch it is about. The API is told the branch in every call and refuses one the person does not work at | Built (WSO-043, ADR-019) |
 | Cashier at the counter | A PIN of four to six digits on a registered counter; five wrong tries lock it for fifteen minutes | Built (WSO-024) |
 | The counter PC itself | A one-time code from the application, valid fifteen minutes, exchanged for a device token; deactivation cuts it off at once | Built (WSO-020) |
 
-Roles: owner, manager, cashier, accountant, staff. Owners manage everyone; managers manage the counter and the books; nobody changes their own access; a shop always keeps one owner. Every change to people, prices, stock and settings is written to an audit log that the application cannot edit.
+Roles: owner, manager, cashier, accountant, staff. Owners manage everyone; managers manage the counter and the books; nobody changes their own access; a shop always keeps one owner. A person's access may list the branches they work at: an owner works everywhere, an empty list means every branch, and nobody hands out more than they hold (ADR-019). Every change to people, prices, stock and settings is written to an audit log that the application cannot edit.
 
 ```mermaid
 sequenceDiagram
@@ -264,7 +265,8 @@ sequenceDiagram
 | Area | Address | What works | State |
 | --- | --- | --- | --- |
 | Dashboard | `/app` | Days left in the demo, low-stock and negative-stock counts, a line when batches are past their expiry date or near it, next steps | Built; sales and kadan figures arrive with billing |
-| Billing counters | `/app/terminals` | Add a counter, show its one-time code, deactivate | Built |
+| Branches | `/app/branches` | The places one shop sells from, in the shop's State and under its GST registration: add one within the plan's limit, with a bill prefix no other branch's bills can be confused with; keep its name, address and FSSAI number; close one where nothing is left, and open it again | Built (WSO-043, ADR-019) |
+| Billing counters | `/app/terminals` | Add a counter at a branch, show its one-time code, deactivate | Built |
 | People | `/app/users` | Add by mobile number, roles, suspend, counter PIN | Built |
 | Products | `/app/products` | Names in Tamil and English, unit, GST class by date, prices, barcode, search | Built |
 | Import | `/app/products/import` | Check a CSV, list errors by row, write all or nothing | Built |
@@ -274,7 +276,7 @@ sequenceDiagram
 | Suppliers | `/app/suppliers` | Suppliers with GSTIN and credit days, what is owed to each, payments, a statement, and a correction of the balance by the owner | Built (WSO-038) |
 | Plan and payment | `/app/subscription` | The plan, its state and the days left; the plans on offer with their prices; choosing one | Built (WSO-028); real payment waits for WSO-029 |
 | Stock counts | `/app/counts`, `/app/counts/:id` | Start a count of everything or of one category; write down what is on the shelf, part by part, without seeing the records; look at the differences and their value; post them once, or give the count up with a reason | Built (WSO-040, ADR-018) |
-| Transfers, labels | — | — | Planned (M06: WSO-041, WSO-042) |
+| Transfers between branches, labels | — | — | Planned (M06: WSO-041, WSO-042) |
 | Billing, customers and kadan, GST reports, website, online store | — | — | Planned (M07, M08, M09, M10) |
 
 ## 9. The billing counter and sync (planned, M07)
@@ -290,6 +292,8 @@ Each shop gets a website on a platform address at sign-up and can connect its ow
 | Promise | How it is kept | State |
 | --- | --- | --- |
 | One shop never sees another's data | Row-level security in PostgreSQL on every tenant table; a test suite tries to break it on every change, and a check reads the database's own catalogue so that no new table can be left unfenced | Built (WSO-034 for the catalogue check) |
+| Inside a shop, a person sees and changes only the branches they work at | One service that every route about stock, counts, purchase bills and counters asks; a registered counter acts at its own branch. A scenario test goes through every such route as a person limited to one branch, and fails when a route stops asking | Built (WSO-043, ADR-019). In the application, not in the database |
+| Two branches never number their bills alike | Bill prefixes are unique in the shop and none begins with another's; the database refuses anything else | Built (migration 0012, baseline SB-40); the bill series itself arrives with the counter |
 | History cannot be rewritten | The audit log, the stock ledger and the purchase documents accept new rows only; a stock count cannot be changed once it is posted or cancelled; the database refuses the application anything else | Built (ADR-015, ADR-018) |
 | Tax rates are never in the code | Rates are rows with dates; the rate on a bill's date is looked up | Built (ADR-010) |
 | A bad day is recoverable | Encrypted backups; a restore drill runs on every change and compares every table | Built (WSO-023) |
@@ -341,7 +345,8 @@ Still to join the tile, each with the work that needs it: the worker and Valkey 
 | Suppliers, purchase bills, returns, payments and the supplier ledger | Built (WSO-038) | — |
 | Batches and expiry: stock by batch, first-expiring first, the expiry list | Built (WSO-039); the counter's own warning arrives with the POS | — |
 | Stock count sessions | Built (WSO-040) | — |
-| Transfers, labels | Planned | M06 |
+| Branches: a second place of the same shop, the branch one works in, access by branch | Built (WSO-043) | — |
+| Transfers between branches, labels | Planned (WSO-041, WSO-042) | M06 |
 | Billing counter, websites, store, finance | Planned | M07 to M10 |
 
 ## 14. Launch checklist for one.webshopify.in

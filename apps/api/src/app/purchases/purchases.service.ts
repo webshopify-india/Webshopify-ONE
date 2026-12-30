@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { product, taxClass, taxRate, unit, variant } from '@webshopify-one/catalogue';
-import { branch, organisation, user, withTenant, type DbHandle, type TenantContext, type Tx } from '@webshopify-one/core';
+import { organisation, user, withTenant, type DbHandle, type TenantContext, type Tx } from '@webshopify-one/core';
 import { batch, formatQty, hasAtMostDecimals, todayInIndia } from '@webshopify-one/inventory';
 import {
   billTotals,
@@ -27,6 +27,7 @@ import {
 import { rateOn, roundMoney, type TaxRateRow } from '@webshopify-one/tax';
 import { and, asc, desc, eq, gte, ilike, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { PermissionsService } from '../auth/permissions.service';
+import { BranchAccessService } from '../branches/branch-access.service';
 import { DB } from '../db/db.module';
 import { InventoryService } from '../inventory/inventory.service';
 import { AuditService } from '../platform/audit.service';
@@ -157,6 +158,7 @@ export class PurchasesService {
     private readonly permissions: PermissionsService,
     private readonly audit: AuditService,
     private readonly inventory: InventoryService,
+    private readonly access: BranchAccessService,
   ) {}
 
   // ---- suppliers -------------------------------------------------------------------
@@ -338,15 +340,18 @@ export class PurchasesService {
 
   // ---- purchase bills ----------------------------------------------------------------
 
-  async bills(ctx: TenantContext, filter: { supplierId?: string; from?: string; to?: string; limit?: number }) {
+  /** Purchase bills, newest first: of one branch, or of every branch the caller works at. */
+  async bills(ctx: TenantContext, filter: { supplierId?: string; branchId?: string; from?: string; to?: string; limit?: number }) {
     await this.permissions.require(ctx, VIEW);
     const errors: FieldError[] = [];
     if (filter.supplierId && !UUID.test(filter.supplierId)) errors.push({ field: 'supplierId', message: 'Supplier id (UUID)' });
+    if (filter.branchId && !UUID.test(filter.branchId)) errors.push({ field: 'branchId', message: 'Branch id (UUID)' });
     if (filter.from && !isDate(filter.from)) errors.push({ field: 'from', message: 'YYYY-MM-DD' });
     if (filter.to && !isDate(filter.to)) errors.push({ field: 'to', message: 'YYYY-MM-DD' });
     if (errors.length) throw invalid(errors);
     const take = Math.min(Math.max(Number(filter.limit) || 100, 1), 500);
     return withTenant(this.handle.db, ctx, async (tx) => {
+      const here = this.access.condition(purchaseBill.branchId, await this.access.within(tx, ctx, filter.branchId));
       const rows = await tx
         .select({ b: purchaseBill, supplierName: supplier.name, supplierNameTa: supplier.nameTa })
         .from(purchaseBill)
@@ -354,6 +359,7 @@ export class PurchasesService {
         .where(
           and(
             eq(purchaseBill.orgId, ctx.orgId),
+            here,
             filter.supplierId ? eq(purchaseBill.supplierId, filter.supplierId) : undefined,
             filter.from ? gte(purchaseBill.billDate, filter.from) : undefined,
             filter.to ? lte(purchaseBill.billDate, filter.to) : undefined,
@@ -367,6 +373,7 @@ export class PurchasesService {
       const returned = await tx.select({ billId: purchaseReturn.billId, total: sql<string>`coalesce(sum(${purchaseReturn.total}), 0)` }).from(purchaseReturn).where(inArray(purchaseReturn.billId, ids)).groupBy(purchaseReturn.billId);
       return rows.map(({ b, supplierName, supplierNameTa }) => ({
         id: b.id,
+        branchId: b.branchId,
         billDate: b.billDate,
         supplierId: b.supplierId,
         supplierName,
@@ -383,7 +390,11 @@ export class PurchasesService {
   async bill(ctx: TenantContext, id: string): Promise<BillView> {
     await this.permissions.require(ctx, VIEW);
     if (!UUID.test(id)) throw new NotFoundException({ message: 'Purchase bill not found', code: 'BILL_NOT_FOUND' });
-    return withTenant(this.handle.db, ctx, (tx) => this.billIn(tx, ctx.orgId, id));
+    return withTenant(this.handle.db, ctx, async (tx) => {
+      const view = await this.billIn(tx, ctx.orgId, id);
+      await this.access.require(tx, ctx, view.branchId);
+      return view;
+    });
   }
 
   /** What a purchase would come to, without writing anything: the form shows this while the person types. */
@@ -529,6 +540,7 @@ export class PurchasesService {
     return withTenant(this.handle.db, ctx, async (tx) => {
       await this.lockBill(tx, ctx.orgId, billId);
       const before = await this.billIn(tx, ctx.orgId, billId);
+      await this.access.forEntry(tx, ctx, before.branchId);
       if (before.cancelledAt) throw new ConflictException({ message: 'This bill is cancelled', code: 'BILL_CANCELLED' });
       const errors: FieldError[] = [];
       const returnDate = present(body['returnDate']) ? body['returnDate'] : todayInIndia();
@@ -659,6 +671,7 @@ export class PurchasesService {
     return withTenant(this.handle.db, ctx, async (tx) => {
       await this.lockBill(tx, ctx.orgId, billId);
       const before = await this.billIn(tx, ctx.orgId, billId);
+      await this.access.forEntry(tx, ctx, before.branchId);
       if (before.cancelledAt) throw new ConflictException({ message: 'This bill is already cancelled', code: 'BILL_CANCELLED' });
       // Goods that went back were real: such a bill is put right by further returns, not by cancelling it.
       if (before.returns.length > 0) throw new ConflictException({ message: 'Goods of this bill were returned, so it cannot be cancelled', code: 'BILL_HAS_RETURNS' });
@@ -844,8 +857,8 @@ export class PurchasesService {
     if (rawLines.length > MAX_LINES) errors.push({ field: 'lines', message: `At most ${MAX_LINES} items on one bill` });
     if (errors.some((e) => ['branchId', 'supplierId', 'billDate', 'lines'].includes(e.field))) throw invalid(errors);
 
-    const [b] = await tx.select({ id: branch.id, stateCode: branch.stateCode }).from(branch).where(and(eq(branch.id, branchId), eq(branch.orgId, ctx.orgId)));
-    if (!b) throw new NotFoundException({ message: 'Branch not found', code: 'BRANCH_NOT_FOUND' });
+    // The caller works at this branch and it is open; it stays so until the bill is written.
+    const b = await this.access.forEntry(tx, ctx, branchId);
     const s = await this.supplierIn(tx, ctx.orgId, supplierId);
     if (forSaving && s.status !== 'active') errors.push({ field: 'supplierId', message: 'This supplier is inactive' });
     const [org] = await tx.select({ gstScheme: organisation.gstScheme }).from(organisation).where(eq(organisation.id, ctx.orgId));

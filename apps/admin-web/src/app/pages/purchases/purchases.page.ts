@@ -1,7 +1,9 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { formatInr } from '@webshopify-one/i18n';
 import { ApiError, ApiService } from '../../core/api.service';
+import { BranchLineComponent } from '../../core/branch-line.component';
+import { whenBranchChanges } from '../../core/branch.store';
 import { I18nService } from '../../core/i18n.service';
 import { SessionStore } from '../../core/session.store';
 import type { BillSummary } from './purchase.types';
@@ -9,7 +11,7 @@ import type { BillSummary } from './purchase.types';
 /** Purchases (WSO-038): the supplier bills that were entered, newest first, and the way to a new one. */
 @Component({
   selector: 'ws-purchases-page',
-  imports: [RouterLink],
+  imports: [RouterLink, BranchLineComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ws-page">
@@ -17,6 +19,7 @@ import type { BillSummary } from './purchase.types';
         <div>
           <h1 class="ws-page-title">{{ t('purchases.title') }}</h1>
           <p class="ws-page-subtitle">{{ t('purchases.subtitle') }}</p>
+          <ws-branch-line />
         </div>
         @if (canCreate()) {
           <a class="ws-btn ws-btn--primary" routerLink="/app/purchases/new">{{ t('purchases.new') }}</a>
@@ -68,7 +71,7 @@ import type { BillSummary } from './purchase.types';
     .struck { text-decoration: line-through; color: var(--ink-subtle); }
   `,
 })
-export class PurchasesPage implements OnInit {
+export class PurchasesPage {
   protected readonly i18n = inject(I18nService);
   private readonly session = inject(SessionStore);
   private readonly api = inject(ApiService);
@@ -84,9 +87,16 @@ export class PurchasesPage implements OnInit {
     return this.i18n.lang() === 'ta' && b.supplierNameTa ? b.supplierNameTa : b.supplierName;
   }
 
-  async ngOnInit(): Promise<void> {
+  constructor() {
+    // A purchase bill belongs to the branch that received its goods: the list is the working branch's.
+    whenBranchChanges((branch) => void this.load(branch?.id ?? null));
+  }
+
+  private async load(branchId: string | null): Promise<void> {
+    this.loading.set(true);
+    this.error.set(null);
     try {
-      this.bills.set(await this.api.get<BillSummary[]>('/purchases/bills'));
+      this.bills.set(await this.api.get<BillSummary[]>(`/purchases/bills${branchId ? `?branchId=${branchId}` : ''}`));
     } catch (error) {
       this.error.set(error instanceof ApiError && error.status === 403 ? this.t('errors.forbidden') : error instanceof ApiError && error.status === 0 ? this.t('errors.network') : this.t('errors.generic'));
     } finally {

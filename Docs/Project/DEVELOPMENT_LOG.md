@@ -4,6 +4,20 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-30 — M06 sixth slice: branches, the branch one works in, and access by branch (WSO-043)
+
+- **Why now.** Transfers (WSO-041) need two branches and no shop could add one. Preparing it showed three gaps: no way to add a branch, no choice of branch on screen, and a person's list of branches enforced in one place only (ISS-058). ADR-019 records what was decided.
+- **The law first.** CGST Act s.22 and s.25 were read from CBIC's consolidated text as on 30.09.2020 (RC-078 to RC-080, `Docs/Research/Raw/A6-gst-registration-by-state.md`): a registration is for one State, and a place in another State is a distinct person. So a branch is in the shop's own State and takes the State from it. Two other official sources could not be read by the fetching tool on the day; amendments after that date are not checked.
+- **Database** (`infra/db/migrations/0012_branches.sql`): a branch has a status (`open`, `closed`) and says when it closed; its bill prefix is two or three capitals or digits, unique in the shop and never the beginning of another's (a check, a unique index, and a trigger that also writes one shop's branches one at a time); the application's role can no longer delete a branch; managers get `core.branch.edit`.
+- **Rules as pure functions** (`apps/api/src/app/branches/branch-rules.ts`): what a branch may be, which prefixes read alike, a prefix proposed from the name, and who may act where.
+- **API**: `/branches` (list, add, change, close, reopen) and `BranchAccessService`, which stock, counts, purchases, counters, people and the shop's own branch list now ask. `GET /purchases/bills` takes `branchId` and each row carries its branch.
+- **What changed for existing callers.** A list without a branch is the caller's branches, not the shop's. `GET /organisations/current` lists the caller's branches, the first one first. A registered counter reads its own branch only. An unknown branch answers `BRANCH_NOT_FOUND` everywhere (counters answered with a sentence only). Nobody gives access wider than their own.
+- **Web**: one working branch per shop on the device (`BranchStore`), chosen in the top bar by whoever works at more than one open branch; a line that names the branch on Stock, Expiry, Stock counts, Purchases, the new bill and the dashboard, and on a count or a bill the branch it belongs to; the Branches page. 60 new entries in each language; every refusal of the new page is said in the reader's language.
+- **Found and put right on the way.** The test of the working branch passed while the code was wrong: it answered with the same objects each time, which the API never does. Corrected, it showed that screens were told "the branch changed" on every reading; they now watch the branch's id. A test's cleanup deleted a branch with the application's role and had to change. The Tamil list of branches was 11 pixels too wide at 1280 after its buttons were kept on one line.
+- **Deviations from the task as written.** "Rename and close" became: keep the details (managers, at their own branches), close, and open again. Closing asks more than the task said: no stock, no open count, no working counter, not the last open branch.
+- **Risks and limits** (ADR-019): a reorder level is the shop's (ISS-054); the fence between branches is the application's (ISS-057); no "all branches" view on the screens; a plan lowered below the number of open branches is not handled; a counter's code against the bill number's length (ISS-056).
+- **Not on the live site.** The release applies migration 0012 and waits for the owner's word.
+
 ## 2026-12-30 — Batches and expiry, and stock counts, released to the live site (WSO-039, WSO-040)
 
 - **Released** on the owner's word as version `2026.12.30-dee1dcd`: the head of `feat/wso-040-stock-counts`, with CI green on that very commit, after a backup. `release.mjs` took 46 seconds; the four services were replaced between 07:04:30 and 07:04:37 UTC and PostgreSQL was not restarted.

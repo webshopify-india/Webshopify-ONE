@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, si
 import { RouterLink } from '@angular/router';
 import { formatInr, formatWhenInIndia } from '@webshopify-one/i18n';
 import { ApiError, ApiService } from '../../core/api.service';
+import { BranchLineComponent } from '../../core/branch-line.component';
 import { I18nService } from '../../core/i18n.service';
 import { partKey, type Category, type CountItemView, type CountPartView, type CountView } from './count.types';
 
@@ -14,7 +15,7 @@ type Show = 'all' | 'uncounted' | 'counted' | 'differences';
  */
 @Component({
   selector: 'ws-count-page',
-  imports: [RouterLink],
+  imports: [RouterLink, BranchLineComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ws-page">
@@ -27,6 +28,7 @@ type Show = 'all' | 'uncounted' | 'counted' | 'differences';
               <span class="ws-pill" [class.ws-pill--pending]="v.status === 'open'" [class.ws-pill--online]="v.status === 'posted'" [class.ws-pill--muted]="v.status === 'cancelled'">{{ t('counts.status.' + v.status) }}</span>
               {{ t('counts.started', { when: when(v.startedAt), by: v.startedBy ?? '' }) }}
             </p>
+            <ws-branch-line [branchId]="v.branchId" />
           </div>
           <p class="progress" data-testid="progress">{{ t('counts.progress', { counted: v.progress.itemsCounted, items: v.progress.items }) }}</p>
         </header>
@@ -492,6 +494,8 @@ export class CountPage implements OnInit {
 
   private messageFor(error: unknown): string {
     if (error instanceof ApiError) {
+      if (error.code === 'BRANCH_CLOSED') return this.t('errors.branchClosed');
+      if (error.code === 'BRANCH_NOT_ALLOWED') return this.t('errors.branchNotAllowed');
       if (error.code === 'ACCOUNT_READ_ONLY') return this.t('account.readOnlyAction');
       if (error.code === 'COUNT_OUTDATED') return this.t('counts.error.outdated', { items: this.named(error.details['lines']) });
       if (error.code === 'NEGATIVE_STOCK') return this.t('counts.error.belowZero', { items: this.named(error.details['items']) });

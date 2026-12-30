@@ -1657,4 +1657,324 @@ describe.skipIf(!hasDb)('API end to end', () => {
       await handle.close();
     }
   }, 90_000);
+
+  it('runs a shop with several branches: added within the plan, numbered apart, worked at only by those who work there, and closed only when nothing is left there (AC-ADMIN-002, ADR-019)', async () => {
+    const owner = await signIn(`8${suffix}1`);
+    const auth = { authorization: `Bearer ${owner.token}` };
+    const created = await call('POST', '/organisations', { legalName: 'Murugan Stores', tradeName: 'Murugan Stores', gstScheme: 'unregistered', ownerName: 'Murugan' }, auth);
+    expect(created.status).toBe(201);
+    const orgId = (created.json['organisation'] as Json)['id'] as string;
+    type Headers = Record<string, string>;
+    const rows = (json: unknown) => json as Json[];
+    const branchesOf = async (headers: Headers = auth) => (await call('GET', '/branches', undefined, headers)).json;
+    const names = (view: Json) => (view['branches'] as Json[]).map((b) => [b['name'], b['status']]);
+    const fields = (r: { json: Json }) => ((r.json['errors'] as Json[] | undefined) ?? []).map((e) => [e['field'], e['code']]);
+    const refused = async (r: Promise<{ status: number; json: Json }>) => {
+      const answer = await r;
+      return [answer.status, answer.json['code']];
+    };
+    const NOT_HERE = [403, 'BRANCH_NOT_ALLOWED'];
+    const CLOSED = [409, 'BRANCH_CLOSED'];
+    const add = (body: Json, headers: Headers = auth) => call('POST', '/branches', body, headers);
+    const today = todayInIndia();
+
+    // ---- a shop starts with the one branch made at sign-up ----
+    const atStart = await branchesOf();
+    expect(atStart['branches']).toMatchObject([{ code: 'MAIN', name: 'Murugan Stores', invoicePrefix: 'MUR', stateCode: '33', status: 'open', closedAt: null, counters: 0, first: true, fssaiNumber: null, address: {} }]);
+    expect([atStart['limit'], atStart['can']]).toEqual([{ allowed: 3, open: 1 }, { manage: true, edit: true }]);
+    const main = (atStart['branches'] as Json[])[0]['id'] as string;
+
+    // ---- what a new branch needs, and what it may not be ----
+    expect(fields(await add({}))).toEqual([['name', undefined]]);
+    // An FSSAI number has fourteen digits: thirteen and fifteen are refused (AC-ADMIN-002).
+    for (const fssaiNumber of ['1234567890123', '123456789012345']) expect(fields(await add({ name: 'Anna Nagar', fssaiNumber }))).toEqual([['fssaiNumber', 'FSSAI_FORMAT']]);
+    expect(fields(await add({ name: 'Anna Nagar', invoicePrefix: 'ANNA' }))).toEqual([['invoicePrefix', 'PREFIX_FORMAT']]);
+    expect(fields(await add({ name: 'Anna Nagar', address: { pincode: '6000' } }))).toEqual([['address.pincode', 'PINCODE_FORMAT']]);
+    // One GST registration is for one State: a place elsewhere is another business.
+    const elsewhere = await add({ name: 'Bengaluru', stateCode: '29' });
+    expect([elsewhere.status, fields(elsewhere)]).toEqual([400, [['stateCode', 'OTHER_STATE']]]);
+    // The letters that start its bill numbers: not another branch's, nor the beginning of them.
+    for (const invoicePrefix of ['MUR', 'mu']) {
+      const taken = await add({ name: 'Anna Nagar', invoicePrefix });
+      expect([taken.status, taken.json['code'], fields(taken)]).toEqual([409, 'PREFIX_TAKEN', [['invoicePrefix', 'PREFIX_TAKEN']]]);
+    }
+    expect(names(await branchesOf())).toEqual([['Murugan Stores', 'open']]);
+
+    // ---- the second branch: in the shop's State, its prefix proposed from its name ----
+    const second = await add({ name: 'Anna Nagar', nameTa: 'அண்ணா நகர்', fssaiNumber: '1234 5678 9012 34', address: { line1: '12 Second Avenue', city: 'Chennai', pincode: '600040' }, stateCode: '33' });
+    expect(second.status).toBe(201);
+    expect(second.json).toMatchObject({ code: 'ANN', name: 'Anna Nagar', nameTa: 'அண்ணா நகர்', invoicePrefix: 'ANN', stateCode: '33', fssaiNumber: '12345678901234', address: { line1: '12 Second Avenue', city: 'Chennai', pincode: '600040' }, status: 'open', closedAt: null, counters: 0, first: false });
+    const anna = second.json['id'] as string;
+    const third = await add({ name: 'KK Nagar', invoicePrefix: 'kk' });
+    expect([third.status, third.json['invoicePrefix'], third.json['code']]).toEqual([201, 'KK', 'KK']);
+    const kk = third.json['id'] as string;
+    // The demo allows three branches.
+    const fourth = await add({ name: 'Tambaram' });
+    expect([fourth.status, fourth.json['code'], fourth.json['limit']]).toEqual([409, 'PLAN_LIMIT', 3]);
+    const three = await branchesOf();
+    expect([names(three), three['limit']]).toEqual([[['Murugan Stores', 'open'], ['Anna Nagar', 'open'], ['KK Nagar', 'open']], { allowed: 3, open: 3 }]);
+    expect(rows((await call('GET', '/organisations/current', undefined, auth)).json['branches']).map((b) => b['name'])).toEqual(['Murugan Stores', 'Anna Nagar', 'KK Nagar']);
+
+    // ---- stock is kept branch by branch ----
+    const make = async (body: Json) => {
+      const made = await call('POST', '/catalogue/products', body, auth);
+      expect(made.status).toBe(201);
+      return (made.json['variant'] as Json)['id'] as string;
+    };
+    const rice = await make({ name: 'Ponni Rice', name_ta: 'பொன்னி அரிசி', unit: 'kg', tax_class: '5%', selling_price: 62.5, cost_price: 50, is_loose: true });
+    const milk = await make({ name: 'Milk 500 ml', tax_class: 'NIL', selling_price: 30, cost_price: 20, track_batches: true });
+    const adjust = (body: Json, headers: Headers = auth) => call('POST', '/inventory/adjustments', body, headers);
+    expect((await adjust({ branchId: main, variantId: rice, reason: 'opening', quantity: 20 })).status).toBe(201);
+    expect((await adjust({ branchId: anna, variantId: rice, reason: 'opening', quantity: 5 })).status).toBe(201);
+    expect((await adjust({ branchId: anna, variantId: milk, reason: 'opening', quantity: 6, batch: { batchNo: 'M1', expiryDate: addDays(today, 3) } })).status).toBe(201);
+    const onHand = async (variantId: string, query: string, headers: Headers = auth) => rows((await call('GET', `/inventory/levels${query}`, undefined, headers)).json).find((r) => r['variantId'] === variantId)?.['onHand'];
+    const expiring = async (query: string, headers: Headers = auth) => rows((await call('GET', `/inventory/expiry${query}`, undefined, headers)).json['rows']).map((r) => r['batchNo']);
+    expect([await onHand(rice, `?branchId=${main}`), await onHand(rice, `?branchId=${anna}`), await onHand(rice, `?branchId=${kk}`), await onHand(rice, '')]).toEqual([20, 5, 0, 25]);
+    expect([await expiring(`?branchId=${main}`), await expiring(`?branchId=${anna}`), await expiring('')]).toEqual([[], ['M1'], ['M1']]);
+
+    // ---- people who work at one branch ----
+    const invite = (body: Json, headers: Headers = auth) => call('POST', '/users', body, headers);
+    expect((await invite({ name: 'Kavitha', phone: `8${suffix}2`, role: 'manager', branchScope: [anna] })).status).toBe(201);
+    expect((await invite({ name: 'Selvam', phone: `8${suffix}3`, role: 'manager' })).status).toBe(201);
+    const deviRow = await invite({ name: 'Devi', phone: `8${suffix}4`, role: 'staff', branchScope: [anna] });
+    const raviRow = await invite({ name: 'Ravi', phone: `8${suffix}5`, role: 'cashier', branchScope: [main] });
+    expect([deviRow.status, raviRow.status]).toEqual([201, 201]);
+    const signedIn = async (phone: string): Promise<Headers> => ({ authorization: `Bearer ${(await signIn(phone)).token}`, 'x-org-id': orgId });
+    const kavitha = await signedIn(`8${suffix}2`);
+    const selvam = await signedIn(`8${suffix}3`);
+    const devi = await signedIn(`8${suffix}4`);
+
+    // She is shown her branch and nothing of the others.
+    const hers = await branchesOf(kavitha);
+    expect([names(hers), hers['limit'], hers['can']]).toEqual([[['Anna Nagar', 'open']], null, { manage: false, edit: true }]);
+    expect(rows((await call('GET', '/organisations/current', undefined, kavitha)).json['branches']).map((b) => b['name'])).toEqual(['Anna Nagar']);
+    // A manager without a list works everywhere, and still cannot add a branch: that is the owner's.
+    expect(names(await branchesOf(selvam))).toHaveLength(3);
+    expect((await add({ name: 'Tambaram' }, selvam)).status).toBe(403);
+
+    // Stock: without naming a branch she gets her own; naming another is refused, for every list there is.
+    expect([await onHand(rice, '', kavitha), await onHand(rice, `?branchId=${anna}`, kavitha), await expiring('', kavitha)]).toEqual([5, 5, ['M1']]);
+    for (const url of [
+      `/inventory/levels?branchId=${main}`,
+      `/inventory/movements?variantId=${rice}&branchId=${main}`,
+      `/inventory/batches?variantId=${milk}&branchId=${main}`,
+      `/inventory/expiry?branchId=${main}`,
+      `/inventory/low-stock?branchId=${main}`,
+      `/inventory/exceptions?branchId=${main}`,
+      `/inventory/counts?branchId=${main}`,
+      `/purchases/bills?branchId=${main}`,
+    ]) {
+      expect([url, ...(await refused(call('GET', url, undefined, kavitha)))]).toEqual([url, ...NOT_HERE]);
+    }
+    // An item's history without a branch is her branch's history: the 20 kg of the main shop are not in it.
+    expect(rows((await call('GET', `/inventory/movements?variantId=${rice}`, undefined, kavitha)).json).map((m) => m['qtyDelta'])).toEqual([5]);
+    expect(rows((await call('GET', `/inventory/movements?variantId=${rice}`, undefined, auth)).json).map((m) => m['qtyDelta']).sort()).toEqual([20, 5]);
+    expect(await refused(adjust({ branchId: main, variantId: rice, reason: 'adjustment', quantity: 1 }, kavitha))).toEqual(NOT_HERE);
+    expect((await adjust({ branchId: anna, variantId: rice, reason: 'adjustment', quantity: 1 }, kavitha)).status).toBe(201);
+    expect([await onHand(rice, `?branchId=${main}`), await onHand(rice, `?branchId=${anna}`)]).toEqual([20, 6]);
+
+    // Counts.
+    const startCount = (branchId: string, headers: Headers = auth) => call('POST', '/inventory/counts', { branchId }, headers);
+    const mainCount = await startCount(main);
+    expect(mainCount.status).toBe(201);
+    const cm = mainCount.json['id'] as string;
+    expect(await refused(startCount(main, kavitha))).toEqual(NOT_HERE);
+    const annaCount = await startCount(anna, kavitha);
+    expect(annaCount.status).toBe(201);
+    const ca = annaCount.json['id'] as string;
+    expect(rows((await call('GET', '/inventory/counts', undefined, kavitha)).json).map((c) => c['id'])).toEqual([ca]);
+    expect(rows((await call('GET', '/inventory/counts', undefined, auth)).json).map((c) => c['id']).sort()).toEqual([ca, cm].sort());
+    const mainLine = await call('PUT', `/inventory/counts/${cm}/lines`, { variantId: rice, countedQty: 20 }, auth);
+    expect(mainLine.status).toBe(200);
+    const mainLineId = (mainLine.json['parts'] as Json[])[0]['lineId'] as string;
+    expect(await refused(call('GET', `/inventory/counts/${cm}`, undefined, kavitha))).toEqual(NOT_HERE);
+    expect(await refused(call('PUT', `/inventory/counts/${cm}/lines`, { variantId: rice, countedQty: 19 }, kavitha))).toEqual(NOT_HERE);
+    expect(await refused(call('PUT', `/inventory/counts/${cm}/lines`, { variantId: rice, countedQty: 19 }, devi))).toEqual(NOT_HERE);
+    expect(await refused(call('DELETE', `/inventory/counts/${cm}/lines/${mainLineId}`, undefined, kavitha))).toEqual(NOT_HERE);
+    expect(await refused(call('POST', `/inventory/counts/${cm}/post`, {}, kavitha))).toEqual(NOT_HERE);
+    expect(await refused(call('POST', `/inventory/counts/${cm}/cancel`, { reason: 'Not my branch' }, kavitha))).toEqual(NOT_HERE);
+    // Whoever counts at her own branch goes on as before.
+    expect((await call('PUT', `/inventory/counts/${ca}/lines`, { variantId: rice, countedQty: 6 }, devi)).status).toBe(200);
+    expect((await call('GET', `/inventory/counts/${cm}`, undefined, auth)).json).toMatchObject({ status: 'open', counted: 1 });
+    expect((await call('POST', `/inventory/counts/${cm}/cancel`, { reason: 'Started to try the access rules' }, auth)).status).toBe(200);
+
+    // Purchase bills.
+    const supplierId = (await call('POST', '/purchases/suppliers', { name: 'Sri Balaji Agencies' }, auth)).json['id'] as string;
+    const bill = (branchId: string, supplierInvoiceNo: string, headers: Headers = auth) => call('POST', '/purchases/bills', { branchId, supplierId, supplierInvoiceNo, lines: [{ variantId: rice, qty: 10, unitCost: 50 }] }, headers);
+    const mainBill = await bill(main, 'B-1');
+    expect(mainBill.status).toBe(201);
+    const bm = mainBill.json['id'] as string;
+    expect(await refused(bill(main, 'B-2', kavitha))).toEqual(NOT_HERE);
+    expect(await refused(call('POST', '/purchases/bills/preview', { branchId: main, supplierId, lines: [{ variantId: rice, qty: 1, unitCost: 50 }] }, kavitha))).toEqual(NOT_HERE);
+    expect(rows((await call('GET', '/purchases/bills', undefined, kavitha)).json)).toEqual([]);
+    const annaBill = await bill(anna, 'B-2', kavitha);
+    expect(annaBill.status).toBe(201);
+    const ba = annaBill.json['id'] as string;
+    expect(rows((await call('GET', '/purchases/bills', undefined, kavitha)).json).map((b) => [b['id'], b['branchId']])).toEqual([[ba, anna]]);
+    expect(rows((await call('GET', `/purchases/bills?branchId=${main}`, undefined, auth)).json).map((b) => b['id'])).toEqual([bm]);
+    expect(rows((await call('GET', '/purchases/bills', undefined, auth)).json)).toHaveLength(2);
+    expect(await refused(call('GET', `/purchases/bills/${bm}`, undefined, kavitha))).toEqual(NOT_HERE);
+    expect(await refused(call('POST', `/purchases/bills/${bm}/cancel`, { reason: 'Not my branch' }, kavitha))).toEqual(NOT_HERE);
+    expect(await refused(call('POST', `/purchases/bills/${bm}/returns`, { lines: [] }, kavitha))).toEqual(NOT_HERE);
+    expect([await onHand(rice, `?branchId=${main}`), await onHand(rice, `?branchId=${anna}`)]).toEqual([30, 16]);
+
+    // Counters.
+    const counter = (branchId: string, code: string, headers: Headers = auth) => call('POST', '/terminals', { branchId, code, name: `Counter ${code}` }, headers);
+    expect(await refused(counter(main, 'T1', kavitha))).toEqual(NOT_HERE);
+    const annaCounter = await counter(anna, 'T1', kavitha);
+    const mainCounter = await counter(main, 'T1');
+    expect([annaCounter.status, mainCounter.status]).toEqual([201, 201]);
+    const annaCounterId = (annaCounter.json['terminal'] as Json)['id'] as string;
+    const mainCounterId = (mainCounter.json['terminal'] as Json)['id'] as string;
+    expect(rows((await call('GET', '/terminals', undefined, kavitha)).json).map((t) => t['id'])).toEqual([annaCounterId]);
+    expect(rows((await call('GET', '/terminals', undefined, auth)).json)).toHaveLength(2);
+    expect(await refused(call('POST', `/terminals/${mainCounterId}/deactivate`, {}, kavitha))).toEqual(NOT_HERE);
+    expect((await branchesOf())['branches']).toMatchObject([{ counters: 1 }, { counters: 1 }, { counters: 0 }]);
+    // A registered counter is at its branch and nowhere else.
+    const registered = await call('POST', '/terminals/register', { code: annaCounter.json['registrationCode'], devicePublicKey: 'ed25519:test' });
+    expect([registered.status, registered.json['branchId']]).toEqual([200, anna]);
+    const device = { authorization: `Device ${registered.json['deviceToken']}` };
+    expect(names(await branchesOf(device))).toEqual([['Anna Nagar', 'open']]);
+    expect(await onHand(rice, '', device)).toBe(16);
+    expect(await refused(call('GET', `/inventory/levels?branchId=${main}`, undefined, device))).toEqual(NOT_HERE);
+
+    // People: nobody hands out more than they hold, or reaches into another branch's people.
+    const mala = { name: 'Mala', phone: `8${suffix}6`, role: 'cashier' };
+    expect(await refused(invite(mala, kavitha))).toEqual(NOT_HERE);
+    expect(await refused(invite({ ...mala, branchScope: [main] }, kavitha))).toEqual(NOT_HERE);
+    expect(await refused(invite({ ...mala, branchScope: [anna, main] }, kavitha))).toEqual(NOT_HERE);
+    const malaRow = await invite({ ...mala, branchScope: [anna] }, kavitha);
+    expect([malaRow.status, malaRow.json['branchScope']]).toEqual([201, [anna]]);
+    const change = (membershipId: unknown, body: Json, headers: Headers = auth) => call('PATCH', `/users/${String(membershipId)}`, body, headers);
+    expect(await refused(change(malaRow.json['membershipId'], { branchScope: [] }, kavitha))).toEqual(NOT_HERE);
+    expect(await refused(change(malaRow.json['membershipId'], { branchScope: [anna, kk] }, kavitha))).toEqual(NOT_HERE);
+    expect(await refused(change(raviRow.json['membershipId'], { status: 'suspended' }, kavitha))).toEqual(NOT_HERE);
+    expect(await refused(call('POST', `/users/${String(raviRow.json['membershipId'])}/pin`, {}, kavitha))).toEqual(NOT_HERE);
+    expect((await change(deviRow.json['membershipId'], { role: 'cashier' }, kavitha)).status).toBe(200);
+    // The owner gives any access; a person who then also works elsewhere is out of her reach.
+    expect((await change(malaRow.json['membershipId'], { branchScope: [anna, kk] }, auth)).status).toBe(200);
+    expect(await refused(change(malaRow.json['membershipId'], { role: 'staff' }, kavitha))).toEqual(NOT_HERE);
+
+    // A branch's details: the manager of that branch keeps them right; its prefix and its State stay.
+    const edit = (id: string, body: Json, headers: Headers = auth) => call('PATCH', `/branches/${id}`, body, headers);
+    const renamed = await edit(anna, { name: 'Anna Nagar West', address: { line1: '14 Second Avenue', city: 'Chennai', pincode: '600040' }, fssaiNumber: '' }, kavitha);
+    expect([renamed.status, renamed.json['name'], renamed.json['fssaiNumber'], (renamed.json['address'] as Json)['line1'], renamed.json['invoicePrefix']]).toEqual([200, 'Anna Nagar West', null, '14 Second Avenue', 'ANN']);
+    expect(await refused(edit(main, { name: 'Mine now' }, kavitha))).toEqual(NOT_HERE);
+    expect((await edit(anna, { name: 'Renamed by staff' }, devi)).status).toBe(403);
+    expect(fields(await edit(anna, { invoicePrefix: 'AN2', stateCode: '29' }))).toEqual([['invoicePrefix', 'FIXED'], ['stateCode', 'FIXED']]);
+    expect(fields(await edit(anna, { fssaiNumber: '123456789012345' }))).toEqual([['fssaiNumber', 'FSSAI_FORMAT']]);
+    expect((await edit(orgId, { name: 'No such branch' })).json['code']).toBe('BRANCH_NOT_FOUND');
+    expect((await edit(anna, { name: 'Anna Nagar' })).status).toBe(200);
+
+    // ---- closing a branch ----
+    const close = (id: string, headers: Headers = auth) => call('POST', `/branches/${id}/close`, { reason: 'Shop given up' }, headers);
+    const reopen = (id: string, headers: Headers = auth) => call('POST', `/branches/${id}/reopen`, {}, headers);
+    expect([(await close(kk, kavitha)).status, (await close(kk, selvam)).status, (await reopen(kk, selvam)).status]).toEqual([403, 403, 403]);
+    const closed = await close(kk);
+    expect([closed.status, closed.json['status'], typeof closed.json['closedAt']]).toEqual([200, 'closed', 'string']);
+    expect(await refused(close(kk))).toEqual(CLOSED);
+    expect((await branchesOf())['limit']).toEqual({ allowed: 3, open: 2 });
+    // Nothing new is entered for a closed branch; what it holds stays readable.
+    expect(await refused(adjust({ branchId: kk, variantId: rice, reason: 'opening', quantity: 1 }))).toEqual(CLOSED);
+    expect(await refused(startCount(kk))).toEqual(CLOSED);
+    expect(await refused(bill(kk, 'B-3'))).toEqual(CLOSED);
+    expect(await refused(counter(kk, 'T1'))).toEqual(CLOSED);
+    expect(await onHand(rice, `?branchId=${kk}`)).toBe(0);
+    // A closed branch does not count towards the plan: one more can be added, and then the closed one cannot come back.
+    const tambaram = await add({ name: 'Tambaram' });
+    expect([tambaram.status, tambaram.json['invoicePrefix']]).toEqual([201, 'TAM']);
+    expect(await refused(reopen(kk))).toEqual([409, 'PLAN_LIMIT']);
+    expect((await close(tambaram.json['id'] as string)).status).toBe(200);
+    expect([(await reopen(kk)).status, (await reopen(kk)).json['code']]).toEqual([200, 'BRANCH_OPEN']);
+
+    // A branch with something left to settle is not closed: an open count, a counter that still works, stock.
+    expect(await refused(close(anna))).toEqual([409, 'COUNT_OPEN']);
+    expect((await call('POST', `/inventory/counts/${ca}/cancel`, { reason: 'The branch is closing' }, auth)).status).toBe(200);
+    const withCounter = await close(anna);
+    expect([withCounter.status, withCounter.json['code'], withCounter.json['counters']]).toEqual([409, 'BRANCH_HAS_COUNTERS', 1]);
+    expect((await call('POST', `/terminals/${annaCounterId}/deactivate`, { reason: 'The branch is closing' }, auth)).status).toBe(200);
+    const withStock = await close(anna);
+    expect([withStock.status, withStock.json['code'], withStock.json['items'], withStock.json['batches']]).toEqual([409, 'BRANCH_HAS_STOCK', 2, 1]);
+    // Stock leaves by entries that say where it went.
+    expect((await adjust({ branchId: anna, variantId: rice, reason: 'adjustment', quantity: -16, note: 'Moved to the main shop' })).status).toBe(201);
+    expect((await adjust({ branchId: main, variantId: rice, reason: 'adjustment', quantity: 16, note: 'From Anna Nagar' })).status).toBe(201);
+    // An item that adds up to nothing while one of its batches still shows stock is not settled either.
+    expect((await adjust({ branchId: anna, variantId: milk, reason: 'adjustment', quantity: -6, batchId: 'none' })).status).toBe(201);
+    expect(await onHand(milk, `?branchId=${anna}`)).toBe(0);
+    const withBatch = await close(anna);
+    expect([withBatch.status, withBatch.json['code'], withBatch.json['items'], withBatch.json['batches']]).toEqual([409, 'BRANCH_HAS_STOCK', 0, 1]);
+    expect((await adjust({ branchId: anna, variantId: milk, reason: 'adjustment', quantity: 6, batchId: 'none' })).status).toBe(201);
+    const milkBatch = ((await call('GET', `/inventory/batches?variantId=${milk}&branchId=${anna}`, undefined, auth)).json['batches'] as Json[])[0]['batchId'] as string;
+    expect((await adjust({ branchId: anna, variantId: milk, reason: 'wastage', quantity: 6, batchId: milkBatch, note: 'Given away before closing' })).status).toBe(201);
+    expect((await close(anna)).status).toBe(200);
+    // Whoever worked only there still sees it, closed, with its history, and can enter nothing for it.
+    expect(names(await branchesOf(kavitha))).toEqual([['Anna Nagar', 'closed']]);
+    expect(await refused(adjust({ branchId: anna, variantId: rice, reason: 'adjustment', quantity: 1 }, kavitha))).toEqual(CLOSED);
+    expect(await refused(call('POST', `/purchases/bills/${ba}/cancel`, { reason: 'Entered twice' }, kavitha))).toEqual(CLOSED);
+    expect(await refused(call('POST', `/purchases/bills/${ba}/returns`, { lines: [] }, kavitha))).toEqual(CLOSED);
+    expect(rows((await call('GET', `/inventory/movements?variantId=${rice}&branchId=${anna}`, undefined, kavitha)).json).map((m) => m['qtyDelta'])).toEqual([-16, 10, 1, 5]);
+    expect((await call('GET', `/purchases/bills/${ba}`, undefined, kavitha)).status).toBe(200);
+    // A shop keeps one open branch.
+    expect((await close(kk)).status).toBe(200);
+    expect(await refused(close(main))).toEqual([409, 'LAST_BRANCH']);
+
+    // ---- two things at the same moment ----
+    // One place left in the plan and two branches asked for at once: one is added.
+    expect((await reopen(kk)).status).toBe(200);
+    const together = await Promise.all([add({ name: 'Velachery' }), add({ name: 'Porur' })]);
+    expect(together.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(together.find((r) => r.status === 409)?.json['code']).toBe('PLAN_LIMIT');
+    // A branch being closed and an entry for it: the entry comes first and the branch stays open, or the branch closes and the entry is refused.
+    for (let round = 0; round < 4; round += 1) {
+      const [closing, entering] = await Promise.all([close(kk), adjust({ branchId: kk, variantId: rice, reason: 'adjustment', quantity: 1 })]);
+      expect([[200, 409], [409, 201]]).toContainEqual([closing.status, entering.status]);
+      if (closing.status === 200) {
+        expect(entering.json['code']).toBe('BRANCH_CLOSED');
+        expect((await reopen(kk)).status).toBe(200);
+      } else {
+        expect(closing.json['code']).toBe('BRANCH_HAS_STOCK');
+        expect((await adjust({ branchId: kk, variantId: rice, reason: 'adjustment', quantity: -1 })).status).toBe(201);
+      }
+    }
+
+    // ---- what the database itself holds to, and what is left in it ----
+    const handle = createDb(process.env['DATABASE_URL'] as string, { max: 1 });
+    try {
+      const inOrg = <T>(run: Parameters<typeof withTenant<T>>[2]) => withTenant(handle.db, { orgId }, run);
+      const answer = async (statement: ReturnType<typeof sql>) => {
+        try {
+          await inOrg((tx) => tx.execute(statement));
+          return 'accepted';
+        } catch (error) {
+          const cause = ((error as { cause?: unknown }).cause ?? error) as { code?: string; constraint?: string };
+          return `${cause.code}:${cause.constraint ?? ''}`;
+        }
+      };
+      const insert = (prefix: string) => sql`INSERT INTO core.branch (org_id, code, name, invoice_prefix) VALUES (${orgId}, 'X1', 'Written around the application', ${prefix})`;
+      // A prefix that begins with another's, or that another begins with, whoever writes it.
+      expect([await answer(insert('KKN')), await answer(insert('MU')), await answer(sql`UPDATE core.branch SET invoice_prefix = 'TA' WHERE id = ${kk}`)]).toEqual(Array(3).fill('23505:branch_invoice_prefix_distinct'));
+      expect(await answer(insert('qq'))).toBe('23514:branch_invoice_prefix_ck');
+      // Closed says when; and a branch is never deleted.
+      expect(await answer(sql`UPDATE core.branch SET status = 'closed' WHERE id = ${main}`)).toBe('23514:branch_closed_at_ck');
+      expect(await answer(sql`DELETE FROM core.branch WHERE id = ${kk}`)).toBe('42501:');
+
+      const all = await inOrg((tx) => tx.execute(sql`SELECT name, invoice_prefix, status FROM core.branch ORDER BY id`));
+      const prefixes = all.rows.map((r) => String(r['invoice_prefix']));
+      expect(prefixes.slice(0, 4)).toEqual(['MUR', 'ANN', 'KK', 'TAM']);
+      expect(prefixes).toHaveLength(5);
+      for (const a of prefixes) for (const b of prefixes) if (a !== b) expect([a, b, a.startsWith(b)]).toEqual([a, b, false]);
+      // Every change to a branch is in the audit trail, and closings less reopenings is what is closed now.
+      const trail = await inOrg((tx) => tx.select({ action: auditLog.action }).from(auditLog).where(eq(auditLog.entity, 'branch')));
+      const times = (action: string) => trail.filter((t) => t.action === action).length;
+      expect([times('create'), times('update')]).toEqual([4, 2]);
+      expect(times('close') - times('reopen')).toBe(all.rows.filter((r) => r['status'] === 'closed').length);
+      // No stock is left at a closed branch.
+      const stranded = await inOrg((tx) =>
+        tx.execute(sql`SELECT b.name FROM inventory.stock_snapshot s JOIN inventory.location l ON l.id = s.location_id JOIN core.branch b ON b.id = l.branch_id WHERE b.status = 'closed' AND s.qty_on_hand <> 0`),
+      );
+      expect(stranded.rows).toEqual([]);
+    } finally {
+      await handle.close();
+    }
+  }, 120_000);
 });

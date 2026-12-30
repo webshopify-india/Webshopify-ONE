@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { formatWhenInIndia } from '@webshopify-one/i18n';
 import { ApiError, ApiService } from '../../core/api.service';
+import { BranchLineComponent } from '../../core/branch-line.component';
+import { BranchStore, whenBranchChanges } from '../../core/branch.store';
 import { I18nService } from '../../core/i18n.service';
 import { SessionStore } from '../../core/session.store';
 import { expiryWords, type BatchesView, type Branch, type Level, type Movement } from './stock.types';
@@ -21,6 +23,7 @@ interface AdjustResult {
 /** Stock (WSO-026, WSO-039): what is on hand, its batches first-expiring first, entries by hand and the history of each item. */
 @Component({
   selector: 'ws-stock-page',
+  imports: [BranchLineComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ws-page">
@@ -28,6 +31,7 @@ interface AdjustResult {
         <div>
           <h1 class="ws-page-title">{{ t('stock.title') }}</h1>
           <p class="ws-page-subtitle">{{ t('stock.subtitle') }}</p>
+          <ws-branch-line />
         </div>
         @if (isOwner()) {
           <div class="ws-field">
@@ -249,7 +253,9 @@ export class StockPage implements OnInit {
   protected readonly noBatch = NO_BATCH;
   protected readonly newBatch = NEW_BATCH;
   protected readonly levels = signal<Level[]>([]);
-  protected readonly branch = signal<Branch | null>(null);
+  private readonly branches = inject(BranchStore);
+  /** The branch being worked in (chosen in the top bar when there is more than one). */
+  protected readonly branch = this.branches.current;
   protected readonly q = signal('');
   protected readonly loading = signal(true);
   protected readonly busy = signal(false);
@@ -307,15 +313,24 @@ export class StockPage implements OnInit {
     return r.unit.decimals > 0 ? fixed.replace(/\.?0+$/, '') : fixed;
   }
 
+  constructor() {
+    // Another branch has other stock: whatever is open on screen belongs to the branch before.
+    whenBranchChanges(() => {
+      this.adjusting.set(null);
+      this.historyFor.set(null);
+      this.batchesFor.set(null);
+      this.parts.set(null);
+      void this.refresh();
+    });
+  }
+
   async ngOnInit(): Promise<void> {
     try {
-      const [current, settings] = await Promise.all([this.api.get<{ branches: Branch[] }>('/organisations/current'), this.api.get<Record<string, unknown>>('/settings')]);
-      this.branch.set(current.branches[0] ?? null);
+      const settings = await this.api.get<Record<string, unknown>>('/settings');
       this.mode.set(String(settings['inventory.negative_stock'] ?? 'warn'));
     } catch (error) {
       this.notice.set({ kind: 'error', text: this.messageFor(error) });
     }
-    await this.refresh();
   }
 
   protected search(q: string): void {
@@ -451,6 +466,8 @@ export class StockPage implements OnInit {
 
   private messageFor(error: unknown): string {
     if (error instanceof ApiError) {
+      if (error.code === 'BRANCH_CLOSED') return this.t('errors.branchClosed');
+      if (error.code === 'BRANCH_NOT_ALLOWED') return this.t('errors.branchNotAllowed');
       if (error.code === 'ACCOUNT_READ_ONLY') return this.t('account.readOnlyAction');
       if (error.code === 'NEGATIVE_STOCK') return this.t('stock.error.negative');
       if (error.code === 'ADJUSTMENT_DECIMALS') return Number(error.details['decimals']) === 0 ? this.t('stock.error.whole') : this.t('stock.error.decimals', { decimals: Number(error.details['decimals']) });

@@ -206,7 +206,7 @@ if (flag('database')) {
         'purchase.supplier_payment',
         'purchase.supplier_ledger_entry',
       ];
-      const NEVER_DELETED = ['purchase.supplier', 'inventory.batch', 'inventory.batch_stock'];
+      const NEVER_DELETED = ['purchase.supplier', 'inventory.batch', 'inventory.batch_stock', 'core.branch'];
 
       const tables = (
         await client.query(
@@ -255,7 +255,7 @@ if (flag('database')) {
       });
       check('SB-04', `the application can add to history and never change or delete it (${HISTORY.length} tables: audit log, stock ledger, purchase documents)`, rewritable.length === 0, rewritable.join(', '));
       const deletable = NEVER_DELETED.filter((name) => byName.get(name)?.can_delete !== false);
-      check('SB-04', 'a supplier, a batch and a batch\'s stock figure can be changed and never deleted', deletable.length === 0, deletable.join(', '));
+      check('SB-04', 'a supplier, a batch, a batch\'s stock figure and a branch can be changed and never deleted', deletable.length === 0, deletable.join(', '));
       const billColumns = (
         await client.query(
           `SELECT a.attname AS name FROM pg_attribute a WHERE a.attrelid = 'purchase.purchase_bill'::regclass AND a.attnum > 0 AND NOT a.attisdropped
@@ -291,6 +291,23 @@ if (flag('database')) {
       ).rows;
       const loose = batchRefs.filter((r) => !(r.cols.includes('org_id') && r.cols.includes('variant_id')));
       check('SB-39', `a row that names a batch names its shop and its item with it (${batchRefs.length} tables refer to a batch)`, batchRefs.length >= 4 && loose.length === 0, loose.map((r) => `${r.tbl} (${r.name})`).join(', '));
+
+      // SB-40: bill numbers start with the branch's prefix and go on with the counter's code, with nothing between them.
+      // Two branches of a shop must not share a prefix, and none may begin with another's (migration 0012, ADR-019).
+      const prefix = (
+        await client.query(
+          `SELECT (SELECT count(*)::int FROM pg_indexes WHERE schemaname = 'core' AND tablename = 'branch' AND indexname = 'branch_org_invoice_prefix_uq' AND indexdef LIKE 'CREATE UNIQUE INDEX%(org_id, invoice_prefix)') AS uniq,
+                  (SELECT count(*)::int FROM pg_constraint WHERE conrelid = 'core.branch'::regclass AND conname = 'branch_invoice_prefix_ck' AND contype = 'c' AND convalidated) AS format,
+                  (SELECT count(*)::int FROM pg_trigger WHERE tgrelid = 'core.branch'::regclass AND tgname = 'branch_prefix_is_distinct' AND NOT tgisinternal AND tgenabled = 'O') AS distinct_on,
+                  (SELECT count(*)::int FROM core.branch a JOIN core.branch b ON b.org_id = a.org_id AND b.id <> a.id AND starts_with(a.invoice_prefix, b.invoice_prefix)) AS clashes`,
+        )
+      ).rows[0];
+      check(
+        'SB-40',
+        'two branches of a shop cannot have bill prefixes that read alike: unique in the shop, two or three capitals or digits, and none the beginning of another (an index, a check and a trigger, all on; no such pair in the data)',
+        prefix.uniq === 1 && prefix.format === 1 && prefix.distinct_on === 1 && prefix.clashes === 0,
+        JSON.stringify(prefix),
+      );
     } finally {
       await client.end();
     }
