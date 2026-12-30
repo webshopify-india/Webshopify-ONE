@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { AuthModule } from './auth/auth.module';
 import { BranchesModule } from './branches/branches.module';
 import { CatalogueModule } from './catalogue/catalogue.module';
+import { CounterModule } from './counter/counter.module';
 import { DbModule } from './db/db.module';
 import { HealthModule } from './health/health.module';
 import { InventoryModule } from './inventory/inventory.module';
@@ -27,6 +28,7 @@ import { UsersModule } from './users/users.module';
     OrganisationsModule,
     BranchesModule,
     TerminalsModule,
+    CounterModule,
     UsersModule,
     SettingsModule,
     CatalogueModule,

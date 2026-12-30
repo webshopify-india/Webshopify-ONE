@@ -44,7 +44,7 @@ e.g.  IVNR2/28/000417     (15 characters; maximum 16)
 
 - `Type` is one letter: `I` tax invoice, `B` bill of supply, `M` invoice-cum-bill of supply (Rule 46A, mixed taxable and exempt supplies to unregistered customers), `C` credit note, `D` debit note, `S` cash memo for unregistered businesses, `K` consolidated daily invoice (optional, sub-₹200 B2C).
 - A transfer between branches is not a bill and has a series of its own, by branch and financial year, under the letter `T` with no counter in it: `TMUR/27/000001` (ADR-020). It is written in the cloud, not at a counter.
-- `Branch` is 2 to 3 characters and `Counter` 1 to 2 characters, both assigned by the cloud, so two terminals can never share a series. Because nothing separates the two, the branch's characters are unique in the organisation **and never the beginning of another branch's** (`AB` with counter `C1` and `ABC` with counter `1` would both read `ABC1`); the database refuses anything else since WSO-043 (ADR-019, migration 0012). A counter's code is not yet held to one or two characters (ISS-056); that is settled when the series is built. `YY` is the last two digits of the financial year's ending year (2027-28 → `28`); `Sequence` is six digits (999,999 bills per terminal per year).
+- `Branch` is 2 to 3 characters and `Counter` 1 to 2 characters, both assigned by the cloud, so two terminals can never share a series. Because nothing separates the two, the branch's characters are unique in the organisation **and never the beginning of another branch's** (`AB` with counter `C1` and `ABC` with counter `1` would both read `ABC1`); the database refuses anything else since WSO-043 (ADR-019, migration 0012). A counter's code has one or two characters since WSO-052. `YY` is the last two digits of the financial year's ending year (2027-28 → `28`); `Sequence` is six digits (999,999 bills per terminal per year).
 - The terminal allocates the sequence locally and monotonically within a financial year, in the same SQLite transaction as the bill. There is no gap when offline and no dependence on the cloud at billing time.
 - The format letters and the year convention are confirmed with the chartered accountant at G08 (`Docs/Research/Compliance-Requirements.md` §8).
 - The cloud enforces uniqueness of `(org_id, series, financial_year, sequence)` and rejects a duplicate as a hard error that raises an alert, since it indicates a cloned terminal database.
@@ -82,6 +82,8 @@ sequenceDiagram
 
 - The cloud keeps a per-organisation `change_log` with a monotonically increasing `seq`. Terminals pull changes after their cursor, filtered to their branch where relevant (prices, stock snapshots), and apply them in order. Large initial loads use a snapshot endpoint, then the log.
 - Reference data deletions are soft (`deleted_at`) so a bill referencing a product deleted while offline still resolves.
+
+Built since 2026-12-31 for items, prices and rates (WSO-052, ADR-026): instead of a change log each item carries the number of the transaction that last changed it, and one endpoint serves both the whole list and what changed. Changes wait until no bill is open at the counter.
 
 ### Schedule
 

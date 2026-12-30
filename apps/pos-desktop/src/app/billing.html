@@ -1,13 +1,15 @@
 <header class="top">
   <strong class="brand">Webshopify One</strong>
-  <span class="counter">{{ t('counter', { name: name() }) }}</span>
+  <button type="button" class="ws-btn ws-btn--ghost counter" [disabled]="!!settingUp() || !!asking() || !!naming() || !!paying() || busy()" (click)="openSetup('shop')">{{ t('counter', { name: name() }) }} <kbd>F11</kbd></button>
   <span class="test" data-testid="test-build">{{ t('test') }}</span>
   <span class="ws-pill" [class.ws-pill--pending]="waiting() > 0" data-testid="waiting">{{ t('waiting', { count: waiting() }) }}</span>
-  <button type="button" class="ws-btn ws-btn--ghost" [disabled]="settingUp() || !!asking() || !!naming() || !!paying() || busy()" (click)="openSetup()">{{ t('key.setup') }} <kbd>F12</kbd></button>
+  <button type="button" class="ws-btn ws-btn--ghost" [disabled]="!!settingUp() || !!asking() || !!naming() || !!paying() || busy()" (click)="openSetup('printer')">{{ t('key.setup') }} <kbd>F12</kbd></button>
   <button type="button" class="ws-btn ws-btn--ghost" (click)="switchLang()" [attr.lang]="lang() === 'ta' ? 'en' : 'ta'">{{ t('language') }}</button>
 </header>
 
-@if (settingUp()) {
+@if (settingUp() === 'shop') {
+<ws-shop-setup [lang]="lang()" (closed)="closeSetup()" />
+} @else if (settingUp()) {
 <ws-printer-setup [lang]="lang()" (closed)="closeSetup()" />
 } @else {
 <main class="work">
@@ -30,6 +32,10 @@
     </div>
 
     <div class="missed" aria-live="assertive">
+      @if (account(); as a) {
+        @if (a.line === 'cutOff') { <div class="ws-banner ws-banner--error" data-testid="cut-off">{{ t('shop.cutOff') }}</div> }
+        @else if (a.gaps.length) { <div class="ws-banner ws-banner--error" data-testid="gaps">{{ t('problem.SHOP_GAPS') }} <kbd>F11</kbd></div> }
+      }
       @if (missed().length) {
         <div class="ws-banner ws-banner--error" data-testid="missed">
           @for (m of missed(); track m) { <div>{{ t('notFound', { text: m }) }}</div> }

@@ -1,3 +1,4 @@
+import type { CounterGap } from '@webshopify-one/contracts';
 import type { Lang } from '@webshopify-one/i18n';
 import type { ReceiptRow } from '@webshopify-one/pos/receipt-row';
 import type { BillProblem, Payment } from '@webshopify-one/pos/bill';
@@ -29,7 +30,26 @@ export interface Buyer {
   address: string;
 }
 
+/** The shop this counter belongs to. */
+export interface AccountState {
+  shop: string;
+  branch: string;
+  counter: string;
+  items: number;
+  /** Items that cannot be sold, because their tax class has no rate today. */
+  withoutRate: number;
+  gaps: CounterGap[];
+  /** When everything was last brought up to date; null: not yet. */
+  last: string | null;
+  /** `cutOff`: the cloud no longer knows this counter. `waiting`: changes are there and the open bill holds them up. */
+  line: 'ok' | 'offline' | 'waiting' | 'cutOff';
+}
+
+export type JoinResult = 'ok' | 'joined' | 'code' | 'offline' | 'bill' | 'here';
+
 export interface CounterState {
+  /** Null: no shop's counter, made-up goods. */
+  account: AccountState | null;
   counter: string;
   roundToRupee: boolean;
   /** The State of the shop, by name. */
@@ -43,7 +63,7 @@ export interface CounterState {
   buyer: Buyer | null;
 }
 
-export type SaveResult = { ok: true; id: string; number: string; grandPaise: number; waiting: number } | { ok: false; problems: Array<BillProblem | 'ITEM_GONE' | 'NOT_SAVED'> };
+export type SaveResult = { ok: true; id: string; number: string; grandPaise: number; waiting: number } | { ok: false; problems: Array<BillProblem | 'ITEM_GONE' | 'NOT_SAVED' | 'SHOP_GAPS'> };
 
 /** A saved bill's receipt. `rows` are there only when the printer cannot write them and the window has to draw them. */
 export interface ReceiptJob {
@@ -75,6 +95,10 @@ export interface CounterBridge {
   receipt(billId: string | null, lang: Lang): Promise<ReceiptJob | null>;
   /** Send it: in the printer's own letters, or the picture the window drew. False: it did not go. */
   print(billId: string, lang: Lang, picture: Uint8Array | null): Promise<boolean>;
+  /** Become the counter of a shop with the one-time code its owner was shown. */
+  join(code: string): Promise<JoinResult>;
+  /** Ask the cloud now and not at the next turn. */
+  refresh(): Promise<void>;
   setup(): Promise<Setup>;
   /** Keep this printer from now on. False: that is no address of a printer, and nothing has changed. */
   usePrinter(choice: PrinterChoice): Promise<boolean>;
@@ -89,4 +113,4 @@ declare global {
   }
 }
 
-export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save', 'receipt', 'print', 'setup', 'usePrinter', 'testPage', 'printTest'] as const satisfies ReadonlyArray<keyof CounterBridge>;
+export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save', 'receipt', 'print', 'setup', 'usePrinter', 'testPage', 'printTest', 'join', 'refresh'] as const satisfies ReadonlyArray<keyof CounterBridge>;

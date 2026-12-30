@@ -1,0 +1,59 @@
+/** What passes between a billing counter and the cloud (ADR-026). Both sides are typed by this file. */
+
+/** What the shop has to fill in before a counter may bill for it: a bill without these is not one (rules 46 and 49). */
+export type CounterGap = 'ADDRESS' | 'GSTIN' | 'STATE' | 'COUNTER_CODE' | 'BRANCH_CLOSED';
+
+export interface CounterHello {
+  terminalId: string;
+  /** The parts of every bill number: branch and counter. */
+  branchCode: string;
+  counterCode: string;
+  counterName: string;
+  branchName: string;
+  shop: {
+    name: string;
+    nameTa: string | null;
+    address: string;
+    state: string;
+    stateCode: string;
+    taxMode: 'regular' | 'composition' | 'unregistered';
+    gstin: string | null;
+    fssai: string | null;
+  };
+  gaps: CounterGap[];
+  /** Every rate with its days, so that a counter without a line changes over on the right one. */
+  rates: CounterRate[];
+  /** The cloud's clock. */
+  now: string;
+}
+
+export interface CounterRate {
+  taxClassCode: string;
+  ratePercent: number;
+  cessPercent: number;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+}
+
+export interface CounterItem {
+  variantId: string;
+  name: string;
+  nameTa: string | null;
+  hsnCode: string | null;
+  unit: string;
+  pricePaise: number;
+  mrpPaise: number | null;
+  taxClass: string;
+  barcodes: string[];
+}
+
+export interface CounterItems {
+  /** The bookmark sent was of no use here (another database): this is the beginning of the whole list, and what is not on it is gone. */
+  whole: boolean;
+  items: CounterItem[];
+  gone: string[];
+  /** Ask again with this to go on; null at the end. */
+  after: string | null;
+  /** To be kept from the first page and sent the next time. */
+  bookmark: string;
+}

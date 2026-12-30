@@ -1,26 +1,43 @@
+import { generateKeyPairSync } from 'node:crypto';
 import path from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 import { isLang, type Lang } from '@webshopify-one/i18n';
-import { BillRefused, CounterStore, PAPER, billTypeFor, isPlain, isWords, oneLine, printPicture, printText, receiptRows, taxAsked, testRows, type BillLineInput, type CounterProduct, type Paper, type Payment, type TaxMode, type Terminal } from '@webshopify-one/pos';
+import type { CounterHello } from '@webshopify-one/contracts';
+import { BillRefused, CounterStore, pullItems, PAPER, billTypeFor, isPlain, isWords, oneLine, printPicture, printText, receiptRows, taxAsked, testRows, type BillLineInput, type CounterProduct, type Paper, type Payment, type TaxMode, type Terminal } from '@webshopify-one/pos';
 import { TEST_SHOP, product } from '@webshopify-one/pos/testing';
-import type { Buyer, CounterBridge, CounterState, Item, Line, ReceiptJob, PrinterChoice, SaveResult, Setup } from './contract';
-import { isAddress, printerAt } from './printer';
+import { readAccount, writeAccount, type Account, type Vault } from './account';
+import { CloudRefused, cloudAt, isServer, register } from './cloud';
+import type { AccountState, Buyer, JoinResult, CounterBridge, CounterState, Item, Line, ReceiptJob, PrinterChoice, SaveResult, Setup } from './contract';
+import { isAddress, printerAt, type Printer } from './printer';
 import { installedPrinters } from './windows-printer';
 
 /**
  * The billing counter without a window: owns the store and the printer and answers the window's few questions. It knows
  * nothing of what the window runs in; Electron and Tauri both use it (ADR-002).
  *
- * This is the M01 benchmark build. The counter is not registered with a shop yet (M07): it has a fixed name and, with
- * `--demo=<n>`, made-up goods; the window and every receipt say so. The printer is chosen on the settings screen and kept in the
+ * A test build: the window and every receipt say so. Until it joins a shop with a one-time code (ADR-026) the counter has
+ * a fixed name and, with `--demo=<n>`, made-up goods; from then on it has the shop's own, in a store of their own. The printer is chosen on the settings screen and kept in the
  * store; one named at the start goes before it: `--printer=tcp:192.168.1.50`, `--printer=file:/dev/usb/lp0`, `--paper=58`.
  */
 export const given = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const demo = Number(given('demo') ?? 0);
 const taxMode = (['composition', 'unregistered'] as TaxMode[]).find((m) => m === given('tax')) ?? 'regular';
-const TERMINAL: Terminal = { branch: 'TST', counter: '1', roundToRupee: true, shop: { ...TEST_SHOP, taxMode, gstin: taxMode === 'unregistered' ? null : TEST_SHOP.gstin } };
+const TRIAL: Terminal = { branch: 'TST', counter: '1', roundToRupee: true, shop: { ...TEST_SHOP, taxMode, gstin: taxMode === 'unregistered' ? null : TEST_SHOP.gstin } };
 const paperOf = (value: unknown): Paper => (Number(value) === 58 ? 58 : 80);
 
-const itemOf = (p: CounterProduct): Item => taxAsked(TERMINAL.shop.taxMode, {
+const SERVER = given('cloud') ?? 'https://one.webshopify.in';
+/** How often the cloud is asked (Offline-Sync-Architecture §6); less often while it does not answer. */
+const EVERY_MS = Number(given('every') ?? 30_000);
+const VERSION = 'm01';
+/** A scan may still be on its way to the screen: that long after the last one nothing changes under it. */
+const AFTER_A_SCAN_MS = 3_000;
+
+/** What the cloud said of the shop as a bill writes it. A test build stays one: its receipts are no bills. */
+const terminalOf = (h: CounterHello): Terminal => ({ branch: h.branchCode, counter: h.counterCode, roundToRupee: true, shop: { ...h.shop, phone: null, hsnDigits: 4, test: true } });
+/** Without a counter's code or a State no bill could be numbered or taxed. */
+const canOpen = (h: CounterHello | null): h is CounterHello => h !== null && !h.gaps.includes('COUNTER_CODE') && !h.gaps.includes('STATE');
+
+const itemOf = (mode: TaxMode, p: CounterProduct): Item => taxAsked(mode, {
   variantId: p.variantId, name: p.name, nameTa: p.nameTa, unit: p.unit, hsnCode: p.hsnCode, pricePaise: p.pricePaise, mrpPaise: p.mrpPaise, ratePercent: p.ratePercent, cessPercent: p.cessPercent,
 });
 const isLine = (l: unknown): l is Line => typeof l === 'object' && l !== null && typeof (l as Line).variantId === 'string' && Number.isSafeInteger((l as Line).qtyMilli) && (l as Line).qtyMilli > 0;
@@ -53,10 +70,123 @@ const todayInIndia = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ko
 
 export type Answers = Record<keyof CounterBridge, (...args: unknown[]) => unknown>;
 
-function answers(store: CounterStore): Answers {
-  const kept = store.setting('printer') as PrinterChoice | null;
-  let choice: PrinterChoice = given('printer') ? { address: given('printer') as string, paper: paperOf(given('paper')) } : { address: kept?.address ?? null, paper: paperOf(kept?.paper) };
-  let printer = choice.address ? printerAt(choice.address) : null;
+/** Opens the counter in a folder. Throws where another program has its store open. Without a vault it cannot join a shop. */
+export function openCounter(folder: string, vault: Vault | null = null): { answers: Answers; close: () => void } {
+  let account: Account | null = readAccount(folder);
+  let terminal: Terminal = TRIAL;
+  const open = (): CounterStore => {
+    const hello = account?.hello ?? null;
+    if (account && canOpen(hello)) {
+      terminal = terminalOf(hello);
+      return new CounterStore(path.join(folder, `counter-${account.terminalId}.db`), terminal);
+    }
+    terminal = TRIAL;
+    const trial = new CounterStore(path.join(folder, 'counter.db'), TRIAL);
+    if (demo > 0 && trial.productCount() === 0) trial.putProducts((function* () { for (let i = 0; i < demo; i++) yield product(i); })());
+    return trial;
+  };
+  let store = open();
+
+  // ---- the line to the cloud ----
+
+  let line: AccountState['line'] = 'offline';
+  let lastScan = 0;
+  let closed = false;
+  const idle = () => draftOf(store.draft()).lines.length === 0 && performance.now() - lastScan > AFTER_A_SCAN_MS;
+  /** Waits a while for a moment between two bills. */
+  const quiet = async () => {
+    for (let i = 0; i < 100 && !closed; i++) {
+      if (idle()) return true;
+      line = 'waiting';
+      await pause(100);
+    }
+    return false;
+  };
+
+  async function sync(): Promise<void> {
+    if (!account || !vault || closed) return;
+    try {
+      const cloud = cloudAt(account.server, vault.open(account.token), VERSION);
+      const hello = await cloud.hello();
+      if (closed) return;
+      const was = account.hello;
+      const opens = !canOpen(was) && canOpen(hello);
+      // The number of a bill hangs on these two; a store keeps the ones it was made with.
+      if (canOpen(was) && (hello.branchCode !== was.branchCode || hello.counterCode !== was.counterCode)) throw new Error('the cloud gives this counter another number');
+      if (!(await quiet())) return;
+      account = { ...account, hello };
+      writeAccount(folder, account);
+      if (opens) {
+        store.close();
+        store = open();
+        usePrinterOf(store);
+      } else if (canOpen(hello)) store.useShop(terminalOf(hello).shop);
+      if (canOpen(hello)) {
+        terminal.shop = terminalOf(hello).shop;
+        store.setRates(hello.rates);
+        if (!(await pullItems(store, cloud, quiet))) return;
+        store.saveSetting('upToDate', new Date().toISOString());
+      }
+      line = 'ok';
+    } catch (error) {
+      if (closed) return;
+      // Bills go on: a counter must not stop because the cloud says something it should not.
+      line = error instanceof CloudRefused && error.status === 401 ? 'cutOff' : 'offline';
+      console.error(String(error));
+    }
+  }
+  /** One at a time; whoever asks meanwhile gets the one under way. */
+  let running: Promise<void> | null = null;
+  const syncOnce = () => (running ??= sync().finally(() => (running = null)));
+  let failures = 0;
+  let timer: NodeJS.Timeout | undefined;
+  const later = () => {
+    if (closed) return;
+    failures = line === 'ok' || line === 'waiting' ? 0 : Math.min(failures + 1, 4);
+    timer = setTimeout(() => void syncOnce().finally(later), EVERY_MS * 2 ** failures);
+  };
+  if (account) void syncOnce().finally(later);
+
+  async function join(typed: unknown): Promise<JoinResult> {
+    const code = textOf(typed).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (account) return 'joined';
+    if (!vault) return 'here';
+    if (code.length !== 8) return 'code';
+    if (draftOf(store.draft()).lines.length > 0) return 'bill';
+    if (!isServer(SERVER)) throw new Error('not a server to trust with bills');
+    const pair = generateKeyPairSync('ed25519');
+    try {
+      const { terminalId, deviceToken } = await register(SERVER, code, `ed25519:${pair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64')}`, VERSION);
+      account = { server: SERVER, terminalId, token: vault.seal(deviceToken), key: vault.seal(pair.privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64')), hello: null };
+      writeAccount(folder, account);
+    } catch (error) {
+      console.error(String(error));
+      return error instanceof CloudRefused && error.status < 500 ? 'code' : 'offline';
+    }
+    lastScan = 0;
+    await syncOnce();
+    later();
+    return 'ok';
+  }
+
+  const accountState = (): AccountState | null => {
+    if (!account) return null;
+    const h = account.hello;
+    const own = canOpen(h);
+    return { shop: h?.shop.name ?? '', branch: h?.branchName ?? '', counter: h ? `${h.branchCode}${h.counterCode}` : '', items: own ? store.productCount() : 0, withoutRate: own ? store.withoutRate() : 0, gaps: h?.gaps ?? [], last: own ? (store.setting('upToDate') as string | null) : null, line };
+  };
+
+  // ---- the printer ----
+  let choice: PrinterChoice = { address: null, paper: 80 };
+  let printer: Printer | null = null;
+  function usePrinterOf(from: CounterStore): void {
+    const kept = from.setting('printer') as PrinterChoice | null;
+    // Chosen before the counter joined its shop: the printer is the same one.
+    if (!kept && choice.address && !given('printer')) return from.saveSetting('printer', choice);
+    choice = given('printer') ? { address: given('printer') as string, paper: paperOf(given('paper')) } : { address: kept?.address ?? null, paper: paperOf(kept?.paper) };
+    printer = choice.address ? printerAt(choice.address) : null;
+  }
+  usePrinterOf(store);
   const sent = async (work: () => Promise<void>): Promise<boolean> => {
     try {
       await work();
@@ -66,41 +196,50 @@ function answers(store: CounterStore): Answers {
       return false;
     }
   };
-  return {
+  const answers: Answers = {
+    join,
+    refresh: () => syncOnce(),
     state: (): CounterState => {
       const draft = draftOf(store.draft());
       return {
-      counter: `${TERMINAL.branch}${TERMINAL.counter}`,
-      roundToRupee: TERMINAL.roundToRupee,
-      state: TERMINAL.shop.state,
+      account: accountState(),
+      counter: `${terminal.branch}${terminal.counter}`,
+      roundToRupee: terminal.roundToRupee,
+      state: terminal.shop.state,
       printer: printer !== null,
       waiting: store.counts().waiting,
       draft: draft.lines.flatMap((l) => {
         const found = store.byId(l.variantId);
-        return found ? [{ item: itemOf(found), qtyMilli: l.qtyMilli }] : [];
+        return found ? [{ item: itemOf(terminal.shop.taxMode, found), qtyMilli: l.qtyMilli }] : [];
       }),
       buyer: draft.buyer,
       };
     },
     scan: (code) => {
+      lastScan = performance.now();
       const found = store.byBarcode(textOf(code).trim());
-      return found && itemOf(found);
+      return found && itemOf(terminal.shop.taxMode, found);
     },
-    search: (text) => store.search(textOf(text), 8).map(itemOf),
+    search: (text) => {
+      lastScan = performance.now();
+      return store.search(textOf(text), 8).map((p) => itemOf(terminal.shop.taxMode, p));
+    },
     draft: (lines, buyer) => store.saveDraft({ lines: linesOf(lines), buyer: buyerOf(buyer) }),
     save: (sentLines, sentPayments, sentBuyer): SaveResult => {
       const buyer = buyerOf(sentBuyer);
-      const { state, stateCode } = TERMINAL.shop;
+      // Bills of a shop without address or number would be none.
+      if (account && (!canOpen(account.hello) || account.hello.gaps.length > 0)) return { ok: false, problems: ['SHOP_GAPS'] };
+      const { state, stateCode } = terminal.shop;
       const lines: BillLineInput[] = [];
       const payments = paymentsOf(sentPayments);
       for (const { variantId, qtyMilli } of linesOf(sentLines)) {
         const p = store.byId(variantId);
         if (!p) return { ok: false, problems: ['ITEM_GONE'] };
-        const { ratePercent, cessPercent } = taxAsked(TERMINAL.shop.taxMode, p);
+        const { ratePercent, cessPercent } = taxAsked(terminal.shop.taxMode, p);
         lines.push({ variantId, name: p.name, nameTa: p.nameTa, unit: p.unit, hsnCode: p.hsnCode, qtyMilli, pricePaise: p.pricePaise, mrpPaise: p.mrpPaise, discountPaise: 0, ratePercent, cessPercent });
       }
       try {
-        const saved = store.commit({ type: billTypeFor(TERMINAL.shop.taxMode, lines), billDate: todayInIndia(), lines, payments, recipient: buyer && { ...buyer, state, stateCode } });
+        const saved = store.commit({ type: billTypeFor(terminal.shop.taxMode, lines), billDate: todayInIndia(), lines, payments, recipient: buyer && { ...buyer, state, stateCode } });
         return { ok: true, id: saved.id, number: saved.number, grandPaise: saved.grandPaise, waiting: store.counts().waiting };
       } catch (error) {
         if (error instanceof BillRefused) return { ok: false, problems: error.problems };
@@ -152,11 +291,13 @@ function answers(store: CounterStore): Answers {
       return sent(() => to.send(picture instanceof Uint8Array ? printPicture(picture, options) : printText(testRows(langOf(lang), choice.paper), options)));
     },
   };
-}
 
-/** Opens the store in a folder. Throws where another program has it open. */
-export function openCounter(folder: string): { answers: Answers; close: () => void } {
-  const store = new CounterStore(path.join(folder, 'counter.db'), TERMINAL);
-  if (demo > 0 && store.productCount() === 0) store.putProducts((function* () { for (let i = 0; i < demo; i++) yield product(i); })());
-  return { answers: answers(store), close: () => store.close() };
+  return {
+    answers,
+    close: () => {
+      closed = true;
+      clearTimeout(timer);
+      store.close();
+    },
+  };
 }

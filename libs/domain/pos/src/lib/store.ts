@@ -1,3 +1,5 @@
+import type { CounterItem, CounterRate } from '@webshopify-one/contracts';
+import { rateOn } from '@webshopify-one/tax';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { billNumber, billProblems, billTotals, documentProblems, financialYear, type BillLine, type BillLineInput, type BillProblem, type BillTotals, type BillType, type Payment, type Recipient, type Shop } from './bill';
 import { ulid } from './ulid';
@@ -95,6 +97,8 @@ CREATE TABLE IF NOT EXISTS outbox (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS outbox_waiting ON outbox (seq) WHERE state = 'waiting';
 CREATE TABLE IF NOT EXISTS draft (one INTEGER PRIMARY KEY CHECK (one = 1), body TEXT NOT NULL) STRICT;
+-- Rates by class and day: an item from the cloud names its class, and the day says the rate.
+CREATE TABLE IF NOT EXISTS tax_rate (class TEXT NOT NULL, rate REAL NOT NULL, cess REAL NOT NULL, from_day TEXT NOT NULL, to_day TEXT) STRICT;
 CREATE TABLE IF NOT EXISTS setting (name TEXT PRIMARY KEY, body TEXT NOT NULL) STRICT, WITHOUT ROWID;
 -- A saved bill is final: a correction is another document (ADR-004).
 ${['shop', 'bill', 'bill_line', 'bill_payment'].flatMap((t) => ['UPDATE', 'DELETE'].map((what) => `CREATE TRIGGER IF NOT EXISTS ${t}_no_${what.toLowerCase()} BEFORE ${what} ON ${t} BEGIN SELECT RAISE(ABORT, 'a saved bill is final'); END;`)).join('\n')}
@@ -107,11 +111,14 @@ ${['shop', 'bill', 'bill_line', 'bill_payment'].flatMap((t) => ['UPDATE', 'DELET
 export class CounterStore {
   private readonly db: DatabaseSync;
   private readonly prepared = new Map<string, StatementSync>();
-  private readonly shopId: number;
+  private shopId: number;
+  private rates: CounterRate[] = [];
 
   constructor(
     path: string,
     private readonly terminal: Terminal,
+    /** The day in India, YYYY-MM-DD: it decides which tax rate is in force. */
+    private readonly today: () => string = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()),
   ) {
     billNumber('I', terminal.branch, terminal.counter, '00', 1); // a counter that cannot number a bill does not open
     this.db = new DatabaseSync(path);
@@ -119,10 +126,23 @@ export class CounterStore {
     this.db.exec('PRAGMA locking_mode = EXCLUSIVE; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;');
     this.shopId = this.transaction(() => {
       this.db.exec(SCHEMA);
-      const body = JSON.stringify(terminal.shop);
-      this.db.prepare('INSERT INTO shop (body) VALUES (?) ON CONFLICT DO NOTHING').run(body);
-      return (this.db.prepare('SELECT id FROM shop WHERE body = ?').get(body) as { id: number }).id;
+      // A store made before items came from the cloud.
+      if (!(this.db.prepare('PRAGMA table_info(product)').all() as Array<{ name: string }>).some((c) => c.name === 'tax_class')) this.db.exec('ALTER TABLE product ADD COLUMN tax_class TEXT');
+      return this.shopRow(terminal.shop);
     });
+    this.rates = this.readRates();
+  }
+
+  private shopRow(shop: Shop): number {
+    const body = JSON.stringify(shop);
+    this.db.prepare('INSERT INTO shop (body) VALUES (?) ON CONFLICT DO NOTHING').run(body);
+    return (this.db.prepare('SELECT id FROM shop WHERE body = ?').get(body) as { id: number }).id;
+  }
+
+  /** The shop's details changed: bills from now on carry the new ones, saved bills keep theirs. */
+  useShop(shop: Shop): void {
+    this.shopId = this.transaction(() => this.shopRow(shop));
+    this.terminal.shop = shop;
   }
 
   close(): void {
@@ -151,28 +171,81 @@ export class CounterStore {
 
   putProducts(products: Iterable<CounterProduct>): void {
     this.transaction(() => {
-      for (const p of products) {
-        this.sql('DELETE FROM barcode WHERE variant_id = ?').run(p.variantId);
-        this.sql(`INSERT INTO product VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (variant_id) DO UPDATE SET
-          name = excluded.name, name_ta = excluded.name_ta, hsn = excluded.hsn, unit = excluded.unit, price = excluded.price, mrp = excluded.mrp, rate = excluded.rate, cess = excluded.cess`).run(
-          p.variantId, p.name, p.nameTa, p.hsnCode, p.unit, p.pricePaise, p.mrpPaise, p.ratePercent, p.cessPercent,
-        );
-        const { rowid } = this.sql('SELECT rowid FROM product WHERE variant_id = ?').get(p.variantId) as { rowid: number };
-        this.sql('DELETE FROM product_text WHERE rowid = ?').run(rowid);
-        this.sql('INSERT INTO product_text (rowid, variant_id, name, name_ta) VALUES (?, ?, ?, ?)').run(rowid, p.variantId, p.name, p.nameTa ?? '');
-        for (const code of p.barcodes) this.sql('INSERT INTO barcode VALUES (?, ?) ON CONFLICT (code) DO UPDATE SET variant_id = excluded.variant_id').run(code, p.variantId);
-      }
+      for (const p of products) this.putProduct(p, null);
     });
   }
 
+  private putProduct(p: CounterProduct, taxClass: string | null): void {
+    this.sql('DELETE FROM barcode WHERE variant_id = ?').run(p.variantId);
+    this.sql(`INSERT INTO product (variant_id, name, name_ta, hsn, unit, price, mrp, rate, cess, tax_class) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (variant_id) DO UPDATE SET
+      name = excluded.name, name_ta = excluded.name_ta, hsn = excluded.hsn, unit = excluded.unit, price = excluded.price, mrp = excluded.mrp, rate = excluded.rate, cess = excluded.cess, tax_class = excluded.tax_class`).run(
+      p.variantId, p.name, p.nameTa, p.hsnCode, p.unit, p.pricePaise, p.mrpPaise, p.ratePercent, p.cessPercent, taxClass,
+    );
+    const { rowid } = this.sql('SELECT rowid FROM product WHERE variant_id = ?').get(p.variantId) as { rowid: number };
+    this.sql('DELETE FROM product_text WHERE rowid = ?').run(rowid);
+    this.sql('INSERT INTO product_text (rowid, variant_id, name, name_ta) VALUES (?, ?, ?, ?)').run(rowid, p.variantId, p.name, p.nameTa ?? '');
+    for (const code of p.barcodes) this.sql('INSERT INTO barcode VALUES (?, ?) ON CONFLICT (code) DO UPDATE SET variant_id = excluded.variant_id').run(code, p.variantId);
+  }
+
+  private dropProduct(variantId: string): void {
+    this.sql('DELETE FROM product_text WHERE rowid = (SELECT rowid FROM product WHERE variant_id = ?)').run(variantId);
+    this.sql('DELETE FROM barcode WHERE variant_id = ?').run(variantId);
+    this.sql('DELETE FROM product WHERE variant_id = ?').run(variantId);
+  }
+
+  /** One page of what changed. A saved bill keeps its own words and prices, so an item can go at any time. */
+  applyItems(items: readonly CounterItem[], gone: readonly string[]): void {
+    this.transaction(() => {
+      for (const id of gone) this.dropProduct(id);
+      for (const { taxClass, ...i } of items) this.putProduct({ ...i, ratePercent: 0, cessPercent: 0 }, taxClass);
+    });
+  }
+
+  keepOnly(variantIds: ReadonlySet<string>): void {
+    this.transaction(() => {
+      for (const { variant_id: id } of this.sql('SELECT variant_id FROM product').all() as Array<{ variant_id: string }>) if (!variantIds.has(id)) this.dropProduct(id);
+    });
+  }
+
+  /** How far the items have been read (`CounterItems.bookmark`). */
+  bookmark(): string | null {
+    return this.setting('bookmark') as string | null;
+  }
+
+  setBookmark(bookmark: string | null): void {
+    this.saveSetting('bookmark', bookmark);
+  }
+
+  setRates(rates: readonly CounterRate[]): void {
+    this.transaction(() => {
+      this.sql('DELETE FROM tax_rate').run();
+      for (const r of rates) this.sql('INSERT INTO tax_rate VALUES (?, ?, ?, ?, ?)').run(r.taxClassCode, r.ratePercent, r.cessPercent, r.effectiveFrom, r.effectiveTo);
+    });
+    this.rates = this.readRates();
+  }
+
+  private readRates(): CounterRate[] {
+    return (this.db.prepare('SELECT * FROM tax_rate').all() as Array<{ class: string; rate: number; cess: number; from_day: string; to_day: string | null }>).map((r) => ({ taxClassCode: r.class, ratePercent: r.rate, cessPercent: r.cess, effectiveFrom: r.from_day, effectiveTo: r.to_day }));
+  }
+
+  /** Items whose class has no rate today, as after a slab was withdrawn. They cannot be sold until the shop gives them another class. */
+  withoutRate(): number {
+    return (this.sql('SELECT tax_class, count(*) AS n FROM product WHERE tax_class IS NOT NULL GROUP BY tax_class').all() as Array<{ tax_class: string; n: number }>).reduce((n, c) => n + (rateOn(this.rates, c.tax_class, this.today()) ? 0 : c.n), 0);
+  }
+
+  private productOf(r: ProductRow | undefined, barcodes: string[]): CounterProduct | null {
+    if (!r) return null;
+    const rate = r.tax_class === null ? { ratePercent: r.rate, cessPercent: r.cess } : rateOn(this.rates, r.tax_class, this.today());
+    if (!rate) return null;
+    return { variantId: r.variant_id, name: r.name, nameTa: r.name_ta, hsnCode: r.hsn, unit: r.unit, pricePaise: r.price, mrpPaise: r.mrp, ratePercent: rate.ratePercent, cessPercent: rate.cessPercent, barcodes };
+  }
+
   byBarcode(code: string): CounterProduct | null {
-    const row = this.sql('SELECT p.* FROM barcode b JOIN product p USING (variant_id) WHERE b.code = ?').get(code) as ProductRow | undefined;
-    return row ? productOf(row, [code]) : null;
+    return this.productOf(this.sql('SELECT p.* FROM barcode b JOIN product p USING (variant_id) WHERE b.code = ?').get(code) as ProductRow | undefined, [code]);
   }
 
   byId(variantId: string): CounterProduct | null {
-    const row = this.sql('SELECT * FROM product WHERE variant_id = ?').get(variantId) as ProductRow | undefined;
-    return row ? productOf(row, []) : null;
+    return this.productOf(this.sql('SELECT * FROM product WHERE variant_id = ?').get(variantId) as ProductRow | undefined, []);
   }
 
   productCount(): number {
@@ -184,7 +257,7 @@ export class CounterStore {
     const words = text.normalize('NFC').match(/[\p{L}\p{N}\p{M}]+/gu);
     if (!words) return [];
     const rows = this.sql('SELECT p.* FROM product_text t JOIN product p ON p.rowid = t.rowid WHERE product_text MATCH ? ORDER BY rank LIMIT ?').all(words.map((w) => `"${w}"*`).join(' '), limit) as unknown as ProductRow[];
-    return rows.map((r) => productOf(r, []));
+    return rows.flatMap((r) => this.productOf(r, []) ?? []);
   }
 
   // ---- bills ----
@@ -320,9 +393,5 @@ interface PaymentRow {
   mode: Payment['mode']; amount: number; tendered: number | null; unverified: number;
 }
 interface ProductRow {
-  variant_id: string; name: string; name_ta: string | null; hsn: string | null; unit: string; price: number; mrp: number | null; rate: number; cess: number;
-}
-
-function productOf(r: ProductRow, barcodes: string[]): CounterProduct {
-  return { variantId: r.variant_id, name: r.name, nameTa: r.name_ta, hsnCode: r.hsn, unit: r.unit, pricePaise: r.price, mrpPaise: r.mrp, ratePercent: r.rate, cessPercent: r.cess, barcodes };
+  variant_id: string; name: string; name_ta: string | null; hsn: string | null; unit: string; price: number; mrp: number | null; rate: number; cess: number; tax_class: string | null;
 }
