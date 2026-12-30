@@ -337,6 +337,8 @@ export class BranchesPage {
         return this.t('branches.error.last');
       case 'COUNT_OPEN':
         return this.t('branches.error.countOpen', { no: Number(details['countNo']) });
+      case 'TRANSFER_ON_ITS_WAY':
+        return this.t('branches.error.transfer', { no: String(details['docNo'] ?? '') });
       case 'BRANCH_HAS_COUNTERS':
         return this.t('branches.error.counters', { counters: Number(details['counters']) });
       case 'BRANCH_HAS_STOCK':

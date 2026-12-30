@@ -82,6 +82,27 @@ main:focus {
   white-space: nowrap;
 }
 
+/* Paper. A document that is printed (a delivery challan) leaves the application's frame and its buttons
+   behind: mark them no-print. What belongs on paper only is marked only-print. */
+.only-print {
+  display: none;
+}
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .only-print {
+    display: block;
+  }
+  /* Paper is narrower than a screen, yet a printed table shows every column. */
+  th.hide-sm,
+  td.hide-sm,
+  th.hide-md,
+  td.hide-md {
+    display: table-cell !important;
+  }
+}
+
 /* Buttons */
 .ws-btn {
   display: inline-flex;

@@ -4,6 +4,21 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-30 — M06 seventh slice: transfers between branches (WSO-041)
+
+- **The Rules first.** CGST Rules 55 and 138 were read from CBIC's consolidated text as amended up to 01.06.2021 (RC-081 to RC-083, `Docs/Research/Raw/A7-goods-moved-between-branches.md`): goods moved for a reason other than a sale may travel on a delivery challan numbered in at most sixteen characters, and need an e-way bill above the threshold. That a move between two branches of one registration is such a movement is an inference for the chartered accountant. ADR-020 records what was decided.
+- **Database** (`infra/db/migrations/0013_transfers.sql`): `inventory.transfer` (its number, the two branches, `in_transit`, `received` or `cancelled`) and `inventory.transfer_line` (a part of an item, what was sent, what arrived, the cost on that day). Two triggers make a closed transfer final and keep what a line says was sent. Forced row-level security; neither is ever deleted.
+- **Rules as pure functions** (`libs/domain/inventory/src/lib/transfer.ts`): the number, what a receipt comes to line by line, the value at cost. The count rule learnt that a shortage on arrival is not a correction by hand.
+- **API** (`apps/api/src/app/inventory/transfers.service.ts`): destinations, list, send, read, receive, take back. Sending holds the source branch and the destination against closing, checks the source's rule on negative stock, and takes the next number under a hold of its own. Stock levels say what is on its way to a branch; the stock history names the transfer.
+- **A branch with goods on their way** from it or to it is not closed (WSO-043's rule, one condition more).
+- **Web**: Transfers (list), the form to send stock, and the document with receiving, taking back and printing; a line on the dashboard and a note on the stock list for what is coming; the menu entry only in a shop with more than one open branch. Print styles for the first document that is printed. 75 new entries in each language.
+- **New for every stock feature**: `scripts/db/check-figures.mjs` compares each item's on-hand, each batch's figure and each transfer with the ledger. It runs in CI after the suites (part of ISS-050).
+- **What the fault runs left behind, and what that taught.** Taking rules out to see whether the tests notice makes the faulty code write faulty data, and it wrote it into the development database: three transfers and two lines from this slice, and four batch figures from the morning's runs for WSO-039 that had gone unnoticed. The new script found them; each was put right by hand, as the owner. From now on the script is run after any such run.
+- **Found and put right on the way.** The new test counted the outcome of a race as if it always went one way, and failed when it went the other. The numbering lock was not proved until the two concurrent transfers carried different items. On screen: a quantity printed against its unit without a space, an error line that outlived its error, and a total of zero rupees for items without a cost price.
+- **Deviations from the task as written.** None in scope. Added beyond it: the printed challan and its number (the Rules ask for both when goods travel), and the comparison script.
+- **Risks and limits** (ADR-020): one receipt per transfer; no draft; the destination cannot refuse by itself; no e-way bill and no warning that one is needed (ISS-059); value at cost, to be confirmed with the chartered accountant.
+- **Not on the live site.** The release applies migration 0013 and waits for the owner's word.
+
 ## 2026-12-30 — Branches released to the live site (WSO-043)
 
 - **Released** on the owner's word as version `2026.12.30-3a63c4c`: the head of `feat/wso-043-branches`, with CI green on that very commit, after a backup. `release.mjs` took 47 seconds; PostgreSQL was not restarted.

@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query } from
 import { requireTenant } from '../tenant/tenant-context';
 import { InventoryService } from './inventory.service';
 import { StockCountsService } from './stock-counts.service';
+import { TransfersService } from './transfers.service';
 
 /** Stock: on-hand levels, the ledger of an item, its batches first-expiring first, the expiry list, manual entries, low-stock and negative-stock lists. */
 @Controller('inventory')
@@ -9,6 +10,7 @@ export class InventoryController {
   constructor(
     private readonly inventory: InventoryService,
     private readonly counts: StockCountsService,
+    private readonly transfers: TransfersService,
   ) {}
 
   @Get('levels')
@@ -89,5 +91,44 @@ export class InventoryController {
   @HttpCode(200)
   cancelCount(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     return this.counts.cancel(requireTenant(), id, body ?? {});
+  }
+
+  // ---- transfers between branches (WSO-041, ADR-020) ----
+
+  /** The transfers that leave or reach a branch; `status` is in_transit, received or cancelled. */
+  @Get('transfers')
+  listTransfers(@Query('branchId') branchId?: string, @Query('status') status?: string) {
+    return this.transfers.list(requireTenant(), branchId || undefined, status || undefined);
+  }
+
+  /** Where goods can be sent to from a branch: the shop's other open branches, by name. */
+  @Get('transfers/destinations')
+  transferDestinations(@Query('fromBranchId') fromBranchId: string) {
+    return this.transfers.destinations(requireTenant(), fromBranchId ?? '');
+  }
+
+  @Post('transfers')
+  @HttpCode(201)
+  sendTransfer(@Body() body: Record<string, unknown>) {
+    return this.transfers.send(requireTenant(), body ?? {});
+  }
+
+  @Get('transfers/:id')
+  transfer(@Param('id') id: string) {
+    return this.transfers.get(requireTenant(), id);
+  }
+
+  /** Say what arrived of every line; what was short is written off in the same step. */
+  @Post('transfers/:id/receive')
+  @HttpCode(200)
+  receiveTransfer(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    return this.transfers.receive(requireTenant(), id, body ?? {});
+  }
+
+  /** Take back a transfer that is still on its way. */
+  @Post('transfers/:id/cancel')
+  @HttpCode(200)
+  cancelTransfer(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    return this.transfers.cancel(requireTenant(), id, body ?? {});
   }
 }

@@ -90,7 +90,7 @@ Addresses on `one.webshopify.in`:
 | `/sign-in` | Sign in with a one-time code sent to the mobile number | No | Not indexed |
 | `/setup` | Name the shop, GST status, language | Yes | Not indexed |
 | `/app` | Dashboard | Yes | Not indexed |
-| `/app/branches`, `/app/terminals`, `/app/users`, `/app/products`, `/app/products/import`, `/app/stock`, `/app/expiry`, `/app/counts`, `/app/counts/:id`, `/app/subscription` | Branches, counters, people, products, import, stock, expiry, stock counts, plan and payment | Yes | Not indexed |
+| `/app/branches`, `/app/terminals`, `/app/users`, `/app/products`, `/app/products/import`, `/app/stock`, `/app/expiry`, `/app/counts`, `/app/counts/:id`, `/app/transfers`, `/app/transfers/new`, `/app/transfers/:id`, `/app/subscription` | Branches, counters, people, products, import, stock, expiry, stock counts, transfers, plan and payment | Yes | Not indexed |
 | `/api/v1/…` | The API for the application, the billing counter and later the phone apps | By cookie or token | Not indexed |
 | Any other address | A page that says the address does not exist, with a way back home | No | Answered with HTTP 404; not indexed |
 
@@ -276,7 +276,8 @@ sequenceDiagram
 | Suppliers | `/app/suppliers` | Suppliers with GSTIN and credit days, what is owed to each, payments, a statement, and a correction of the balance by the owner | Built (WSO-038) |
 | Plan and payment | `/app/subscription` | The plan, its state and the days left; the plans on offer with their prices; choosing one | Built (WSO-028); real payment waits for WSO-029 |
 | Stock counts | `/app/counts`, `/app/counts/:id` | Start a count of everything or of one category; write down what is on the shelf, part by part, without seeing the records; look at the differences and their value; post them once, or give the count up with a reason | Built (WSO-040, ADR-018) |
-| Transfers between branches, labels | — | — | Planned (M06: WSO-041, WSO-042) |
+| Transfers | `/app/transfers`, `/app/transfers/new`, `/app/transfers/:id` | Send stock from the branch one works in to another branch of the shop: it leaves at once, is shown as on the way on the other branch's stock list and dashboard, and enters that branch's stock when someone there says what arrived; what was short is written off in the same step, with the reason. A transfer on its way can be taken back. It carries a number of its own and prints as a delivery challan. Shown only in a shop with more than one open branch | Built (WSO-041, ADR-020) |
+| Labels | — | — | Planned (M06: WSO-042) |
 | Billing, customers and kadan, GST reports, website, online store | — | — | Planned (M07, M08, M09, M10) |
 
 ## 9. The billing counter and sync (planned, M07)
@@ -294,7 +295,8 @@ Each shop gets a website on a platform address at sign-up and can connect its ow
 | One shop never sees another's data | Row-level security in PostgreSQL on every tenant table; a test suite tries to break it on every change, and a check reads the database's own catalogue so that no new table can be left unfenced | Built (WSO-034 for the catalogue check) |
 | Inside a shop, a person sees and changes only the branches they work at | One service that every route about stock, counts, purchase bills and counters asks; a registered counter acts at its own branch. A scenario test goes through every such route as a person limited to one branch, and fails when a route stops asking | Built (WSO-043, ADR-019). In the application, not in the database |
 | Two branches never number their bills alike | Bill prefixes are unique in the shop and none begins with another's; the database refuses anything else | Built (migration 0012, baseline SB-40); the bill series itself arrives with the counter |
-| History cannot be rewritten | The audit log, the stock ledger and the purchase documents accept new rows only; a stock count cannot be changed once it is posted or cancelled; the database refuses the application anything else | Built (ADR-015, ADR-018) |
+| History cannot be rewritten | The audit log, the stock ledger and the purchase documents accept new rows only; a stock count cannot be changed once it is posted or cancelled, nor a transfer once it is received or taken back; the database refuses the application anything else | Built (ADR-015, ADR-018, ADR-020) |
+| The stored stock figures are what the ledger adds up to | An item's on-hand, a batch's figure and every transfer are compared with the ledger rows behind them by `scripts/db/check-figures.mjs`, in CI after every suite has written what it writes | Built (WSO-041; ISS-050 for the rest) |
 | Tax rates are never in the code | Rates are rows with dates; the rate on a bill's date is looked up | Built (ADR-010) |
 | A bad day is recoverable | Encrypted backups; a restore drill runs on every change and compares every table | Built (WSO-023) |
 | Problems can be traced | Every request has an id that appears in logs and in error messages | Built |
@@ -346,7 +348,8 @@ Still to join the tile, each with the work that needs it: the worker and Valkey 
 | Batches and expiry: stock by batch, first-expiring first, the expiry list | Built (WSO-039); the counter's own warning arrives with the POS | — |
 | Stock count sessions | Built (WSO-040) | — |
 | Branches: a second place of the same shop, the branch one works in, access by branch | Built (WSO-043) | — |
-| Transfers between branches, labels | Planned (WSO-041, WSO-042) | M06 |
+| Transfers between branches | Built (WSO-041) | — |
+| Barcodes and labels | Planned (WSO-042) | M06; printing needs the printers of the M01 benchmark |
 | Billing counter, websites, store, finance | Planned | M07 to M10 |
 
 ## 14. Launch checklist for one.webshopify.in

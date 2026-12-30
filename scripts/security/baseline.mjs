@@ -206,7 +206,7 @@ if (flag('database')) {
         'purchase.supplier_payment',
         'purchase.supplier_ledger_entry',
       ];
-      const NEVER_DELETED = ['purchase.supplier', 'inventory.batch', 'inventory.batch_stock', 'core.branch'];
+      const NEVER_DELETED = ['purchase.supplier', 'inventory.batch', 'inventory.batch_stock', 'core.branch', 'inventory.transfer', 'inventory.transfer_line'];
 
       const tables = (
         await client.query(
@@ -255,7 +255,7 @@ if (flag('database')) {
       });
       check('SB-04', `the application can add to history and never change or delete it (${HISTORY.length} tables: audit log, stock ledger, purchase documents)`, rewritable.length === 0, rewritable.join(', '));
       const deletable = NEVER_DELETED.filter((name) => byName.get(name)?.can_delete !== false);
-      check('SB-04', 'a supplier, a batch, a batch\'s stock figure and a branch can be changed and never deleted', deletable.length === 0, deletable.join(', '));
+      check('SB-04', 'a supplier, a batch, a batch\'s stock figure, a branch and a transfer with its lines can be changed and never deleted', deletable.length === 0, deletable.join(', '));
       const billColumns = (
         await client.query(
           `SELECT a.attname AS name FROM pg_attribute a WHERE a.attrelid = 'purchase.purchase_bill'::regclass AND a.attnum > 0 AND NOT a.attisdropped
@@ -270,7 +270,7 @@ if (flag('database')) {
         await client.query(
           `SELECT c.relname::text AS tbl, t.tgname::text AS name, t.tgenabled::text AS enabled
              FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
-            WHERE NOT t.tgisinternal AND c.relnamespace = 'inventory'::regnamespace AND c.relname IN ('stock_count', 'stock_count_line')`,
+            WHERE NOT t.tgisinternal AND c.relnamespace = 'inventory'::regnamespace AND c.relname IN ('stock_count', 'stock_count_line', 'transfer', 'transfer_line')`,
         )
       ).rows;
       const guarded = (table, name) => guards.some((g) => g.tbl === table && g.name === name && g.enabled === 'O');
@@ -278,6 +278,13 @@ if (flag('database')) {
         'SB-04',
         'a stock count that is posted or cancelled cannot be changed, nor its lines (two triggers, both on)',
         guarded('stock_count', 'stock_count_is_final') && guarded('stock_count_line', 'stock_count_line_needs_open_count') && byName.get('inventory.stock_count')?.can_delete === false,
+        JSON.stringify(guards),
+      );
+      // SB-04, transfers: the application writes a transfer when it is sent and its end when it is received or cancelled; after that it is final.
+      check(
+        'SB-04',
+        'a transfer that is received or cancelled cannot be changed, and a line keeps what was sent (two triggers, both on)',
+        guarded('transfer', 'transfer_is_final') && guarded('transfer_line', 'transfer_line_follows_its_transfer'),
         JSON.stringify(guards),
       );
 

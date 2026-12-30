@@ -1977,4 +1977,282 @@ describe.skipIf(!hasDb)('API end to end', () => {
       await handle.close();
     }
   }, 120_000);
+
+  it('moves stock between branches: out of the source when it is sent, on its way until the destination says what arrived, short goods written off there, and taken back while on its way (AC-INV-010, ADR-020)', async () => {
+    // Numbers of their own: the other scenarios have used up the ones built on `suffix`.
+    const alt = String((Number(suffix) + 1) % 100_000_000).padStart(8, '0');
+    const owner = await signIn(`9${alt}0`);
+    const auth = { authorization: `Bearer ${owner.token}` };
+    const created = await call('POST', '/organisations', { legalName: 'Murugan Stores', tradeName: 'Murugan Stores', gstScheme: 'unregistered', ownerName: 'Murugan' }, auth);
+    expect(created.status).toBe(201);
+    const orgId = (created.json['organisation'] as Json)['id'] as string;
+    type Headers = Record<string, string>;
+    const rows = (json: unknown) => json as Json[];
+    const fields = (r: { json: Json }) => ((r.json['errors'] as Json[] | undefined) ?? []).map((e) => [e['field'], e['code']]);
+    const refused = async (r: Promise<{ status: number; json: Json }>) => {
+      const answer = await r;
+      return [answer.status, answer.json['code']];
+    };
+    const main = (((await call('GET', '/branches', undefined, auth)).json['branches'] as Json[])[0])['id'] as string;
+    const anna = (await call('POST', '/branches', { name: 'Anna Nagar', nameTa: 'அண்ணா நகர்' }, auth)).json['id'] as string;
+    const kk = (await call('POST', '/branches', { name: 'KK Nagar' }, auth)).json['id'] as string;
+    expect((await call('POST', `/branches/${kk}/close`, {}, auth)).status).toBe(200);
+    const today = todayInIndia();
+    const make = async (body: Json) => {
+      const made = await call('POST', '/catalogue/products', body, auth);
+      expect(made.status).toBe(201);
+      return (made.json['variant'] as Json)['id'] as string;
+    };
+    const rice = await make({ name: 'Ponni Rice', name_ta: 'பொன்னி அரிசி', unit: 'kg', tax_class: '5%', hsn: '1006', selling_price: 62.5, cost_price: 50, is_loose: true });
+    const soap = await make({ name: 'Bath Soap 100 g', tax_class: '18%', selling_price: 30, cost_price: 20 });
+    const milk = await make({ name: 'Milk 500 ml', tax_class: 'NIL', selling_price: 30, cost_price: 20, track_batches: true });
+    const tea = await make({ name: 'Tea 250 g', tax_class: '5%', selling_price: 120 });
+    const adjust = (body: Json, headers: Headers = auth) => call('POST', '/inventory/adjustments', body, headers);
+    for (const [variantId, quantity] of [[rice, 20], [soap, 12], [tea, 5]] as const) expect((await adjust({ branchId: main, variantId, reason: 'opening', quantity })).status).toBe(201);
+    expect((await adjust({ branchId: main, variantId: milk, reason: 'opening', quantity: 6, batch: { batchNo: 'M1', expiryDate: addDays(today, 5) } })).status).toBe(201);
+    expect((await adjust({ branchId: main, variantId: milk, reason: 'opening', quantity: 10, batch: { batchNo: 'M2', expiryDate: addDays(today, 40) } })).status).toBe(201);
+    const m1 = (((await call('GET', `/inventory/batches?variantId=${milk}&branchId=${main}`, undefined, auth)).json['batches'] as Json[]).find((b) => b['batchNo'] === 'M1') as Json)['batchId'] as string;
+    const level = async (branchId: string, variantId: string, headers: Headers = auth) => rows((await call('GET', `/inventory/levels?branchId=${branchId}`, undefined, headers)).json).find((r) => r['variantId'] === variantId) as Json;
+    /** On hand and on its way, for the four items at one branch. */
+    const stock = async (branchId: string) => {
+      const out: Array<[unknown, unknown]> = [];
+      for (const variantId of [rice, soap, milk, tea]) {
+        const row = await level(branchId, variantId);
+        out.push([row['onHand'], row['incoming']]);
+      }
+      return out;
+    };
+    const ledger = async (branchId: string, variantId: string) => rows((await call('GET', `/inventory/movements?variantId=${variantId}&branchId=${branchId}`, undefined, auth)).json).map((m) => [m['reason'], m['qtyDelta'], m['transferNo'], m['note']]);
+
+    // People: a manager at each end, each limited to their branch; staff at the destination; a manager of a third branch.
+    const invite = (body: Json) => call('POST', '/users', body, auth);
+    expect((await invite({ name: 'Kavitha', phone: `9${alt}1`, role: 'manager', branchScope: [anna] })).status).toBe(201);
+    expect((await invite({ name: 'Devi', phone: `9${alt}2`, role: 'staff', branchScope: [anna] })).status).toBe(201);
+    expect((await invite({ name: 'Selvam', phone: `9${alt}3`, role: 'manager', branchScope: [main] })).status).toBe(201);
+    expect((await invite({ name: 'Ravi', phone: `9${alt}4`, role: 'manager', branchScope: [kk] })).status).toBe(201);
+    const signedIn = async (phone: string): Promise<Headers> => ({ authorization: `Bearer ${(await signIn(phone)).token}`, 'x-org-id': orgId });
+    const kavitha = await signedIn(`9${alt}1`);
+    const devi = await signedIn(`9${alt}2`);
+    const selvam = await signedIn(`9${alt}3`);
+    const ravi = await signedIn(`9${alt}4`);
+
+    const send = (body: Json, headers: Headers = auth) => call('POST', '/inventory/transfers', { fromBranchId: main, toBranchId: anna, ...body }, headers);
+    const receive = (id: string, body: Json, headers: Headers = kavitha) => call('POST', `/inventory/transfers/${id}/receive`, body, headers);
+    const cancel = (id: string, body: Json, headers: Headers = selvam) => call('POST', `/inventory/transfers/${id}/cancel`, body, headers);
+    const one = (id: string, headers: Headers = auth) => call('GET', `/inventory/transfers/${id}`, undefined, headers);
+    const listed = async (query: string, headers: Headers = auth) => rows((await call('GET', `/inventory/transfers${query}`, undefined, headers)).json).map((t) => [t['docNo'], t['status'], t['direction']]);
+    const lineOf = (view: Json, variantId: string) => (view['lines'] as Json[]).find((l) => l['variantId'] === variantId) as Json;
+
+    // ---- where goods can go: the shop's other open branches, by name ----
+    expect(rows((await call('GET', `/inventory/transfers/destinations?fromBranchId=${main}`, undefined, auth)).json).map((b) => b['name'])).toEqual(['Anna Nagar']);
+    expect(rows((await call('GET', `/inventory/transfers/destinations?fromBranchId=${anna}`, undefined, kavitha)).json).map((b) => b['name'])).toEqual(['Murugan Stores']);
+    expect(await refused(call('GET', `/inventory/transfers/destinations?fromBranchId=${main}`, undefined, kavitha))).toEqual([403, 'BRANCH_NOT_ALLOWED']);
+
+    // ---- what cannot be sent ----
+    expect(fields(await send({}))).toEqual([['lines', 'NO_LINES']]);
+    expect(fields(await send({ toBranchId: main, lines: [{ variantId: rice, qty: 1 }] }))).toEqual([['toBranchId', 'SAME_BRANCH']]);
+    expect(fields(await send({ toBranchId: undefined, lines: [{ variantId: rice, qty: 1 }] }))).toEqual([['toBranchId', 'DESTINATION_NEEDED']]);
+    expect(fields(await send({ lines: [{ variantId: rice, qty: 0 }, { variantId: soap, qty: 1.5 }, { variantId: tea, qty: '2' }] }))).toEqual([['lines.0.qty', 'QTY_NEEDED'], ['lines.2.qty', 'QTY_NEEDED']]);
+    expect(fields(await send({ lines: [{ variantId: rice, qty: 1.2345 }, { variantId: soap, qty: 1.5 }] }))).toEqual([['lines.0.qty', 'QTY_DECIMALS'], ['lines.1.qty', 'QTY_WHOLE']]);
+    // An item kept by batch says which batch goes; a batch belongs to its item.
+    expect(fields(await send({ lines: [{ variantId: milk, qty: 1 }] }))).toEqual([['lines.0.batchId', 'BATCH_REQUIRED']]);
+    expect(fields(await send({ lines: [{ variantId: milk, qty: 1, batchId: 'none' }] }))).toEqual([['lines.0.batchId', 'BATCH_REQUIRED']]);
+    expect(fields(await send({ lines: [{ variantId: rice, qty: 1, batchId: m1 }] }))).toEqual([['lines.0.batchId', 'BATCH_NOT_FOUND']]);
+    expect(fields(await send({ lines: [{ variantId: rice, qty: 1 }, { variantId: rice, qty: 2 }] }))).toEqual([['lines.1.variantId', 'DUPLICATE_LINE']]);
+    expect(fields(await send({ lines: [{ variantId: orgId, qty: 1 }] }))).toEqual([['lines.0.variantId', 'PRODUCT_NOT_FOUND']]);
+    // A closed branch receives nothing; a branch of another shop does not exist here.
+    expect(await refused(send({ toBranchId: kk, lines: [{ variantId: rice, qty: 1 }] }))).toEqual([409, 'BRANCH_CLOSED']);
+    expect(await refused(send({ toBranchId: orgId, lines: [{ variantId: rice, qty: 1 }] }))).toEqual([404, 'BRANCH_NOT_FOUND']);
+    // Whoever sends works at the source, and may change stock.
+    expect(await refused(send({ lines: [{ variantId: rice, qty: 1 }] }, kavitha))).toEqual([403, 'BRANCH_NOT_ALLOWED']);
+    expect((await call('POST', '/inventory/transfers', { fromBranchId: anna, toBranchId: main, lines: [{ variantId: rice, qty: 1 }] }, devi)).status).toBe(403);
+    // A shop that blocks negative stock cannot send what it does not have.
+    expect((await call('PUT', '/settings/inventory.negative_stock', { value: 'block' }, auth)).status).toBe(200);
+    expect(await refused(send({ lines: [{ variantId: rice, qty: 25 }] }))).toEqual([409, 'NEGATIVE_STOCK']);
+    expect((await call('PUT', '/settings/inventory.negative_stock', { value: 'warn' }, auth)).status).toBe(200);
+    // None of that wrote anything.
+    expect([await listed(''), await stock(main), await stock(anna)]).toEqual([[], [[20, 0], [12, 0], [16, 0], [5, 0]], [[0, 0], [0, 0], [0, 0], [0, 0]]]);
+
+    // ---- sent: out of the source at once, into nobody's stock, and visible as on its way (AC-INV-010) ----
+    const sent = await send({ note: 'Weekly stock', lines: [{ variantId: rice, qty: 8 }, { variantId: soap, qty: 5 }, { variantId: milk, qty: 4, batchId: m1 }, { variantId: tea, qty: 2 }] }, selvam);
+    expect(sent.status).toBe(201);
+    const t1 = sent.json['id'] as string;
+    const no1 = sent.json['docNo'] as string;
+    expect(no1).toMatch(/^TMUR\/[0-9]{2}\/000001$/);
+    expect(no1.length).toBeLessThanOrEqual(16);
+    expect(sent.json).toMatchObject({ status: 'in_transit', from: { id: main, name: 'Murugan Stores' }, to: { id: anna, name: 'Anna Nagar', nameTa: 'அண்ணா நகர்' }, note: 'Weekly stock', sentBy: 'Selvam', closedAt: null, closeReason: null, value: 580, unvalued: 1, can: { receive: false, cancel: true }, shop: { legalName: 'Murugan Stores', gstin: null } });
+    expect((sent.json['lines'] as Json[]).map((l) => [l['lineNo'], l['name'], l['part'], l['batchNo'], l['qtySent'], l['qtyReceived'], l['short'], l['value'], l['hsnCode']])).toEqual([
+      [1, 'Ponni Rice', 'item', null, 8, null, null, 400, '1006'],
+      [2, 'Bath Soap 100 g', 'item', null, 5, null, null, 100, null],
+      [3, 'Milk 500 ml', 'batch', 'M1', 4, null, null, 80, null],
+      [4, 'Tea 250 g', 'item', null, 2, null, null, null, null],
+    ]);
+    expect([await stock(main), await stock(anna)]).toEqual([
+      [[12, 0], [7, 0], [12, 0], [3, 0]],
+      [[0, 8], [0, 5], [0, 4], [0, 2]],
+    ]);
+    expect(await ledger(main, rice)).toEqual([['transfer_out', -8, no1, null], ['opening', 20, null, null]]);
+    expect(await ledger(anna, rice)).toEqual([]);
+    // Either end sees it, each from its own side; a branch that is neither end does not.
+    expect([await listed(`?branchId=${main}`), await listed(`?branchId=${anna}`), await listed('?status=in_transit'), await listed('?status=received')]).toEqual([[[no1, 'in_transit', 'out']], [[no1, 'in_transit', 'in']], [[no1, 'in_transit', null]], []]);
+    expect([await listed('', kavitha), await listed('', selvam), await listed('', ravi)]).toEqual([[[no1, 'in_transit', null]], [[no1, 'in_transit', null]], []]);
+    expect(await refused(call('GET', `/inventory/transfers?branchId=${main}`, undefined, kavitha))).toEqual([403, 'BRANCH_NOT_ALLOWED']);
+    expect([(await one(t1, kavitha)).json['can'], (await one(t1, selvam)).json['can'], (await one(t1, devi)).json['can'], (await one(t1)).json['can']]).toEqual([
+      { receive: true, cancel: false },
+      { receive: false, cancel: true },
+      { receive: false, cancel: false },
+      { receive: true, cancel: true },
+    ]);
+    expect(await refused(one(t1, ravi))).toEqual([403, 'BRANCH_NOT_ALLOWED']);
+    expect((await one(orgId)).json['code']).toBe('TRANSFER_NOT_FOUND');
+
+    // ---- received: whoever receives works at the destination and says what arrived of every line ----
+    const all = [{ variantId: rice, qty: 8 }, { variantId: soap, qty: 5 }, { variantId: milk, qty: 4 }, { variantId: tea, qty: 2 }];
+    const answers = (view: Json, changed: Record<string, unknown> = {}) => all.map((a) => ({ lineId: lineOf(view, a.variantId)['id'], qtyReceived: a.variantId in changed ? changed[a.variantId] : a.qty }));
+    expect(await refused(receive(t1, { lines: answers(sent.json) }, selvam))).toEqual([403, 'BRANCH_NOT_ALLOWED']);
+    expect((await receive(t1, { lines: answers(sent.json) }, devi)).status).toBe(403);
+    expect(fields(await receive(t1, { lines: answers(sent.json).slice(0, 3) }))).toEqual([['lines.3.qtyReceived', 'RECEIPT_INCOMPLETE']]);
+    expect(fields(await receive(t1, { lines: answers(sent.json, { [rice]: 9 }) }))).toEqual([['lines.0.qtyReceived', 'RECEIVED_MORE']]);
+    expect(fields(await receive(t1, { lines: answers(sent.json, { [soap]: 4.5 }) }))).toEqual([['lines.1.qtyReceived', 'QTY_DECIMALS']]);
+    expect(fields(await receive(t1, { lines: answers(sent.json, { [soap]: 4 }) }))).toEqual([['reason', 'SHORT_REASON']]);
+    expect(fields(await receive(t1, { lines: answers(sent.json, { [soap]: 4 }), reason: 'x' }))).toEqual([['reason', 'SHORT_REASON']]);
+    expect([await stock(main), await stock(anna)]).toEqual([[[12, 0], [7, 0], [12, 0], [3, 0]], [[0, 8], [0, 5], [0, 4], [0, 2]]]);
+    const got = await receive(t1, { lines: answers(sent.json, { [soap]: 4 }), reason: 'One soap crushed in the bag' });
+    expect(got.status).toBe(200);
+    expect(got.json).toMatchObject({ status: 'received', closedBy: 'Kavitha', closeReason: 'One soap crushed in the bag', can: { receive: false, cancel: false } });
+    expect((got.json['lines'] as Json[]).map((l) => [l['name'], l['qtySent'], l['qtyReceived'], l['short']])).toEqual([['Ponni Rice', 8, 8, 0], ['Bath Soap 100 g', 5, 4, 1], ['Milk 500 ml', 4, 4, 0], ['Tea 250 g', 2, 2, 0]]);
+    // Only now is it in the destination's stock; nothing is on its way; the source is as it was.
+    expect([await stock(main), await stock(anna)]).toEqual([[[12, 0], [7, 0], [12, 0], [3, 0]], [[8, 0], [4, 0], [4, 0], [2, 0]]]);
+    // All that was sent came into the records, and what was short left them again in the same step, with the reason.
+    expect(await ledger(anna, soap)).toEqual([['wastage', -1, no1, 'One soap crushed in the bag'], ['transfer_in', 5, no1, null]]);
+    expect(await ledger(main, soap)).toEqual([['transfer_out', -5, no1, null], ['opening', 12, null, null]]);
+    // The batch went with its goods: the same batch, with its date, now shows stock at both branches.
+    const batchesAt = async (branchId: string) => ((await call('GET', `/inventory/batches?variantId=${milk}&branchId=${branchId}`, undefined, auth)).json['batches'] as Json[]).map((b) => [b['batchNo'], b['onHand'], b['expiryDate']]);
+    expect([await batchesAt(main), await batchesAt(anna)]).toEqual([[['M1', 2, addDays(today, 5)], ['M2', 10, addDays(today, 40)]], [['M1', 4, addDays(today, 5)]]]);
+    // A transfer is received once, and what is received is not taken back.
+    expect(await refused(receive(t1, { lines: answers(sent.json) }))).toEqual([409, 'TRANSFER_CLOSED']);
+    expect(await refused(cancel(t1, { reason: 'Changed my mind' }))).toEqual([409, 'TRANSFER_CLOSED']);
+
+    // ---- taken back while it is on its way: the goods are at the source again ----
+    const second = await send({ lines: [{ variantId: rice, qty: 5 }] });
+    const t2 = second.json['id'] as string;
+    const no2 = second.json['docNo'] as string;
+    expect(no2).toBe(no1.replace('000001', '000002'));
+    expect([(await level(main, rice))['onHand'], (await level(anna, rice))['incoming']]).toEqual([7, 5]);
+    expect(await refused(cancel(t2, { reason: 'Not ours to cancel' }, kavitha))).toEqual([403, 'BRANCH_NOT_ALLOWED']);
+    expect(fields(await cancel(t2, {}))).toEqual([['reason', 'CANCEL_REASON']]);
+    const back = await cancel(t2, { reason: 'Sent to the wrong branch' });
+    expect([back.status, back.json['status'], back.json['closeReason'], back.json['closedBy']]).toEqual([200, 'cancelled', 'Sent to the wrong branch', 'Selvam']);
+    expect([(await level(main, rice))['onHand'], (await level(anna, rice))['onHand'], (await level(anna, rice))['incoming']]).toEqual([12, 8, 0]);
+    expect((await ledger(main, rice)).slice(0, 2)).toEqual([['transfer_out', 5, no2, 'Sent to the wrong branch'], ['transfer_out', -5, no2, null]]);
+    expect(await refused(receive(t2, { lines: [{ lineId: lineOf(second.json, rice)['id'], qtyReceived: 5 }] }))).toEqual([409, 'TRANSFER_CLOSED']);
+
+    // ---- a count taken before the goods arrived stays good, shortage and all ----
+    const count = await call('POST', '/inventory/counts', { branchId: anna }, kavitha);
+    expect(count.status).toBe(201);
+    expect((await call('PUT', `/inventory/counts/${count.json['id']}/lines`, { variantId: soap, countedQty: 4 }, kavitha)).status).toBe(200);
+    const third = await send({ lines: [{ variantId: soap, qty: 3 }] });
+    expect((await receive(third.json['id'] as string, { lines: [{ lineId: lineOf(third.json, soap)['id'], qtyReceived: 2 }], reason: 'One missing from the carton' })).status).toBe(200);
+    expect((await call('POST', `/inventory/counts/${count.json['id']}/post`, {}, kavitha)).status).toBe(200);
+    expect([(await level(anna, soap))['onHand'], (await level(main, soap))['onHand']]).toEqual([6, 4]);
+
+    // ---- a branch with goods on their way from it or to it is not closed ----
+    const fourth = await send({ lines: [{ variantId: rice, qty: 1 }] });
+    const no4 = fourth.json['docNo'] as string;
+    for (const branchId of [anna, main]) {
+      const closing = await call('POST', `/branches/${branchId}/close`, {}, auth);
+      expect([closing.status, closing.json['code'], closing.json['docNo']]).toEqual([409, 'TRANSFER_ON_ITS_WAY', no4]);
+    }
+    expect((await cancel(fourth.json['id'] as string, { reason: 'Only to try the closing rule' })).status).toBe(200);
+
+    // ---- two things at the same moment ----
+    // Two transfers sent at once take the next two numbers. They carry different items, so nothing but the numbering makes them wait for each other.
+    const pair = await Promise.all([send({ lines: [{ variantId: rice, qty: 1 }] }), send({ lines: [{ variantId: soap, qty: 1 }] })]);
+    expect(pair.map((r) => r.status)).toEqual([201, 201]);
+    expect(pair.map((r) => r.json['docNo']).sort()).toEqual([no1.replace('000001', '000005'), no1.replace('000001', '000006')]);
+    // The same transfer received and cancelled at once: one of the two happens, and the goods are in one place.
+    const before = [(await level(main, rice))['onHand'] as number, (await level(anna, rice))['onHand'] as number];
+    const p1 = { id: pair[0].json['id'] as string, line: lineOf(pair[0].json, rice)['id'] };
+    const p2 = { id: pair[1].json['id'] as string, line: lineOf(pair[1].json, soap)['id'] };
+    const race = await Promise.all([receive(p1.id, { lines: [{ lineId: p1.line, qtyReceived: 1 }] }), cancel(p1.id, { reason: 'Both at once' })]);
+    expect(race.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(race.find((r) => r.status === 409)?.json['code']).toBe('TRANSFER_CLOSED');
+    const after = [(await level(main, rice))['onHand'] as number, (await level(anna, rice))['onHand'] as number];
+    expect([after[0] + after[1], after]).toEqual([before[0] + before[1] + 1, race[0].status === 200 ? [before[0], before[1] + 1] : [before[0] + 1, before[1]]]);
+    // The same receipt sent twice at once is applied once.
+    const twice = await Promise.all([1, 2].map(() => receive(p2.id, { lines: [{ lineId: p2.line, qtyReceived: 1 }] })));
+    expect(twice.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect([(await level(anna, rice))['incoming'], (await level(anna, soap))['incoming'], (await level(anna, soap))['onHand']]).toEqual([0, 0, 7]);
+    expect([(await one(p1.id)).json['status'], (await one(p2.id)).json['status']]).toEqual([race[0].status === 200 ? 'received' : 'cancelled', 'received']);
+
+    // ---- what the database itself holds to, and what is left in it ----
+    const handle = createDb(process.env['DATABASE_URL'] as string, { max: 1 });
+    try {
+      const inOrg = <T>(run: Parameters<typeof withTenant<T>>[2]) => withTenant(handle.db, { orgId }, run);
+      const answer = async (statement: ReturnType<typeof sql>) => {
+        try {
+          await inOrg((tx) => tx.execute(statement));
+          return 'accepted';
+        } catch (error) {
+          const cause = ((error as { cause?: unknown }).cause ?? error) as { code?: string };
+          return String(cause.code);
+        }
+      };
+      const t1Line = lineOf(got.json, rice)['id'] as string;
+      // A transfer that is received or cancelled is final; a line keeps what was sent; nothing is deleted.
+      expect([
+        await answer(sql`UPDATE inventory.transfer SET note = 'Rewritten' WHERE id = ${t1}`),
+        await answer(sql`UPDATE inventory.transfer SET status = 'in_transit', closed_at = NULL WHERE id = ${t2}`),
+        await answer(sql`UPDATE inventory.transfer_line SET qty_received = 1 WHERE id = ${t1Line}`),
+        await answer(sql`INSERT INTO inventory.transfer_line (org_id, transfer_id, line_no, variant_id, unit_id, part, qty_sent) SELECT org_id, transfer_id, 99, variant_id, unit_id, 'none', 1 FROM inventory.transfer_line WHERE id = ${t1Line}`),
+        await answer(sql`DELETE FROM inventory.transfer_line WHERE id = ${t1Line}`),
+        await answer(sql`DELETE FROM inventory.transfer WHERE id = ${t1}`),
+      ]).toEqual(['23514', '23514', '23514', '23514', '42501', '42501']);
+      // One on its way: what was sent cannot be changed, and it cannot be called received while a line does not say what arrived.
+      const fifth = await send({ lines: [{ variantId: tea, qty: 1 }] });
+      const t5 = fifth.json['id'] as string;
+      expect([
+        await answer(sql`UPDATE inventory.transfer_line SET qty_sent = 2 WHERE transfer_id = ${t5}`),
+        await answer(sql`UPDATE inventory.transfer SET to_branch_id = ${kk} WHERE id = ${t5}`),
+        await answer(sql`UPDATE inventory.transfer SET status = 'received', closed_at = now() WHERE id = ${t5}`),
+        await answer(sql`UPDATE inventory.transfer SET status = 'cancelled', closed_at = now() WHERE id = ${t5}`),
+      ]).toEqual(['23514', '23514', '23514', '23514']);
+      expect((await cancel(t5, { reason: 'Only to try the database rules' })).status).toBe(200);
+
+      // A transfer never makes stock appear or vanish without a row: per transfer, its rows add up to what is on its way (taken out, not yet in) less nothing else.
+      const sums = await inOrg((tx) =>
+        tx.execute(sql`SELECT t.status,
+            sum(CASE WHEN m.reason IN ('transfer_out', 'transfer_in') THEN m.qty_delta ELSE 0 END)::float AS moved,
+            sum(CASE WHEN m.reason = 'wastage' THEN m.qty_delta ELSE 0 END)::float AS written_off,
+            (SELECT coalesce(sum(l2.qty_sent - l2.qty_received), 0)::float FROM inventory.transfer_line l2 WHERE l2.transfer_id = t.id) AS short
+          FROM inventory.transfer t JOIN inventory.transfer_line l ON l.transfer_id = t.id JOIN inventory.stock_movement m ON m.ref_type = 'transfer_line' AND m.ref_id = l.id
+          GROUP BY t.id ORDER BY t.doc_no`),
+      );
+      expect(sums.rows.map((r) => [r['status'], r['moved'], r['written_off'], r['short']])).toEqual([
+        ['received', 0, -1, 1], // 000001: everything sent came in; one soap written off
+        ['cancelled', 0, 0, 0], // 000002
+        ['received', 0, -1, 1], // 000003
+        ['cancelled', 0, 0, 0], // 000004
+        [expect.stringMatching(/^(received|cancelled)$/), 0, 0, 0], // 000005 and 000006: the two sent at once, in either order
+        [expect.stringMatching(/^(received|cancelled)$/), 0, 0, 0],
+        ['cancelled', 0, 0, 0], // 000007
+      ]);
+      // The stored figures are still the sum of the ledger, by item and by batch, at both branches.
+      const itemDrift = await inOrg((tx) =>
+        tx.execute(sql`SELECT variant_id FROM inventory.stock_snapshot s FULL JOIN (SELECT location_id, variant_id, sum(qty_delta) AS total FROM inventory.stock_movement GROUP BY 1, 2) m USING (location_id, variant_id) WHERE coalesce(m.total, 0) IS DISTINCT FROM s.qty_on_hand`),
+      );
+      const batchDrift = await inOrg((tx) =>
+        tx.execute(sql`SELECT batch_id FROM (SELECT location_id, batch_id, sum(qty_delta) AS total FROM inventory.stock_movement WHERE batch_id IS NOT NULL GROUP BY 1, 2) m FULL JOIN inventory.batch_stock b USING (location_id, batch_id) WHERE m.total IS DISTINCT FROM b.qty_on_hand`),
+      );
+      expect([itemDrift.rows, batchDrift.rows]).toEqual([[], []]);
+      // Sending, receiving and cancelling are in the audit trail.
+      const trail = await inOrg((tx) => tx.select({ action: auditLog.action }).from(auditLog).where(eq(auditLog.entity, 'transfer')));
+      const times = (action: string) => trail.filter((t) => t.action === action).length;
+      // Seven sent. Of the one that was received and cancelled at the same moment, whichever happened is the one on record.
+      const receivedInRace = race[0].status === 200 ? 1 : 0;
+      expect([times('send'), times('receive'), times('cancel')]).toEqual([7, 3 + receivedInRace, 4 - receivedInRace]);
+    } finally {
+      await handle.close();
+    }
+  }, 120_000);
 });

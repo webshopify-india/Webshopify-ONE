@@ -27,11 +27,11 @@ describe('BranchStore: the branch being worked in', () => {
   let org: OrgContext;
 
   /** Lets the store's own effect and its request start, then answers the request: with new objects every time, as the API does. */
-  async function answer(list: BranchView[], manage = true): Promise<void> {
+  async function answer(list: BranchView[], manage = true, openInShop = list.filter((b) => b.status === 'open').length): Promise<void> {
     const branches = list.map((b) => ({ ...b }));
     TestBed.tick();
     await Promise.resolve();
-    http.expectOne('/api/v1/branches').flush({ branches, limit: manage ? { allowed: 3, open: branches.filter((b) => b.status === 'open').length } : null, can: { manage, edit: true } });
+    http.expectOne('/api/v1/branches').flush({ branches, openInShop, limit: manage ? { allowed: 3, open: branches.filter((b) => b.status === 'open').length } : null, can: { manage, edit: true } });
     await Promise.resolve();
     await Promise.resolve();
     TestBed.tick();
@@ -51,7 +51,13 @@ describe('BranchStore: the branch being worked in', () => {
     const store = TestBed.inject(BranchStore);
     expect(store.loaded()).toBe(false);
     await answer([MAIN]);
-    expect([store.loaded(), store.several(), store.current()?.id]).toEqual([true, false, 'mn']);
+    expect([store.loaded(), store.several(), store.shopHasSeveral(), store.current()?.id]).toEqual([true, false, false, 'mn']);
+  });
+
+  it('someone who works at one branch of a shop with three has nothing to choose, and can still move stock between branches', async () => {
+    const store = TestBed.inject(BranchStore);
+    await answer([ANNA], false, 3);
+    expect([store.several(), store.shopHasSeveral(), store.current()?.id, store.limit()]).toEqual([false, true, 'an', null]);
   });
 
   it('starts in the first open branch, changes on choice and remembers the choice for this shop on this device', async () => {

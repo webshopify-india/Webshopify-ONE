@@ -75,6 +75,7 @@ interface AdjustResult {
                 <td class="is-numeric quantity">
                   <span class="on-hand num" [class.on-hand--negative]="r.negative">{{ r.onHandText }}</span> <span class="unit">{{ unitName(r) }}</span>
                   @if (r.reorderLevel !== null) { <div class="ws-help reorder-note">{{ t('stock.reorder') }}: <span class="num">{{ r.reorderLevel }}</span></div> }
+                  @if (r.incoming > 0) { <div class="ws-help incoming" data-testid="incoming">{{ t('stock.incoming', { qty: r.incomingText }) }}</div> }
                 </td>
                 <td class="is-numeric num hide-md">{{ r.reorderLevel === null ? '—' : r.reorderLevel }}</td>
                 <td>
@@ -200,7 +201,7 @@ interface AdjustResult {
                           @for (m of history(); track m.id) {
                             <tr>
                               <td class="num">{{ when(m.createdAt) }}</td>
-                              <td>{{ reasonLabel(m) }}@if (m.countNo) { <div class="ws-help">{{ t('counts.no', { no: m.countNo }) }}</div> }</td>
+                              <td>{{ reasonLabel(m) }}@if (m.countNo) { <div class="ws-help">{{ t('counts.no', { no: m.countNo }) }}</div> }@if (m.transferNo) { <div class="ws-help num">{{ m.transferNo }}</div> }</td>
                               <td class="num batch-id">{{ m.batchNo ?? '' }}</td>
                               <td class="is-numeric num">{{ m.qtyText }}</td>
                               <td>{{ m.note ?? '' }}</td>
@@ -285,7 +286,12 @@ export class StockPage implements OnInit {
   protected words = (daysLeft: number | null) => expiryWords(this.t, daysLeft);
   /** A purchase that takes stock out is the cancellation of a bill entered by mistake. */
   protected reasonLabel(m: Movement): string {
-    return this.t(m.reason === 'purchase' && m.qtyDelta < 0 ? 'stock.reason.purchase_cancelled' : `stock.reason.${m.reason}`);
+    if (m.reason === 'purchase' && m.qtyDelta < 0) return this.t('stock.reason.purchase_cancelled');
+    // A transfer that was taken back while on its way: the goods are in this branch's stock again.
+    if (m.reason === 'transfer_out' && m.qtyDelta > 0) return this.t('stock.reason.transfer_cancelled');
+    // What was short of a transfer on arrival is written off by the receipt.
+    if (m.reason === 'wastage' && m.transferNo) return this.t('stock.reason.transfer_short');
+    return this.t(`stock.reason.${m.reason}`);
   }
   protected value(event: Event): string {
     return (event.target as HTMLInputElement | HTMLSelectElement).value;
