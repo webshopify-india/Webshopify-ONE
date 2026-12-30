@@ -35,6 +35,8 @@ export interface LedgerEntry {
 
 export interface BillSummary {
   id: string;
+  /** The branch that received the goods. */
+  branchId: string;
   billDate: string;
   supplierId: string;
   supplierName: string;

@@ -76,12 +76,16 @@ export const branch = core.table(
     placeOfSupply: text('place_of_supply').notNull().default('33'),
     /** 14-digit FSSAI licence or registration number, printed on food-business documents. */
     fssaiNumber: text('fssai_number'),
+    /** Two or three capital letters or digits that start this branch's bill numbers; unlike any other branch's in the shop, and never its beginning (ADR-019). */
     invoicePrefix: text('invoice_prefix').notNull(),
     settings: jsonb('settings').notNull().default(sql`'{}'::jsonb`),
+    /** `open` or `closed`. A branch is closed, never deleted (ADR-019). */
+    status: text('status').notNull().default('open'),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex('branch_org_code_uq').on(t.orgId, t.code)],
+  (t) => [uniqueIndex('branch_org_code_uq').on(t.orgId, t.code), uniqueIndex('branch_org_invoice_prefix_uq').on(t.orgId, t.invoicePrefix)],
 );
 
 /** A registered POS device or display with its own credentials and invoice series. */

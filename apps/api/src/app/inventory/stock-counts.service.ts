@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { category, product, unit, variant } from '@webshopify-one/catalogue';
-import { branch, user, withTenant, type DbHandle, type TenantContext, type Tx } from '@webshopify-one/core';
+import { user, withTenant, type DbHandle, type TenantContext, type Tx } from '@webshopify-one/core';
 import {
   CORRECTION_REASONS,
   batch,
@@ -25,6 +25,7 @@ import {
 } from '@webshopify-one/inventory';
 import { and, asc, desc, eq, exists, ilike, inArray, isNull, notExists, or, sql } from 'drizzle-orm';
 import { PermissionsService } from '../auth/permissions.service';
+import { BranchAccessService } from '../branches/branch-access.service';
 import { DB } from '../db/db.module';
 import { AuditService } from '../platform/audit.service';
 import { SettingsService } from '../settings/settings.service';
@@ -158,14 +159,16 @@ export class StockCountsService {
     private readonly audit: AuditService,
     private readonly settings: SettingsService,
     private readonly inventory: InventoryService,
+    private readonly access: BranchAccessService,
   ) {}
 
-  /** The shop's counts, newest first. */
+  /** The counts of a branch (of every branch the caller works at when none is named), newest first. */
   async list(ctx: TenantContext, branchId?: string): Promise<CountHeader[]> {
     if (branchId && !UUID.test(branchId)) throw new BadRequestException('branchId must be a UUID');
     const review = await this.permissions.has(ctx, REVIEW);
     return withTenant(this.handle.db, ctx, async (tx) => {
-      const rows = await this.headers(tx, ctx.orgId, and(eq(stockCount.orgId, ctx.orgId), branchId ? eq(stockCount.branchId, branchId) : undefined), 200);
+      const here = this.access.condition(stockCount.branchId, await this.access.within(tx, ctx, branchId));
+      const rows = await this.headers(tx, ctx.orgId, and(eq(stockCount.orgId, ctx.orgId), here), 200);
       return rows.map((r) => ({ ...r, differences: review ? r.differences : null }));
     });
   }
@@ -183,11 +186,8 @@ export class StockCountsService {
     if (errors.length) throw new BadRequestException({ message: 'Validation failed', errors });
 
     const id = await withTenant(this.handle.db, ctx, async (tx) => {
-      const [b] = await tx
-        .select({ id: branch.id })
-        .from(branch)
-        .where(and(eq(branch.id, branchId), eq(branch.orgId, ctx.orgId)));
-      if (!b) throw new NotFoundException({ message: 'Branch not found', code: 'BRANCH_NOT_FOUND' });
+      // The caller works at this branch and it is open; closing it waits until this count has started, and then sees it.
+      await this.access.forEntry(tx, ctx, branchId);
       if (categoryId !== null) {
         const [c] = await tx
           .select({ id: category.id })
@@ -236,6 +236,7 @@ export class StockCountsService {
     return withTenant(this.handle.db, ctx, async (tx) => {
       const [header] = await this.headers(tx, ctx.orgId, and(eq(stockCount.id, id), eq(stockCount.orgId, ctx.orgId)), 1);
       if (!header) throw new NotFoundException({ message: 'Stock count not found', code: 'COUNT_NOT_FOUND' });
+      await this.access.require(tx, ctx, header.branchId);
       const [raw] = await tx.select({ locationId: stockCount.locationId, categoryId: stockCount.categoryId }).from(stockCount).where(eq(stockCount.id, id));
       const open = header.status === 'open';
       const lines = await this.lines(tx, ctx.orgId, id);
@@ -365,11 +366,12 @@ export class StockCountsService {
     await withTenant(this.handle.db, ctx, async (tx) => {
       // The count first, then the item: the same order as posting, so a line and a posting wait for each other.
       const [c] = await tx
-        .select({ id: stockCount.id, status: stockCount.status, locationId: stockCount.locationId, categoryId: stockCount.categoryId, countNo: stockCount.countNo })
+        .select({ id: stockCount.id, status: stockCount.status, branchId: stockCount.branchId, locationId: stockCount.locationId, categoryId: stockCount.categoryId, countNo: stockCount.countNo })
         .from(stockCount)
         .where(and(eq(stockCount.id, id), eq(stockCount.orgId, ctx.orgId)))
         .for('share');
       if (!c) throw new NotFoundException({ message: 'Stock count not found', code: 'COUNT_NOT_FOUND' });
+      await this.access.require(tx, ctx, c.branchId);
       if (c.status !== 'open') throw new ConflictException({ message: `Count ${c.countNo} is ${c.status}: nothing more can be written on it`, code: 'COUNT_CLOSED', status: c.status });
       const [item] = await tx
         .select({ unitId: unit.id, decimals: unit.decimals, trackBatches: product.trackBatches, categoryId: product.categoryId })
@@ -442,11 +444,12 @@ export class StockCountsService {
     if (!UUID.test(id) || !UUID.test(lineId)) throw new NotFoundException({ message: 'Count line not found', code: 'COUNT_LINE_NOT_FOUND' });
     const variantId = await withTenant(this.handle.db, ctx, async (tx) => {
       const [c] = await tx
-        .select({ status: stockCount.status, countNo: stockCount.countNo })
+        .select({ status: stockCount.status, countNo: stockCount.countNo, branchId: stockCount.branchId })
         .from(stockCount)
         .where(and(eq(stockCount.id, id), eq(stockCount.orgId, ctx.orgId)))
         .for('share');
       if (!c) throw new NotFoundException({ message: 'Stock count not found', code: 'COUNT_NOT_FOUND' });
+      await this.access.require(tx, ctx, c.branchId);
       if (c.status !== 'open') throw new ConflictException({ message: `Count ${c.countNo} is ${c.status}: nothing more can be written on it`, code: 'COUNT_CLOSED', status: c.status });
       const [gone] = await tx
         .delete(stockCountLine)
@@ -469,7 +472,7 @@ export class StockCountsService {
     await this.permissions.require(ctx, MANAGE);
     if (!UUID.test(id)) throw new NotFoundException({ message: 'Stock count not found', code: 'COUNT_NOT_FOUND' });
     await withTenant(this.handle.db, ctx, async (tx) => {
-      const c = await this.lockCount(tx, ctx.orgId, id);
+      const c = await this.lockCount(tx, ctx, id);
       if (c.status !== 'open') throw new ConflictException({ message: `Count ${c.countNo} is already ${c.status}`, code: 'COUNT_CLOSED', status: c.status });
       const lines = await this.lines(tx, ctx.orgId, id);
       if (lines.length === 0) throw new ConflictException({ message: 'Nothing has been counted yet', code: 'COUNT_EMPTY' });
@@ -540,7 +543,7 @@ export class StockCountsService {
     const reason = typeof body['reason'] === 'string' ? body['reason'].trim() : '';
     if (reason.length < 3 || reason.length > 300) throw new BadRequestException({ message: 'Validation failed', errors: [{ field: 'reason', message: 'Say why, in 3 to 300 characters' }] });
     await withTenant(this.handle.db, ctx, async (tx) => {
-      const c = await this.lockCount(tx, ctx.orgId, id);
+      const c = await this.lockCount(tx, ctx, id);
       if (c.status !== 'open') throw new ConflictException({ message: `Count ${c.countNo} is already ${c.status}`, code: 'COUNT_CLOSED', status: c.status });
       await tx
         .update(stockCount)
@@ -560,13 +563,15 @@ export class StockCountsService {
     return found;
   }
 
-  private async lockCount(tx: Tx, orgId: string, id: string) {
+  /** Holds the count for posting or cancelling; refused for a caller who does not work at its branch. */
+  private async lockCount(tx: Tx, ctx: TenantContext, id: string) {
     const [row] = await tx
       .select({ id: stockCount.id, status: stockCount.status, countNo: stockCount.countNo, branchId: stockCount.branchId, locationId: stockCount.locationId })
       .from(stockCount)
-      .where(and(eq(stockCount.id, id), eq(stockCount.orgId, orgId)))
+      .where(and(eq(stockCount.id, id), eq(stockCount.orgId, ctx.orgId)))
       .for('update');
     if (!row) throw new NotFoundException({ message: 'Stock count not found', code: 'COUNT_NOT_FOUND' });
+    await this.access.require(tx, ctx, row.branchId);
     return row;
   }
 

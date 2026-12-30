@@ -313,6 +313,9 @@ export class UsersPage implements OnInit {
 
   private messageFor(error: unknown): string {
     if (error instanceof ApiError) {
+      if (error.code === 'BRANCH_CLOSED') return this.t('errors.branchClosed');
+      // Someone limited to branches gives access to those branches only (ADR-019).
+      if (error.code === 'BRANCH_NOT_ALLOWED') return this.t('users.error.branchScope');
       if (error.code === 'ACCOUNT_READ_ONLY') return this.t('account.readOnlyAction');
       const byCode: Record<string, string> = {
         ALREADY_MEMBER: 'users.error.alreadyMember',

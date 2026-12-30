@@ -1,6 +1,8 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { formatInr } from '@webshopify-one/i18n';
 import { ApiError, ApiService } from '../../core/api.service';
+import { BranchLineComponent } from '../../core/branch-line.component';
+import { BranchStore, whenBranchChanges } from '../../core/branch.store';
 import { I18nService } from '../../core/i18n.service';
 import { SessionStore } from '../../core/session.store';
 import { daysWords, expiryWords, type Branch, type ExpiryRow, type ExpiryView } from './stock.types';
@@ -15,6 +17,7 @@ const WINDOWS = [0, 7, 30, 60, 90];
  */
 @Component({
   selector: 'ws-expiry-page',
+  imports: [BranchLineComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ws-page">
@@ -22,6 +25,7 @@ const WINDOWS = [0, 7, 30, 60, 90];
         <div>
           <h1 class="ws-page-title">{{ t('expiry.title') }}</h1>
           <p class="ws-page-subtitle">{{ t('expiry.subtitle') }}</p>
+          <ws-branch-line />
         </div>
         <div class="ws-row controls">
           <div class="ws-field">
@@ -148,13 +152,15 @@ const WINDOWS = [0, 7, 30, 60, 90];
     .empty { text-align: center; color: var(--ink-subtle); padding: var(--space-8) var(--space-4); }
   `,
 })
-export class ExpiryPage implements OnInit {
+export class ExpiryPage {
   protected readonly i18n = inject(I18nService);
   protected readonly session = inject(SessionStore);
   private readonly api = inject(ApiService);
 
   protected readonly view = signal<ExpiryView | null>(null);
-  protected readonly branch = signal<Branch | null>(null);
+  private readonly branches = inject(BranchStore);
+  /** The branch being worked in (chosen in the top bar when there is more than one). */
+  protected readonly branch = this.branches.current;
   protected readonly loading = signal(true);
   protected readonly busy = signal(false);
   protected readonly notice = signal<{ kind: 'error' | 'success'; text: string } | null>(null);
@@ -189,14 +195,12 @@ export class ExpiryPage implements OnInit {
     return this.i18n.lang() === 'ta' && r.unit.nameTa ? r.unit.nameTa : r.unit.name;
   }
 
-  async ngOnInit(): Promise<void> {
-    try {
-      const current = await this.api.get<{ branches: Branch[] }>('/organisations/current');
-      this.branch.set(current.branches[0] ?? null);
-    } catch (error) {
-      this.notice.set({ kind: 'error', text: this.messageFor(error) });
-    }
-    await this.refresh();
+  constructor() {
+    // Another branch has other batches: a write-off being confirmed belongs to the branch before.
+    whenBranchChanges(() => {
+      this.asking.set(null);
+      void this.refresh();
+    });
   }
 
   private async refresh(): Promise<void> {
@@ -286,6 +290,8 @@ export class ExpiryPage implements OnInit {
 
   private messageFor(error: unknown): string {
     if (error instanceof ApiError) {
+      if (error.code === 'BRANCH_CLOSED') return this.t('errors.branchClosed');
+      if (error.code === 'BRANCH_NOT_ALLOWED') return this.t('errors.branchNotAllowed');
       if (error.code === 'ACCOUNT_READ_ONLY') return this.t('account.readOnlyAction');
       if (error.code === 'NEGATIVE_STOCK') return this.t('stock.error.negative');
       if (error.code === 'STOCK_CHANGED') return this.t('expiry.changed');

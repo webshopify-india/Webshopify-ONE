@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { product, unit, variant } from '@webshopify-one/catalogue';
-import { branch, user, withTenant, type DbHandle, type TenantContext, type Tx } from '@webshopify-one/core';
+import { user, withTenant, type DbHandle, type TenantContext, type Tx } from '@webshopify-one/core';
 import {
   MANUAL_REASONS,
   addDays,
@@ -25,6 +25,7 @@ import {
 } from '@webshopify-one/inventory';
 import { and, asc, desc, eq, gt, ilike, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { PermissionsService } from '../auth/permissions.service';
+import { BranchAccessService } from '../branches/branch-access.service';
 import { DB } from '../db/db.module';
 import { AuditService } from '../platform/audit.service';
 import { SettingsService } from '../settings/settings.service';
@@ -182,13 +183,15 @@ export class InventoryService {
     private readonly permissions: PermissionsService,
     private readonly audit: AuditService,
     private readonly settings: SettingsService,
+    private readonly access: BranchAccessService,
   ) {}
 
-  /** On-hand per sellable item at a branch (all branches when none given), with low and negative flags. */
+  /** On-hand per sellable item at a branch (every branch the caller works at when none given), with low and negative flags. */
   async levels(ctx: TenantContext, branchId: string | undefined, query: string | undefined, onlyLow = false, onlyNegative = false): Promise<LevelRow[]> {
     if (branchId && !UUID.test(branchId)) throw new BadRequestException('branchId must be a UUID');
     const q = (query ?? '').trim().replace(/[%_]/g, '');
     return withTenant(this.handle.db, ctx, async (tx) => {
+      const here = this.access.condition(location.branchId, await this.access.within(tx, ctx, branchId));
       const onHand = sql<string>`coalesce(sum(${stockSnapshot.qtyOnHand}), 0)`;
       const rows = await tx
         .select({
@@ -209,7 +212,7 @@ export class InventoryService {
         .from(variant)
         .innerJoin(product, eq(product.id, variant.productId))
         .innerJoin(unit, eq(unit.id, product.baseUnitId))
-        .leftJoin(location, branchId ? and(eq(location.orgId, ctx.orgId), eq(location.branchId, branchId)) : eq(location.orgId, ctx.orgId))
+        .leftJoin(location, and(eq(location.orgId, ctx.orgId), here))
         .leftJoin(stockSnapshot, and(eq(stockSnapshot.variantId, variant.id), eq(stockSnapshot.locationId, location.id)))
         .where(
           and(
@@ -235,7 +238,7 @@ export class InventoryService {
         .from(batchStock)
         .innerJoin(batch, eq(batch.id, batchStock.batchId))
         .innerJoin(location, eq(location.id, batchStock.locationId))
-        .where(and(eq(batchStock.orgId, ctx.orgId), ne(batchStock.qtyOnHand, '0'), branchId ? eq(location.branchId, branchId) : undefined))
+        .where(and(eq(batchStock.orgId, ctx.orgId), ne(batchStock.qtyOnHand, '0'), here))
         .groupBy(batchStock.variantId);
       const byItem = new Map(dated.map((d) => [d.variantId, d]));
 
@@ -274,6 +277,7 @@ export class InventoryService {
     if (batchId && !UUID.test(batchId)) throw new BadRequestException('batchId must be a UUID');
     const take = Math.min(Math.max(Number(limit) || 50, 1), 500);
     return withTenant(this.handle.db, ctx, async (tx) => {
+      const here = this.access.condition(stockMovement.branchId, await this.access.within(tx, ctx, branchId));
       const rows = await tx
         .select({ m: stockMovement, by: user.name, decimals: unit.decimals, batchNo: batch.batchNo, countNo: stockCount.countNo })
         .from(stockMovement)
@@ -286,7 +290,7 @@ export class InventoryService {
           and(
             eq(stockMovement.orgId, ctx.orgId),
             eq(stockMovement.variantId, variantId),
-            branchId ? eq(stockMovement.branchId, branchId) : undefined,
+            here,
             batchId ? eq(stockMovement.batchId, batchId) : undefined,
           ),
         )
@@ -320,6 +324,7 @@ export class InventoryService {
     if (!UUID.test(variantId)) throw new BadRequestException('variantId must be a UUID');
     if (branchId && !UUID.test(branchId)) throw new BadRequestException('branchId must be a UUID');
     return withTenant(this.handle.db, ctx, async (tx) => {
+      const allowed = await this.access.within(tx, ctx, branchId);
       const [item] = await tx
         .select({ name: product.name, nameTa: product.nameTa, sku: variant.sku, trackBatches: product.trackBatches, u: unit })
         .from(variant)
@@ -333,7 +338,7 @@ export class InventoryService {
         throw new BadRequestException({ message: 'Validation failed', errors: [{ field: 'qty', message: decimals === 0 ? 'A whole number, more than zero' : `More than zero, up to ${decimals} decimals` }] });
       }
 
-      const here = branchId ? and(eq(location.orgId, ctx.orgId), eq(location.branchId, branchId)) : eq(location.orgId, ctx.orgId);
+      const here = and(eq(location.orgId, ctx.orgId), this.access.condition(location.branchId, allowed));
       const [total] = await tx
         .select({ qty: sql<string>`coalesce(sum(${stockSnapshot.qtyOnHand}), 0)` })
         .from(stockSnapshot)
@@ -410,6 +415,7 @@ export class InventoryService {
       throw new BadRequestException({ message: 'Validation failed', errors: [{ field: 'withinDays', message: 'A whole number of days from 0 to 730' }] });
     }
     return withTenant(this.handle.db, ctx, async (tx) => {
+      const here = this.access.condition(location.branchId, await this.access.within(tx, ctx, branchId));
       const today = todayInIndia();
       const alertDays = await this.alertDays(tx, ctx.orgId);
       const withinDays = asked ?? alertDays;
@@ -429,7 +435,7 @@ export class InventoryService {
             lte(batch.expiryDate, addDays(today, withinDays)),
             isNull(variant.deletedAt),
             isNull(product.deletedAt),
-            branchId ? eq(location.branchId, branchId) : undefined,
+            here,
           ),
         )
         .groupBy(batch.id, product.id, variant.id, unit.id)
@@ -516,8 +522,8 @@ export class InventoryService {
     if (errors.length) throw new BadRequestException({ message: 'Validation failed', errors });
 
     return withTenant(this.handle.db, ctx, async (tx) => {
-      const [b] = await tx.select({ id: branch.id }).from(branch).where(and(eq(branch.id, branchId), eq(branch.orgId, ctx.orgId)));
-      if (!b) throw new NotFoundException({ message: 'Branch not found', code: 'BRANCH_NOT_FOUND' });
+      // The caller works at this branch and it is open; it stays so until this entry is written.
+      await this.access.forEntry(tx, ctx, branchId);
       const [item] = await tx
         .select({ variantId: variant.id, unitId: unit.id, decimals: unit.decimals, name: product.name, sku: variant.sku, trackBatches: product.trackBatches })
         .from(variant)

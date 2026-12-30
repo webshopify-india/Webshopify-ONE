@@ -1,7 +1,6 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
-  branch,
   deviceSession,
   terminal,
   terminalRegistration,
@@ -12,6 +11,7 @@ import {
 } from '@webshopify-one/core';
 import { and, count, eq, isNull, ne } from 'drizzle-orm';
 import { PermissionsService } from '../auth/permissions.service';
+import { BranchAccessService } from '../branches/branch-access.service';
 import { TTL, hashSecret, newRegistrationCode, newToken, normaliseRegistrationCode } from '../auth/tokens';
 import { DB } from '../db/db.module';
 import { AuditService } from '../platform/audit.service';
@@ -48,6 +48,7 @@ export class TerminalsService {
     private readonly permissions: PermissionsService,
     private readonly entitlements: EntitlementsService,
     private readonly audit: AuditService,
+    private readonly access: BranchAccessService,
     config: ConfigService,
   ) {
     this.secret = config.getOrThrow<string>('AUTH_SECRET');
@@ -59,8 +60,8 @@ export class TerminalsService {
     const code = newRegistrationCode();
     const expiresAt = new Date(Date.now() + TTL.registrationMs);
     const created = await withTenant(this.handle.db, ctx, async (tx) => {
-      const [b] = await tx.select({ id: branch.id }).from(branch).where(eq(branch.id, input.branchId));
-      if (!b) throw new NotFoundException('Branch not found in this organisation');
+      // The caller works at this branch and it is open: a closed branch gets no new counter.
+      await this.access.forEntry(tx, ctx, input.branchId);
 
       const [{ n: activeCount }] = await tx
         .select({ n: count() })
@@ -90,8 +91,12 @@ export class TerminalsService {
     return { terminal: created, registrationCode: code, registrationExpiresAt: expiresAt };
   }
 
+  /** The counters of the branches the caller works at. */
   async list(ctx: TenantContext) {
-    return withTenant(this.handle.db, ctx, (tx) => tx.select().from(terminal).where(eq(terminal.orgId, ctx.orgId)));
+    return withTenant(this.handle.db, ctx, async (tx) => {
+      const here = this.access.condition(terminal.branchId, await this.access.within(tx, ctx));
+      return tx.select().from(terminal).where(and(eq(terminal.orgId, ctx.orgId), here));
+    });
   }
 
   /** A device redeems its registration code and receives a device token. No sign-in: the code is the credential. */
@@ -139,6 +144,9 @@ export class TerminalsService {
     if (!UUID.test(terminalId)) throw new BadRequestException('terminal id must be a UUID');
     await this.permissions.require(ctx, 'core.terminal.manage');
     return withTenant(this.handle.db, ctx, async (tx) => {
+      const [found] = await tx.select({ branchId: terminal.branchId }).from(terminal).where(and(eq(terminal.id, terminalId), eq(terminal.orgId, ctx.orgId)));
+      if (!found) throw new NotFoundException('Terminal not found');
+      await this.access.require(tx, ctx, found.branchId);
       const [t] = await tx
         .update(terminal)
         .set({ status: 'deactivated', updatedAt: new Date() })

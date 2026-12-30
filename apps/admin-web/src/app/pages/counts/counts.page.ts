@@ -2,6 +2,8 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } 
 import { Router, RouterLink } from '@angular/router';
 import { formatWhenInIndia } from '@webshopify-one/i18n';
 import { ApiError, ApiService } from '../../core/api.service';
+import { BranchLineComponent } from '../../core/branch-line.component';
+import { BranchStore, whenBranchChanges } from '../../core/branch.store';
 import { I18nService } from '../../core/i18n.service';
 import { SessionStore } from '../../core/session.store';
 import type { Category, CountHeader, CountView } from './count.types';
@@ -9,13 +11,14 @@ import type { Category, CountHeader, CountView } from './count.types';
 /** Stock counts (WSO-040): the counts of the shop, newest first, and the way to start one. */
 @Component({
   selector: 'ws-counts-page',
-  imports: [RouterLink],
+  imports: [RouterLink, BranchLineComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ws-page">
       <header>
         <h1 class="ws-page-title">{{ t('counts.title') }}</h1>
         <p class="ws-page-subtitle">{{ t('counts.subtitle') }}</p>
+        <ws-branch-line />
       </header>
 
       @if (notice(); as n) {
@@ -99,7 +102,9 @@ export class CountsPage implements OnInit {
 
   protected readonly counts = signal<CountHeader[]>([]);
   protected readonly categories = signal<Category[]>([]);
-  protected readonly branchId = signal<string | null>(null);
+  private readonly branches = inject(BranchStore);
+  /** The branch being worked in: its counts are listed, and a new count is of its stock. */
+  protected readonly branchId = computed(() => this.branches.current()?.id ?? null);
   protected readonly loading = signal(true);
   protected readonly busy = signal(false);
   protected readonly notice = signal<string | null>(null);
@@ -119,13 +124,22 @@ export class CountsPage implements OnInit {
     return this.i18n.lang() === 'ta' && c.nameTa ? c.nameTa : c.name;
   }
 
+  constructor() {
+    whenBranchChanges(() => void this.refresh());
+  }
+
   async ngOnInit(): Promise<void> {
     try {
-      const current = await this.api.get<{ branches: Array<{ id: string }> }>('/organisations/current');
-      this.branchId.set(current.branches[0]?.id ?? null);
-      const [counts, categories] = await Promise.all([this.api.get<CountHeader[]>(`/inventory/counts?branchId=${this.branchId() ?? ''}`), this.api.get<Category[]>('/catalogue/categories')]);
-      this.counts.set(counts);
-      this.categories.set(categories);
+      this.categories.set(await this.api.get<Category[]>('/catalogue/categories'));
+    } catch (error) {
+      this.notice.set(this.messageFor(error));
+    }
+  }
+
+  private async refresh(): Promise<void> {
+    this.loading.set(true);
+    try {
+      this.counts.set(await this.api.get<CountHeader[]>(`/inventory/counts?branchId=${this.branchId() ?? ''}`));
     } catch (error) {
       this.notice.set(this.messageFor(error));
     } finally {
@@ -150,6 +164,8 @@ export class CountsPage implements OnInit {
 
   private messageFor(error: unknown): string {
     if (error instanceof ApiError) {
+      if (error.code === 'BRANCH_CLOSED') return this.t('errors.branchClosed');
+      if (error.code === 'BRANCH_NOT_ALLOWED') return this.t('errors.branchNotAllowed');
       if (error.code === 'ACCOUNT_READ_ONLY') return this.t('account.readOnlyAction');
       if (error.code === 'COUNT_OPEN') return this.t('counts.error.open', { no: Number(error.details['countNo']) });
       if (error.status === 0) return this.t('errors.network');

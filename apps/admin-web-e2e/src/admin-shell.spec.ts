@@ -1115,6 +1115,117 @@ for (const lang of LANGS) {
         await expect(page.getByRole('row').filter({ hasText: 'Toor Dal' }).first().locator('.on-hand')).toHaveText('−90');
       });
 
+      test('the owner opens a second branch: it gets a bill prefix of its own, the top bar offers the choice, stock entered there stays there, and it closes only when nothing is left', async ({ page }) => {
+        const branchName = lang === 'ta' ? 'அண்ணா நகர்' : 'Anna Nagar';
+        const said = lang === 'ta' ? { street: '12, இரண்டாவது அவென்யூ', city: 'சென்னை', why: 'கடை இடம் மாறியது' } : { street: '12 Second Avenue', city: 'Chennai', why: 'The shop moved' };
+        await page.goto('/app');
+        // One branch: nothing to choose, and no screen speaks of branches.
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('dashboard.title'));
+        await expect(page.getByTestId('branch-choice')).toHaveCount(0);
+        await page.getByRole('link', { name: t('nav.branches'), exact: true }).click();
+        await expectPath(page, '/app/branches');
+        await expect(page.getByTestId('branch-limit')).toHaveText(t('branches.limit', { open: 1, allowed: 3 }));
+        await expect(page.getByRole('row')).toHaveCount(2); // header and the branch made at sign-up
+        await expect(page.getByRole('row').nth(1)).toContainText(t('branches.first'));
+        // The only open branch cannot be closed.
+        await expect(page.getByRole('button', { name: t('branches.close'), exact: true })).toBeDisabled();
+
+        // ---- a second branch ----
+        const form = page.locator('form.ws-card');
+        await page.getByRole('button', { name: t('branches.add'), exact: true }).first().click();
+        await page.getByLabel(t('branches.name'), { exact: true }).fill('Anna Nagar');
+        await page.getByLabel(t('branches.nameTa'), { exact: true }).fill('அண்ணா நகர்');
+        await page.getByLabel(t('branches.address1'), { exact: true }).fill(said.street);
+        await page.getByLabel(t('branches.city'), { exact: true }).fill(said.city);
+        await page.getByLabel(t('branches.pincode'), { exact: true }).fill('600040');
+        // An FSSAI number has fourteen digits: thirteen are refused at the field, in the reader's language.
+        const fssai = page.getByLabel(t('branches.fssai'), { exact: true });
+        await fssai.fill('1234567890123');
+        await form.getByRole('button', { name: t('branches.add'), exact: true }).click();
+        await expect(page.getByText(t('branches.error.fssai'), { exact: true })).toBeVisible();
+        await expect(fssai).toHaveAttribute('aria-invalid', 'true');
+        await page.screenshot({ path: test.info().outputPath(`27-branch-new-${lang}.png`), fullPage: true });
+        await fssai.fill('12345678901234');
+        await form.getByRole('button', { name: t('branches.add'), exact: true }).click();
+        // Its bill prefix was taken from its name.
+        await expect(page.getByText(t('branches.added', { name: branchName, prefix: 'ANN' }), { exact: true })).toBeVisible();
+        const row = page.locator('tr[data-branch="ANN"]');
+        await expect(row).toContainText(branchName);
+        await expect(row).toContainText(said.street);
+        await expect(row).toContainText(t('branches.fssaiShort', { number: '12345678901234' }));
+        await expect(row).toContainText(t('branches.open'));
+        await expect(page.getByTestId('branch-limit')).toHaveText(t('branches.limit', { open: 2, allowed: 3 }));
+        // Now there is a choice in the top bar, and it starts at the branch the shop has always worked in.
+        const choice = page.getByTestId('branch-choice');
+        await expect(choice.locator('option')).toHaveCount(2);
+        await expect(page.getByRole('row').nth(1)).toContainText(t('branches.working'));
+        expect(await page.locator('.ws-page > .ws-table-wrap').evaluate((el) => el.scrollWidth - el.clientWidth), 'the list of branches scrolls sideways').toBeLessThanOrEqual(1);
+        await expectNothingCutOff(page);
+        await page.screenshot({ path: test.info().outputPath(`28-branches-${lang}.png`), fullPage: true });
+
+        // A prefix that begins like another branch's would make two bill series read alike: refused at the field.
+        await page.getByRole('button', { name: t('branches.add'), exact: true }).first().click();
+        await page.getByLabel(t('branches.name'), { exact: true }).fill('Annur');
+        await page.getByLabel(t('branches.prefix'), { exact: true }).fill('an');
+        // The form is sent from the keyboard, as every form of the application can be.
+        await page.getByLabel(t('branches.prefix'), { exact: true }).press('Enter');
+        await expect(page.getByText(t('branches.error.prefixTaken'), { exact: true })).toBeVisible();
+        await expect(page.getByLabel(t('branches.prefix'), { exact: true })).toHaveAttribute('aria-invalid', 'true');
+        await page.getByRole('button', { name: t('common.cancel'), exact: true }).click();
+        await expect(page.getByRole('row')).toHaveCount(3);
+
+        // ---- working in the new branch: its stock is its own ----
+        // The choice has a label a screen reader says, and is the same control the test has been reading.
+        await page.getByLabel(t('branch.label'), { exact: true }).selectOption({ label: branchName });
+        await expect(choice).toHaveValue(/.+/);
+        await page.getByRole('link', { name: t('nav.stock'), exact: true }).click();
+        await expect(page.getByTestId('branch-line')).toContainText(branchName);
+        const dal = page.getByRole('row').filter({ hasText: 'Toor Dal' }).first();
+        await expect(dal.locator('.on-hand')).toHaveText('0');
+        await dal.getByRole('button', { name: t('stock.adjust'), exact: true }).click();
+        await page.getByLabel(t('stock.reason'), { exact: true }).selectOption('opening');
+        await page.getByLabel(t('stock.quantity'), { exact: true }).fill('3.25');
+        await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
+        await expect(dal.locator('.on-hand')).toHaveText('3.25');
+        await page.screenshot({ path: test.info().outputPath(`29-stock-second-branch-${lang}.png`), fullPage: true });
+        // The first branch has what it had.
+        await choice.selectOption({ index: 0 });
+        await expect(page.getByTestId('branch-line')).not.toContainText(branchName);
+        await expect(dal.locator('.on-hand')).toHaveText('−90');
+
+        // ---- a branch that still shows stock is not closed ----
+        await page.getByRole('link', { name: t('nav.branches'), exact: true }).click();
+        await row.getByRole('button', { name: t('branches.close'), exact: true }).click();
+        await expect(page.getByTestId('close-ask')).toContainText(t('branches.closeAsk', { name: branchName }));
+        await page.getByLabel(t('branches.closeReason'), { exact: true }).fill(said.why);
+        await page.screenshot({ path: test.info().outputPath(`30-branch-close-${lang}.png`), fullPage: true });
+        await page.getByRole('button', { name: t('branches.closeConfirm'), exact: true }).click();
+        await expect(page.getByText(t('branches.error.stock'), { exact: true })).toBeVisible();
+        await expect(row).toContainText(t('branches.open'));
+        // The stock leaves by an entry; then the branch closes.
+        await choice.selectOption({ label: branchName });
+        await page.getByRole('link', { name: t('nav.stock'), exact: true }).click();
+        await expect(page.getByTestId('branch-line')).toContainText(branchName);
+        await dal.getByRole('button', { name: t('stock.adjust'), exact: true }).click();
+        await page.getByLabel(t('stock.reason'), { exact: true }).selectOption('adjustment');
+        await page.getByLabel(t('stock.quantity'), { exact: true }).fill('-3.25');
+        await page.getByRole('button', { name: t('stock.save'), exact: true }).click();
+        await expect(dal.locator('.on-hand')).toHaveText('0');
+        await page.getByRole('link', { name: t('nav.branches'), exact: true }).click();
+        await row.getByRole('button', { name: t('branches.close'), exact: true }).click();
+        await page.getByLabel(t('branches.closeReason'), { exact: true }).fill(said.why);
+        await page.getByRole('button', { name: t('branches.closeConfirm'), exact: true }).click();
+        await expect(page.getByText(t('branches.closedDone', { name: branchName }), { exact: true })).toBeVisible();
+        await expect(row).toContainText(t('branches.closed'));
+        await expect(row.getByRole('button', { name: t('branches.reopen'), exact: true })).toBeVisible();
+        // One open branch again: the choice is gone, and work goes on where it always did.
+        await expect(page.getByTestId('branch-choice')).toHaveCount(0);
+        await expect(page.getByTestId('branch-limit')).toHaveText(t('branches.limit', { open: 1, allowed: 3 }));
+        await page.getByRole('link', { name: t('nav.stock'), exact: true }).click();
+        await expect(page.getByRole('row').filter({ hasText: 'Toor Dal' }).first().locator('.on-hand')).toHaveText('−90');
+        await expect(page.getByTestId('branch-line')).toHaveCount(0);
+      });
+
       test('when the demo ends the shop is read-only until a plan is chosen; a paid plan restores it', async ({ page }) => {
         const session = (await (await page.request.get('/api/v1/auth/me')).json()) as { memberships: Array<{ orgId: string }> };
         const orgId = session.memberships[0].orgId;

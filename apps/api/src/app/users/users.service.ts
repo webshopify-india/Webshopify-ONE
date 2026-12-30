@@ -11,6 +11,8 @@ import { branch, membership, organisation, user, withTenant, type DbHandle, type
 import { and, asc, count, eq, inArray, ne, sql } from 'drizzle-orm';
 import { normalisePhone } from '../auth/auth.service';
 import { PermissionsService } from '../auth/permissions.service';
+import { BranchAccessService } from '../branches/branch-access.service';
+import { inScope, mayGrant, scopeOf } from '../branches/branch-rules';
 import { DB } from '../db/db.module';
 import { AuditService } from '../platform/audit.service';
 import { EntitlementsService } from '../platform/entitlements.service';
@@ -102,6 +104,7 @@ export class UsersService {
     private readonly entitlements: EntitlementsService,
     private readonly audit: AuditService,
     private readonly subscriptions: SubscriptionsService,
+    private readonly access: BranchAccessService,
   ) {}
 
   /** Everyone with access to the organisation. Managers may look (core.user.view); owners see all. */
@@ -119,6 +122,7 @@ export class UsersService {
         throw new ForbiddenException({ message: `A ${actor.role} cannot give the ${input.role} role`, code: 'ROLE_NOT_ALLOWED' });
       }
       await this.assertBranches(tx, ctx.orgId, input.branchScope);
+      await this.assertMayGrant(tx, ctx, input.branchScope);
 
       const [{ n: activeCount }] = await tx.select({ n: count() }).from(membership).where(and(eq(membership.orgId, ctx.orgId), eq(membership.status, 'active')));
       await this.entitlements.requireBelowLimit(tx, ctx, 'ADMIN', 'users', Number(activeCount));
@@ -194,6 +198,9 @@ export class UsersService {
         if (Number(n) === 0) throw new ConflictException({ message: 'The organisation needs at least one owner', code: 'LAST_OWNER' });
       }
       if (patch.branchScope) await this.assertBranches(tx, ctx.orgId, patch.branchScope);
+      // Someone limited to branches changes only people of those branches, and leaves them within those branches.
+      await this.assertMayGrant(tx, ctx, target.branchScope ?? []);
+      if (patch.branchScope) await this.assertMayGrant(tx, ctx, patch.branchScope);
 
       const [row] = await tx
         .update(membership)
@@ -228,6 +235,7 @@ export class UsersService {
       if (!canManageRole(actor.role, target.role)) {
         throw new ForbiddenException({ message: `A ${actor.role} cannot set this person's PIN`, code: 'ROLE_NOT_ALLOWED' });
       }
+      await this.assertMayGrant(tx, ctx, target.branchScope ?? []);
       if (target.status !== 'active') throw new ConflictException({ message: 'Reactivate the person before setting a PIN', code: 'MEMBER_SUSPENDED' });
       await tx
         .update(membership)
@@ -259,7 +267,8 @@ export class UsersService {
       if (!m) throw new NotFoundException({ message: 'Person not found in this organisation', code: 'MEMBER_NOT_FOUND' });
       const row = m.membership;
       if (row.status !== 'active') throw new ForbiddenException({ message: 'Access has been suspended', code: 'MEMBER_SUSPENDED' });
-      if (row.branchScope.length && !row.branchScope.includes(device.branchId)) {
+      // The same rule as everywhere else (ADR-019): an owner works at every branch, whatever their list says.
+      if (!inScope(scopeOf(row.role, row.branchScope ?? []), device.branchId)) {
         throw new ForbiddenException({ message: 'This person does not work at this branch', code: 'BRANCH_NOT_ALLOWED' });
       }
       const now = Date.now();
@@ -301,6 +310,13 @@ export class UsersService {
       .where(and(eq(membership.orgId, ctx.orgId), eq(membership.userId, ctx.userId), eq(membership.status, 'active')));
     if (!m) throw new ForbiddenException('No active membership in this organisation');
     return m;
+  }
+
+  /** Nobody hands out, or reaches into, more than they hold: a person limited to branches deals with access to those branches only (ADR-019). */
+  private async assertMayGrant(tx: Tx, ctx: TenantContext, branchScope: readonly string[]): Promise<void> {
+    if (!mayGrant(await this.access.scope(tx, ctx), branchScope)) {
+      throw new ForbiddenException({ message: 'You can give and change access only for the branches you work at', code: 'BRANCH_NOT_ALLOWED' });
+    }
   }
 
   private async assertBranches(tx: Tx, orgId: string, branchScope: string[]): Promise<void> {

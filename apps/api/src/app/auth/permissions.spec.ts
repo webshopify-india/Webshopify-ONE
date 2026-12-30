@@ -35,13 +35,21 @@ describe.skipIf(!appUrl)('PermissionsService matrix', () => {
   });
 
   afterAll(async () => {
-    await withTenant(handle.db, { orgId }, async (tx) => {
-      await tx.delete(membership).where(eq(membership.orgId, orgId));
-      await tx.delete(branch).where(eq(branch.orgId, orgId));
-      await tx.delete(organisation).where(eq(organisation.id, orgId));
-    });
+    await withTenant(handle.db, { orgId }, (tx) => tx.delete(membership).where(eq(membership.orgId, orgId)));
     await withoutTenant(handle.db, (tx) => tx.delete(user).where(inArray(user.id, Object.values(people))));
     await handle.close();
+    // The application cannot delete a branch (ADR-019): the shop made for this suite is removed by the owner role, where there is one.
+    const ownerUrl = process.env['DATABASE_OWNER_URL'];
+    if (!ownerUrl) return;
+    const owner = createDb(ownerUrl, { max: 1 });
+    try {
+      await withTenant(owner.db, { orgId }, async (tx) => {
+        await tx.delete(branch).where(eq(branch.orgId, orgId));
+        await tx.delete(organisation).where(eq(organisation.id, orgId));
+      });
+    } finally {
+      await owner.close();
+    }
   });
 
   const cases: Array<[string, string, boolean]> = [

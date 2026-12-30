@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, DOCUMENT, OnInit, computed, inject,
 import { RouterLink } from '@angular/router';
 import { formatInr, formatWhenInIndia } from '@webshopify-one/i18n';
 import { ApiError, ApiService } from '../../core/api.service';
+import { BranchLineComponent } from '../../core/branch-line.component';
 import { I18nService } from '../../core/i18n.service';
 import { SessionStore } from '../../core/session.store';
 import { todayInIndia, type Bill, type BillLine } from './purchase.types';
@@ -14,7 +15,7 @@ import { todayInIndia, type Bill, type BillLine } from './purchase.types';
  */
 @Component({
   selector: 'ws-purchase-detail-page',
-  imports: [RouterLink],
+  imports: [RouterLink, BranchLineComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ws-page">
@@ -32,6 +33,7 @@ import { todayInIndia, type Bill, type BillLine } from './purchase.types';
             @if (b.interState) { · {{ t('purchases.interState') }} }
             @if (b.createdBy) { · {{ t('purchases.receivedBy', { name: b.createdBy }) }} }
           </p>
+          <ws-branch-line [branchId]="b.branchId" />
           @if (b.cancelledAt) {
             <p class="ws-banner ws-banner--warn" data-testid="cancelled">
               <strong>{{ t('purchases.cancelled') }}.</strong>
@@ -309,6 +311,8 @@ export class PurchaseDetailPage implements OnInit {
 
   private messageFor(error: unknown): string {
     if (error instanceof ApiError) {
+      if (error.code === 'BRANCH_CLOSED') return this.t('errors.branchClosed');
+      if (error.code === 'BRANCH_NOT_ALLOWED') return this.t('errors.branchNotAllowed');
       if (error.code === 'ACCOUNT_READ_ONLY') return this.t('account.readOnlyAction');
       if (error.code === 'NEGATIVE_STOCK') return this.t('stock.error.negative');
       if (error.code === 'BILL_HAS_RETURNS') return this.t('purchases.error.hasReturns');

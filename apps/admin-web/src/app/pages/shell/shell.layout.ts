@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, DOCUMENT, computed, inject } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { BranchStore } from '../../core/branch.store';
 import { I18nService } from '../../core/i18n.service';
 import { SessionStore } from '../../core/session.store';
 import { mainAnchor } from '../public/public-chrome';
@@ -7,9 +8,10 @@ import { mainAnchor } from '../public/public-chrome';
 type NoticeTone = 'info' | 'warn' | 'stop';
 
 /**
- * The application frame under `/app`: the shop, the person, the navigation and
- * one line about the account when there is something to say (demo days left,
- * payment due, read-only). The line comes from the same rule the API enforces
+ * The application frame under `/app`: the shop, the branch being worked in when
+ * there is more than one (ADR-019), the person, the navigation and one line
+ * about the account when there is something to say (demo days left, payment
+ * due, read-only). The line comes from the same rule the API enforces
  * (ADR-012), so what it says and what the API allows cannot differ.
  */
 @Component({
@@ -34,6 +36,14 @@ type NoticeTone = 'info' | 'warn' | 'stop';
           } @else {
             <span class="shell__orgname">{{ t('org.none') }}</span>
           }
+          @if (branches.several()) {
+            <label class="shell__branch-label" for="branch-choice">{{ t('branch.label') }}</label>
+            <select id="branch-choice" class="ws-select shell__branch" data-testid="branch-choice" [attr.title]="t('branch.choose')" (change)="selectBranch($event)">
+              @for (b of branches.open(); track b.id) {
+                <option [value]="b.id" [selected]="b.id === branches.current()?.id">{{ branches.nameOf(b) }}</option>
+              }
+            </select>
+          }
         </div>
         <div class="shell__actions">
           <button type="button" class="ws-btn ws-btn--ghost" (click)="i18n.toggle()" [attr.aria-label]="t('common.language')">{{ t('common.languageToggle') }}</button>
@@ -50,6 +60,9 @@ type NoticeTone = 'info' | 'warn' | 'stop';
       <div class="shell__body">
         <nav class="shell__nav" [attr.aria-label]="t('nav.dashboard')">
           <a routerLink="/app" routerLinkActive="is-active" [routerLinkActiveOptions]="{ exact: true }">{{ t('nav.dashboard') }}</a>
+          @if (managesPeople()) {
+            <a routerLink="/app/branches" routerLinkActive="is-active">{{ t('nav.branches') }}</a>
+          }
           <a routerLink="/app/terminals" routerLinkActive="is-active">{{ t('nav.terminals') }}</a>
           @if (managesPeople()) {
             <a routerLink="/app/users" routerLinkActive="is-active">{{ t('nav.users') }}</a>
@@ -77,7 +90,9 @@ type NoticeTone = 'info' | 'warn' | 'stop';
     .shell { min-height: 100vh; display: flex; flex-direction: column; }
     .shell__top { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; min-height: 56px; padding: var(--space-2) var(--space-4); background: var(--surface); border-bottom: 1px solid var(--border); }
     .shell__wordmark { font-weight: 700; color: var(--brand-600); text-decoration: none; }
-    .shell__org { flex: 1 1 200px; min-width: 0; }
+    .shell__org { flex: 1 1 200px; min-width: 0; display: flex; align-items: center; gap: var(--space-2) var(--space-3); flex-wrap: wrap; }
+    .shell__branch-label { font-size: 14px; line-height: 20px; color: var(--ink-muted); }
+    .shell__branch { width: auto; max-width: 100%; }
     .shell__orgname { font-weight: 600; }
     .shell__actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
     .shell__user { font-size: 14px; line-height: 20px; color: var(--ink-muted); }
@@ -104,11 +119,12 @@ type NoticeTone = 'info' | 'warn' | 'stop';
 export class ShellLayout {
   protected readonly i18n = inject(I18nService);
   protected readonly session = inject(SessionStore);
+  protected readonly branches = inject(BranchStore);
   private readonly router = inject(Router);
   private readonly document = inject(DOCUMENT);
   /** Owners, managers and accountants see purchases and suppliers; the API enforces the same rule. */
   protected readonly seesPurchases = computed(() => ['owner', 'manager', 'accountant'].includes(this.session.selected()?.role ?? ''));
-  /** Owners and managers see People; the API enforces the same rule. */
+  /** Owners and managers see People and Branches; the API enforces the same rule. */
   protected readonly managesPeople = computed(() => ['owner', 'manager'].includes(this.session.selected()?.role ?? ''));
 
   /** One line about the account, or nothing when a paid plan is simply running. */
@@ -133,6 +149,11 @@ export class ShellLayout {
   protected skipToMain(event: Event): void {
     event.preventDefault();
     this.document.getElementById('main')?.focus();
+  }
+
+  /** Work in another branch: every screen about stock, counts, purchases and counters follows. */
+  protected selectBranch(event: Event): void {
+    this.branches.select((event.target as HTMLSelectElement).value);
   }
 
   protected selectOrg(event: Event): void {

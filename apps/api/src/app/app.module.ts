@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { AuthModule } from './auth/auth.module';
+import { BranchesModule } from './branches/branches.module';
 import { CatalogueModule } from './catalogue/catalogue.module';
 import { DbModule } from './db/db.module';
 import { HealthModule } from './health/health.module';
@@ -24,6 +25,7 @@ import { UsersModule } from './users/users.module';
     SubscriptionsModule,
     HealthModule,
     OrganisationsModule,
+    BranchesModule,
     TerminalsModule,
     UsersModule,
     SettingsModule,

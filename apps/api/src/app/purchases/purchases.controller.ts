@@ -42,8 +42,8 @@ export class PurchasesController {
   }
 
   @Get('bills')
-  bills(@Query('supplierId') supplierId?: string, @Query('from') from?: string, @Query('to') to?: string, @Query('limit') limit?: string) {
-    return this.purchases.bills(requireTenant(), { supplierId: supplierId || undefined, from: from || undefined, to: to || undefined, limit: limit ? Number(limit) : undefined });
+  bills(@Query('supplierId') supplierId?: string, @Query('branchId') branchId?: string, @Query('from') from?: string, @Query('to') to?: string, @Query('limit') limit?: string) {
+    return this.purchases.bills(requireTenant(), { supplierId: supplierId || undefined, branchId: branchId || undefined, from: from || undefined, to: to || undefined, limit: limit ? Number(limit) : undefined });
   }
 
   /** Works a purchase out without saving it; the form calls this while the person types. */
