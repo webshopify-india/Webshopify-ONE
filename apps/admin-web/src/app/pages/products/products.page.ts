@@ -145,7 +145,10 @@ interface ProductForm {
                   @if (p.trackBatches) { <div class="ws-help by-batch">{{ t('products.byBatch') }}</div> }
                 </td>
                 <td class="num hide-md">{{ p.variant.sku }}</td>
-                <td class="num hide-sm">{{ p.barcodes[0] ?? '—' }}</td>
+                <td class="num hide-sm">
+                  {{ p.barcodes[0] ?? '—' }}
+                  <a class="label-link" routerLink="/app/labels" [queryParams]="{ item: p.id }" [attr.aria-label]="t('products.label') + ': ' + (i18n.lang() === 'ta' && p.nameTa ? p.nameTa : p.name)">{{ t('products.label') }}</a>
+                </td>
                 <td>{{ unitName(p.unit) }}@if (p.isLoose) { <span class="ws-pill ws-pill--brand loose-pill">⚖</span> }</td>
                 <td class="hide-sm">{{ taxName(p.taxClass) }}</td>
                 <td class="is-numeric hide-sm">{{ p.variant.mrp === null ? '—' : inr(p.variant.mrp) }}</td>
@@ -168,6 +171,8 @@ interface ProductForm {
     /* A line of text, not a pill: it may wrap, so it never makes the item column wider than the names do. */
     .by-batch { color: var(--brand-800); font-weight: 600; }
     .empty { text-align: center; color: var(--ink-subtle); padding: var(--space-8) var(--space-4); }
+    /* Under the barcode it prints, so that the row keeps one button and the names keep their room. */
+    .label-link { display: block; width: fit-content; font-family: var(--font-sans); font-size: 0.875rem; }
   `,
 })
 export class ProductsPage implements OnInit {

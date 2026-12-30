@@ -90,7 +90,7 @@ Addresses on `one.webshopify.in`:
 | `/sign-in` | Sign in with a one-time code sent to the mobile number | No | Not indexed |
 | `/setup` | Name the shop, GST status, language | Yes | Not indexed |
 | `/app` | Dashboard | Yes | Not indexed |
-| `/app/branches`, `/app/terminals`, `/app/users`, `/app/products`, `/app/products/import`, `/app/stock`, `/app/expiry`, `/app/counts`, `/app/counts/:id`, `/app/transfers`, `/app/transfers/new`, `/app/transfers/:id`, `/app/subscription` | Branches, counters, people, products, import, stock, expiry, stock counts, transfers, plan and payment | Yes | Not indexed |
+| `/app/branches`, `/app/terminals`, `/app/users`, `/app/products`, `/app/products/import`, `/app/labels`, `/app/stock`, `/app/expiry`, `/app/counts`, `/app/counts/:id`, `/app/transfers`, `/app/transfers/new`, `/app/transfers/:id`, `/app/subscription` | Branches, counters, people, products, import, stock, expiry, stock counts, transfers, plan and payment | Yes | Not indexed |
 | `/api/v1/…` | The API for the application, the billing counter and later the phone apps | By cookie or token | Not indexed |
 | Any other address | A page that says the address does not exist, with a way back home | No | Answered with HTTP 404; not indexed |
 
@@ -277,7 +277,7 @@ sequenceDiagram
 | Plan and payment | `/app/subscription` | The plan, its state and the days left; the plans on offer with their prices; choosing one | Built (WSO-028); real payment waits for WSO-029 |
 | Stock counts | `/app/counts`, `/app/counts/:id` | Start a count of everything or of one category; write down what is on the shelf, part by part, without seeing the records; look at the differences and their value; post them once, or give the count up with a reason | Built (WSO-040, ADR-018) |
 | Transfers | `/app/transfers`, `/app/transfers/new`, `/app/transfers/:id` | Send stock from the branch one works in to another branch of the shop: it leaves at once, is shown as on the way on the other branch's stock list and dashboard, and enters that branch's stock when someone there says what arrived; what was short is written off in the same step, with the reason. A transfer on its way can be taken back. It carries a number of its own and prints as a delivery challan. Shown only in a shop with more than one open branch | Built (WSO-041, ADR-020) |
-| Labels | — | — | Planned (M06: WSO-042) |
+| Labels | `/app/labels` | Print a barcode label for an item (name in Tamil, English or both, price, barcode) and a label for goods weighed in front of the buyer, whose barcode carries the weight or the price. An item without a barcode is given the shop's next number; an item sold by weight gets its scale code; the owner or a manager sets what the shop's own barcodes look like. Printed by the browser on a label printer, each label a page of its own size (50 × 25 or 50 × 38 mm). `GET /catalogue/scan` says what any scanned code stands for | Built (WSO-042, ADR-021); not tried on a printer or scanner (WSO-045); the pack label with the declarations the law asks for is WSO-044 |
 | Billing, customers and kadan, GST reports, website, online store | — | — | Planned (M07, M08, M09, M10) |
 
 ## 9. The billing counter and sync (planned, M07)
@@ -349,7 +349,9 @@ Still to join the tile, each with the work that needs it: the worker and Valkey 
 | Stock count sessions | Built (WSO-040) | — |
 | Branches: a second place of the same shop, the branch one works in, access by branch | Built (WSO-043) | — |
 | Transfers between branches | Built (WSO-041) | — |
-| Barcodes and labels | Planned (WSO-042) | M06; printing needs the printers of the M01 benchmark |
+| The shop's own barcodes; item labels and weighed labels through the browser | Built (WSO-042) | — |
+| Pack labels with the declarations of Legal Metrology and FSSAI | Planned (WSO-044) | M06; waits for the owner's word on how far it goes for food (OD-032) |
+| Label printers in their own language (ZPL, TSPL), and labels scanned on two scanner models | Planned (WSO-045) | M06 exit; needs the printers and scanners of the M01 benchmark |
 | Billing counter, websites, store, finance | Planned | M07 to M10 |
 
 ## 14. Launch checklist for one.webshopify.in

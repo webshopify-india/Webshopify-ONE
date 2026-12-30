@@ -25,7 +25,7 @@ export interface ProductView {
   trackBatches: boolean;
   unit: Unit;
   taxClass: TaxClassView;
-  variant: { id: string; sku: string; mrp: number | null; sellingPrice: number; costPrice: number | null; reorderLevel: number | null };
+  variant: { id: string; sku: string; mrp: number | null; sellingPrice: number; costPrice: number | null; reorderLevel: number | null; /** The item's number inside a barcode that carries a weight or a price. */ scaleCode: number | null };
   barcodes: string[];
 }
 

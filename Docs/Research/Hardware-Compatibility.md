@@ -55,7 +55,7 @@ Rules:
 | TVS LP 46 Neo | Not verified (confirm TSPL/EPL/ZPL with TVS) | USB, Serial | ₹13,499–14,799 | Candidate |
 | Zebra ZD230 | ZPL II, EPL 2 | USB; Ethernet, Bluetooth or Wi-Fi as factory options; no serial | ₹12,400–14,000 (IndiaMART) | Candidate |
 
-Rules: generate labels as ZPL (native on Zebra, emulated on TSC) with a Windows-driver fallback; direct-thermal labels for grocery shelf and price labels (38×25 and 50×25 mm; about ₹160–300 per 1,000), thermal-transfer with 300 m ribbon for textile and electronics tags (50×38, 75×50 mm). Label templates carry the Legal Metrology fields listed in `Compliance-Requirements.md` §4.2.
+Rules: generate labels as ZPL (native on Zebra, emulated on TSC) with a Windows-driver fallback; direct-thermal labels for grocery shelf and price labels (38×25 and 50×25 mm; about ₹160–300 per 1,000), thermal-transfer with 300 m ribbon for textile and electronics tags (50×38, 75×50 mm). Label templates carry the Legal Metrology fields listed in `Compliance-Requirements.md` §4.2. Built so far (WSO-042, ADR-021): item labels and labels for goods weighed in front of the buyer, 50×25 and 50×38 mm, printed by the browser through the printer's driver, with one barcode module of 0.375 mm (three dots at 203 dots to the inch; the GS1 General Specifications allow 0.264 to 0.660 mm at the counter, RC-088). An EAN-13 is then 42.4 mm wide with its quiet zones, so no 38 mm label is offered yet. Not tried on any printer or scanner; ZPL and TSPL, where the printer draws the bars itself, and the scan on two scanner models are WSO-045.
 
 ## 5. Weighing scales
 
@@ -68,7 +68,7 @@ Rules: generate labels as ZPL (native on Zebra, emulated on TSC) with a Windows-
 Rules:
 
 - The POS never alters a weight read from a verified scale and records the scale identity on the bill; the scale must be a model-approved, verified (stamped) instrument (Legal Metrology (Approval of Models) Rules 2011; verification periodicity in `Compliance-Requirements.md` §4.1).
-- Weight-embedded barcodes: configurable per store — prefix (GS1 restricted-circulation prefixes `02`, `20`–`29`; `04` for company-internal fixed items), item-reference length, weight or price mode, decimals, optional price check digit. Never generate `890`-prefixed numbers without a GS1 India licence. GS1 India's own allocation within `20`–`29` could not be verified.
+- Weight-embedded barcodes: configurable per store — prefix (GS1 restricted-circulation prefixes `02`, `20`–`29`; `04` for company-internal fixed items), item-reference length, weight or price mode, decimals, optional price check digit. Never generate `890`-prefixed numbers without a GS1 India licence. GS1 India's own allocation within `20`–`29` could not be verified. Built in WSO-042 as the standard has it (GS1 General Specifications Release 26.0, read from GS1's site: RC-084 to RC-087): item numbers under `04` by default, weighed barcodes under `02` or `20`–`29` in one of the four recommended layouts, the verifier digit worked and checked as in section 7.9, and no number under any other prefix.
 
 ## 6. Cash drawers, displays, terminals
 
