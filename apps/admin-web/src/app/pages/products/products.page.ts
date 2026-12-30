@@ -130,7 +130,7 @@ interface ProductForm {
               <th scope="col" class="hide-md">{{ t('products.sku') }}</th>
               <th scope="col" class="hide-sm">{{ t('products.barcode') }}</th>
               <th scope="col">{{ t('products.unit') }}</th>
-              <th scope="col" class="hide-sm">{{ t('products.taxClass') }}</th>
+              <th scope="col" class="hide-sm">GST</th>
               <th scope="col" class="is-numeric hide-sm">{{ t('products.mrp') }}</th>
               <th scope="col" class="is-numeric">{{ t('products.price') }}</th>
               <th scope="col"><span class="visually-hidden">{{ t('products.edit') }}</span></th>

@@ -4,6 +4,13 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-30 — Every list measured at laptop width (WSO-051)
+
+- **What was found.** With the test shop's short names and small bills every list fitted. With what a real shop has, one did not: in Tamil, prices of a lakh and more pushed the Edit button of the item list out of sight. The heading "ஜிஎஸ்டி வகை" over a value like "5%" took the room; it is "GST" now, as on a bill.
+- **A check that proved nothing, twice.** It first measured tables that still said "loading", and called them fitting; a screenshot showed it. And the hard data first stretched units and tax classes, which no shop does. It waits for real rows now and leaves fixed names alone.
+- **Two runs disturbed each other.** The API's tests publish a plan for a moment in the same database, and the start page of a browser run beside them saw it. They no longer run side by side here; CI runs them one after the other as before.
+- **Not on the live site.** No database change.
+
 ## 2026-12-30 — Cost prices only for those who may see them (WSO-050)
 
 - **What it was.** Every member of a shop could read every cost price through the API, and the screens showed values at cost to the counter (ISS-060).
@@ -11,7 +18,7 @@ Entries are newest first. Record meaningful changes, decisions, deviations, bloc
 - **Proved by walking every road.** A test reads the GET routes out of the controllers' source, calls each as every role, and looks for costs by name and for the figures themselves. A route added later fails the test until it is given an address in it.
 - **Counts were safe already:** a count shows its differences only to those who review it.
 - **Known edge.** Null also means "no cost is known"; the screens go by the role to tell the two apart. A challan printed by staff carries no value.
-- **Not on the live site.** The release applies migration 0015 (two rows in `core.role_permission`).
+- **On the live site** since the same day, version `2026.12.30-99c90b8`, with migration 0015, on the owner's word. Going back: `node scripts/deploy/release.mjs --no-build --version 2026.12.30-48c5b9b`; the two rows may stay, that version does not read them.
 
 ## 2026-12-30 — What the API refuses at a field is said in Tamil (WSO-049)
 
