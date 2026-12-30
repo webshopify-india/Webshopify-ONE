@@ -23,15 +23,24 @@ export interface Line {
   qtyMilli: number;
 }
 
+/** Who buys, where the bill says so. The State is the shop's own: the counter bills no other yet. */
+export interface Buyer {
+  name: string;
+  address: string;
+}
+
 export interface CounterState {
   counter: string;
   roundToRupee: boolean;
+  /** The State of the shop, by name. */
+  state: string;
   /** Is there a printer to send receipts to? */
   printer: boolean;
   /** Bills saved here and not yet in the cloud. */
   waiting: number;
   /** The bill that was being made when the counter went off. */
   draft: Array<{ item: Item; qtyMilli: number }>;
+  buyer: Buyer | null;
 }
 
 export type SaveResult = { ok: true; id: string; number: string; grandPaise: number; waiting: number } | { ok: false; problems: Array<BillProblem | 'ITEM_GONE' | 'NOT_SAVED'> };
@@ -60,8 +69,8 @@ export interface CounterBridge {
   state(): Promise<CounterState>;
   scan(code: string): Promise<Item | null>;
   search(text: string): Promise<Item[]>;
-  draft(lines: Line[]): Promise<void>;
-  save(lines: Line[], payments: Payment[]): Promise<SaveResult>;
+  draft(lines: Line[], buyer: Buyer | null): Promise<void>;
+  save(lines: Line[], payments: Payment[], buyer: Buyer | null): Promise<SaveResult>;
   /** The receipt of a bill, of the last one if none is named; null when there is none. */
   receipt(billId: string | null, lang: Lang): Promise<ReceiptJob | null>;
   /** Send it: in the printer's own letters, or the picture the window drew. False: it did not go. */

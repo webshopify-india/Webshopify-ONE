@@ -205,7 +205,7 @@ export class CounterStore {
    */
   commit(bill: NewBill, now: Date = new Date()): SavedBill {
     const recipient = bill.recipient ?? null;
-    const problems = [...billProblems(bill.lines, bill.payments, this.terminal.roundToRupee, bill.billDate), ...documentProblems(bill.type, bill.lines, recipient)];
+    const problems = [...billProblems(bill.lines, bill.payments, this.terminal.roundToRupee, bill.billDate), ...documentProblems(bill.type, bill.lines, recipient, this.terminal.shop.stateCode)];
     if (problems.length > 0) throw new BillRefused(problems);
     const totals = billTotals(bill.lines, this.terminal.roundToRupee);
     const fy = financialYear(bill.billDate);

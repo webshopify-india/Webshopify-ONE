@@ -1,8 +1,8 @@
 import path from 'node:path';
 import { isLang, type Lang } from '@webshopify-one/i18n';
-import { BillRefused, CounterStore, PAPER, billTypeFor, isPlain, printPicture, printText, receiptRows, taxAsked, testRows, type BillLineInput, type CounterProduct, type Paper, type Payment, type TaxMode, type Terminal } from '@webshopify-one/pos';
+import { BillRefused, CounterStore, PAPER, billTypeFor, isPlain, isWords, oneLine, printPicture, printText, receiptRows, taxAsked, testRows, type BillLineInput, type CounterProduct, type Paper, type Payment, type TaxMode, type Terminal } from '@webshopify-one/pos';
 import { TEST_SHOP, product } from '@webshopify-one/pos/testing';
-import type { CounterBridge, CounterState, Item, Line, ReceiptJob, PrinterChoice, SaveResult, Setup } from './contract';
+import type { Buyer, CounterBridge, CounterState, Item, Line, ReceiptJob, PrinterChoice, SaveResult, Setup } from './contract';
 import { isAddress, printerAt } from './printer';
 import { installedPrinters } from './windows-printer';
 
@@ -37,6 +37,16 @@ const paymentsOf = (value: unknown): Payment[] => {
     return { mode: p.mode, amountPaise: p.amountPaise, ...tendered, ...(p.mode === 'upi' ? { unverified: true } : {}) };
   });
 };
+const buyerOf = (value: unknown): Buyer | null => {
+  if (value === null || value === undefined) return null;
+  const { name, address } = value as Partial<Buyer>;
+  if (typeof name !== 'string' || typeof address !== 'string') throw new Error('not a buyer');
+  const buyer = { name: oneLine(name), address: oneLine(address) };
+  if (!isWords(buyer.name) || !isWords(buyer.address)) throw new Error('not a buyer');
+  return buyer;
+};
+/** A draft of an older build is the lines alone. */
+const draftOf = (kept: unknown): { lines: Line[]; buyer: Buyer | null } => (Array.isArray(kept) ? { lines: kept as Line[], buyer: null } : ((kept ?? { lines: [], buyer: null }) as { lines: Line[]; buyer: Buyer | null }));
 const textOf = (value: unknown) => (typeof value === 'string' ? value.slice(0, 200) : '');
 const langOf = (value: unknown): Lang => (isLang(value as string) ? (value as Lang) : 'en');
 const todayInIndia = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
@@ -57,23 +67,30 @@ function answers(store: CounterStore): Answers {
     }
   };
   return {
-    state: (): CounterState => ({
+    state: (): CounterState => {
+      const draft = draftOf(store.draft());
+      return {
       counter: `${TERMINAL.branch}${TERMINAL.counter}`,
       roundToRupee: TERMINAL.roundToRupee,
+      state: TERMINAL.shop.state,
       printer: printer !== null,
       waiting: store.counts().waiting,
-      draft: ((store.draft() as Line[] | null) ?? []).flatMap((l) => {
+      draft: draft.lines.flatMap((l) => {
         const found = store.byId(l.variantId);
         return found ? [{ item: itemOf(found), qtyMilli: l.qtyMilli }] : [];
       }),
-    }),
+      buyer: draft.buyer,
+      };
+    },
     scan: (code) => {
       const found = store.byBarcode(textOf(code).trim());
       return found && itemOf(found);
     },
     search: (text) => store.search(textOf(text), 8).map(itemOf),
-    draft: (lines) => store.saveDraft(linesOf(lines)),
-    save: (sentLines, sentPayments): SaveResult => {
+    draft: (lines, buyer) => store.saveDraft({ lines: linesOf(lines), buyer: buyerOf(buyer) }),
+    save: (sentLines, sentPayments, sentBuyer): SaveResult => {
+      const buyer = buyerOf(sentBuyer);
+      const { state, stateCode } = TERMINAL.shop;
       const lines: BillLineInput[] = [];
       const payments = paymentsOf(sentPayments);
       for (const { variantId, qtyMilli } of linesOf(sentLines)) {
@@ -83,7 +100,7 @@ function answers(store: CounterStore): Answers {
         lines.push({ variantId, name: p.name, nameTa: p.nameTa, unit: p.unit, hsnCode: p.hsnCode, qtyMilli, pricePaise: p.pricePaise, mrpPaise: p.mrpPaise, discountPaise: 0, ratePercent, cessPercent });
       }
       try {
-        const saved = store.commit({ type: billTypeFor(TERMINAL.shop.taxMode, lines), billDate: todayInIndia(), lines, payments });
+        const saved = store.commit({ type: billTypeFor(TERMINAL.shop.taxMode, lines), billDate: todayInIndia(), lines, payments, recipient: buyer && { ...buyer, state, stateCode } });
         return { ok: true, id: saved.id, number: saved.number, grandPaise: saved.grandPaise, waiting: store.counts().waiting };
       } catch (error) {
         if (error instanceof BillRefused) return { ok: false, problems: error.problems };
