@@ -50,8 +50,9 @@ jobs:
           $built = 'dist/apps/pos-desktop'
           Copy-Item apps/pos-desktop/tauri/target/release/webshopify-one-counter.exe $built/tauri/
           Copy-Item (Get-Command node).Source $built/tauri/node.exe
-          New-Item -ItemType Directory weigh/electron/resources/app, weigh/tauri | Out-Null
-          Copy-Item -Recurse node_modules/electron/dist/* weigh/electron/
+          New-Item -ItemType Directory weigh/tauri | Out-Null
+          Copy-Item -Recurse node_modules/electron/dist weigh/electron
+          New-Item -ItemType Directory weigh/electron/resources/app | Out-Null
           Copy-Item -Recurse $built/electron, $built/window weigh/electron/resources/app/
           Copy-Item $built/tauri/webshopify-one-counter.exe, $built/tauri/node.exe, $built/tauri/helper.cjs weigh/tauri/
           Get-ChildItem -Recurse weigh -Include *.map | Remove-Item
