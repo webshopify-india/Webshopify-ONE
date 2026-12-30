@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, DOCUMENT, OnInit, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { formatInr, formatWhenInIndia } from '@webshopify-one/i18n';
+import { SessionStore } from '../../core/session.store';
 import { ApiError, ApiService, type ApiFieldError } from '../../core/api.service';
 import { BranchStore } from '../../core/branch.store';
 import { I18nService } from '../../core/i18n.service';
@@ -89,7 +90,9 @@ import type { BranchEnd, TransferLine, TransferView } from './transfer.types';
                 <th scope="col">{{ t('transfers.col.batch') }}</th>
                 <th scope="col" class="is-numeric">{{ t('transfers.col.sentQty') }}</th>
                 <th scope="col" class="is-numeric">{{ t('transfers.col.arrived') }}</th>
-                <th scope="col" class="is-numeric hide-md">{{ t('transfers.col.value') }}</th>
+                @if (seesCost()) {
+                  <th scope="col" class="is-numeric hide-md">{{ t('transfers.col.value') }}</th>
+                }
               </tr>
             </thead>
             <tbody>
@@ -126,22 +129,26 @@ import type { BranchEnd, TransferLine, TransferView } from './transfer.types';
                       —
                     }
                   </td>
-                  <td class="is-numeric num hide-md">{{ l.value === null ? '—' : inr(l.value) }}</td>
+                  @if (seesCost()) {
+                    <td class="is-numeric num hide-md">{{ l.value === null ? '—' : inr(l.value) }}</td>
+                  }
                 </tr>
               }
             </tbody>
           </table>
         </div>
-        <p class="total" data-testid="value">
-          @if (v.unvalued === v.lines.length) {
-            <span class="ws-help">{{ t('transfers.noValue') }}</span>
-          } @else {
-            {{ t('transfers.total', { value: inr(v.value) }) }}
-            @if (v.unvalued > 0) {
-              <span class="ws-help">{{ t('transfers.unvalued', { count: v.unvalued }) }}</span>
+        @if (seesCost()) {
+          <p class="total" data-testid="value">
+            @if (v.unvalued === v.lines.length) {
+              <span class="ws-help">{{ t('transfers.noValue') }}</span>
+            } @else {
+              {{ t('transfers.total', { value: inr(v.value) }) }}
+              @if (v.unvalued > 0) {
+                <span class="ws-help">{{ t('transfers.unvalued', { count: v.unvalued }) }}</span>
+              }
             }
-          }
-        </p>
+          </p>
+        }
 
         @if (receiving()) {
           <form class="ws-card ws-stack no-print" (submit)="receive($event)" data-testid="receive-form">
@@ -212,6 +219,7 @@ import type { BranchEnd, TransferLine, TransferView } from './transfer.types';
   `,
 })
 export class TransferPage implements OnInit {
+  protected readonly seesCost = inject(SessionStore).seesCost;
   readonly id = input.required<string>();
   protected readonly i18n = inject(I18nService);
   private readonly api = inject(ApiService);

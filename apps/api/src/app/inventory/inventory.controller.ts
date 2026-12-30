@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query, UseInterceptors } from '@nestjs/common';
+import { CostInterceptor } from '../auth/cost.interceptor';
 import { requireTenant } from '../tenant/tenant-context';
 import { InventoryService } from './inventory.service';
 import { StockCountsService } from './stock-counts.service';
@@ -6,6 +7,7 @@ import { TransfersService } from './transfers.service';
 
 /** Stock: on-hand levels, the ledger of an item, its batches first-expiring first, the expiry list, manual entries, low-stock and negative-stock lists. */
 @Controller('inventory')
+@UseInterceptors(CostInterceptor)
 export class InventoryController {
   constructor(
     private readonly inventory: InventoryService,

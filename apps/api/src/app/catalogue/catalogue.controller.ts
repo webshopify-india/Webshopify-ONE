@@ -1,10 +1,12 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Query, UseInterceptors } from '@nestjs/common';
+import { CostInterceptor } from '../auth/cost.interceptor';
 import { requireTenant } from '../tenant/tenant-context';
 import { BarcodesService } from './barcodes.service';
 import { CatalogueService } from './catalogue.service';
 
 /** Catalogue: reference data, products and import. Reads are open to every member and device of the organisation. */
 @Controller('catalogue')
+@UseInterceptors(CostInterceptor)
 export class CatalogueController {
   constructor(
     private readonly catalogue: CatalogueService,

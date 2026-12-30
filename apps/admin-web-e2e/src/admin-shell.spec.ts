@@ -1958,6 +1958,16 @@ for (const lang of LANGS) {
           // 21, scale code 00001, verifier 7, weight 0500, check digit 8: worked by hand.
           expect(await barcodesIn(await labels.first().screenshot())).toEqual(['EAN13 2100001705008']);
 
+          // ---- what goods cost is not for the counter: no such column on the lists a cashier reads ----
+          await page.getByRole('link', { name: t('nav.expiry'), exact: true }).click();
+          await expectPath(page, '/app/expiry');
+          await expect(page.getByRole('columnheader', { name: t('stock.batch'), exact: true })).toBeVisible();
+          await expect(page.getByText(t('expiry.summary.expired'), { exact: true })).toBeVisible();
+          await expect(page.getByRole('columnheader', { name: t('expiry.value'), exact: true })).toHaveCount(0);
+          await expect(page.locator('main')).not.toContainText('₹');
+          await page.getByRole('link', { name: t('nav.labels'), exact: true }).click();
+          await expectPath(page, '/app/labels');
+
           // ---- a pack label says who packs, and only the owner can say that ----
           await page.getByRole('link', { name: t('pack.title'), exact: true }).click();
           await expectPath(page, '/app/labels/pack');

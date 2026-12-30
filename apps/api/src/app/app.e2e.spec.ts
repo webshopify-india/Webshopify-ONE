@@ -2565,4 +2565,84 @@ describe.skipIf(!hasDb)('API end to end', () => {
       await handle.close();
     }
   }, 120_000);
+
+  it('shows what an item cost to the owner, the manager and the accountant, and to no one else, on any road (AC-INV-020, OD-034)', async () => {
+    const alt = String((Number(suffix) + 3) % 100_000_000).padStart(8, '0');
+    const auth = { authorization: `Bearer ${(await signIn(`9${alt}0`)).token}` };
+    const created = await call('POST', '/organisations', { legalName: 'Murugan Stores', tradeName: 'Murugan Stores', gstScheme: 'unregistered', ownerName: 'Murugan' }, auth);
+    const orgId = (created.json['organisation'] as Json)['id'] as string;
+    const main = (((await call('GET', '/branches', undefined, auth)).json['branches'] as Json[])[0])['id'] as string;
+    const anna = (await call('POST', '/branches', { name: 'Anna Nagar' }, auth)).json['id'] as string;
+    // A cost that is no other number in the shop: 37.43 a packet. Stock past nothing yet, a batch near its date, a transfer and a count that found one packet less.
+    const milk = await call('POST', '/catalogue/products', { name: 'Milk 500 ml', tax_class: 'NIL', selling_price: 60, cost_price: 37.43, track_batches: true, barcode: '8901030895494' }, auth);
+    const [milkId, milkVariant] = [milk.json['id'] as string, (milk.json['variant'] as Json)['id'] as string];
+    const adjust = (body: Json) => call('POST', '/inventory/adjustments', { branchId: main, variantId: milkVariant, ...body }, auth);
+    expect((await adjust({ reason: 'opening', quantity: 9, costPrice: 37.43, batch: { batchNo: 'M1', expiryDate: addDays(todayInIndia(), 5) } })).status).toBe(201);
+    const batchId = (((await call('GET', `/inventory/batches?variantId=${milkVariant}&branchId=${main}`, undefined, auth)).json['batches'] as Json[])[0])['batchId'] as string;
+    const sent = await call('POST', '/inventory/transfers', { fromBranchId: main, toBranchId: anna, lines: [{ variantId: milkVariant, qty: 2, batchId }] }, auth);
+    expect(sent.status).toBe(201);
+    const count = await call('POST', '/inventory/counts', { branchId: main }, auth);
+    const countId = count.json['id'] as string;
+    expect((await call('PUT', `/inventory/counts/${countId}/lines`, { variantId: milkVariant, batchId, countedQty: 6 }, auth)).status).toBe(200);
+
+    // Every GET road of the two controllers, read from their source: a new one has to be given its address here.
+    const address: Record<string, string> = {
+      units: '', 'tax-classes': '', categories: '', products: '?q=Milk', 'barcode-scheme': '', scan: '?code=8901030895494', 'products/:id': milkId,
+      levels: `?branchId=${main}`, movements: `?variantId=${milkVariant}&branchId=${main}`, batches: `?variantId=${milkVariant}&branchId=${main}`, expiry: `?branchId=${main}`,
+      'low-stock': `?branchId=${main}`, exceptions: `?branchId=${main}`, counts: `?branchId=${main}`, 'counts/:id': countId, transfers: `?branchId=${main}`,
+      'transfers/destinations': `?fromBranchId=${main}`, 'transfers/:id': sent.json['id'] as string,
+    };
+    const { readFileSync } = await import('node:fs');
+    const roads = ['catalogue', 'inventory'].flatMap((name) =>
+      [...readFileSync(`${__dirname}/${name}/${name}.controller.ts`, 'utf8').matchAll(/@Get\('([^']+)'\)/g)].map(([, road]) => {
+        expect(Object.keys(address), `an address for GET ${name}/${road}`).toContain(road);
+        return `/${name}/${road.includes(':id') ? road.replace(':id', address[road]) : road + address[road]}`;
+      }),
+    );
+    /** The names under which an answer holds an amount at cost that is not null. */
+    const costsIn = (node: unknown, out = new Set<string>()): Set<string> => {
+      if (Array.isArray(node)) for (const n of node) costsIn(n, out);
+      else if (node && typeof node === 'object')
+        for (const [key, part] of Object.entries(node)) {
+          if (/cost|^value|^unvalued/i.test(key) && part !== null) out.add(key);
+          costsIn(part, out);
+        }
+      return out;
+    };
+    const seen = async (headers: Record<string, string>) => {
+      const names = new Set<string>();
+      let answered = 0;
+      let text = '';
+      for (const road of roads) {
+        const answer = await call('GET', road, undefined, headers);
+        expect([200, 403], road).toContain(answer.status);
+        if (answer.status === 200) answered++;
+        costsIn(answer.json, names);
+        text += JSON.stringify(answer.json);
+      }
+      // 37.43 itself, two packets, seven and nine of them: what a cost could be worked back from.
+      return { names: [...names].sort(), figures: ['37.43', '74.86', '262.01', '336.87'].filter((f) => text.includes(f)), answered };
+    };
+    const as = async (role: string, n: number) => {
+      expect((await call('POST', '/users', { name: role, phone: `9${alt}${n}`, role }, auth)).status).toBe(201);
+      return { authorization: `Bearer ${(await signIn(`9${alt}${n}`)).token}`, 'x-org-id': orgId };
+    };
+    const all = ['costPrice', 'unvalued', 'value', 'valueLess', 'valueMore'];
+    for (const headers of [auth, await as('manager', 1), await as('accountant', 2)]) {
+      const sees = await seen(headers);
+      expect(sees.names).toEqual(all);
+      expect(sees.figures).toContain('37.43');
+    }
+    for (const headers of [await as('cashier', 3), await as('staff', 4)]) {
+      const sees = await seen(headers);
+      expect([sees.names, sees.figures]).toEqual([[], []]);
+      // They are not shut out: stock, dates and transfers are theirs to see, without the cost.
+      expect(sees.answered).toBeGreaterThan(14);
+      expect((await call('GET', `/catalogue/products/${milkId}`, undefined, headers)).json['variant']).toMatchObject({ sellingPrice: 60, costPrice: null });
+      expect((await call('GET', '/purchases/bills', undefined, headers)).status).toBe(403);
+      // Nor does an answer to what they may do carry one.
+      const written = await call('PUT', `/inventory/counts/${countId}/lines`, { variantId: milkVariant, batchId, countedQty: 5 }, headers);
+      expect([written.status, [...costsIn(written.json)]]).toEqual([200, []]);
+    }
+  }, 120_000);
 });
