@@ -341,7 +341,7 @@ Still to join the tile, each with the work that needs it: the worker and Valkey 
 | --- | --- | --- |
 | Platform core, sign-in, people, catalogue, stock | Built | — |
 | Entry site, 5-day demo, account states, plan page | Built (WSO-028) | — |
-| Paid sign-up with real money | Blocked (WSO-029) | Prices (OD-007), payment partner (OD-009) |
+| Paid sign-up with real money | Blocked (WSO-029) | An approved price (OD-007). The payment partner is Razorpay (OD-009) |
 | Deployment as one tile, behind the main website's tunnel | Live at `https://one.webshopify.in` (WSO-030) | — |
 | Public launch of `one.webshopify.in` | Blocked | SMS sender (OD-029; codes are passed on by the operator meanwhile, ADR-014), legal texts (OD-026), opening date (OD-025), monitoring (OD-021), off-server backups (OD-028) |
 | Customer website addresses | Blocked | The domain for customer websites (OD-011) |
@@ -365,7 +365,7 @@ Still to join the tile, each with the work that needs it: the worker and Valkey 
 | 3 | SMS sender for sign-in codes, registered for transactional messages | Founder | Not started (OD-029). Until then the operator passes codes on (ADR-014), which is not fit for public sign-up |
 | 4 | Privacy notice, terms, refund policy, contact and grievance details in both languages | Founder with legal review | Waiting (OD-026) |
 | 5 | Approved plans and prices entered as data | Founder | Waiting (OD-007) |
-| 6 | Payment partner and its adapter | Founder, then engineering | Waiting (OD-009) |
+| 6 | Payment partner and its adapter | Founder, then engineering | Partner decided: Razorpay (OD-009); the adapter is not built |
 | 7 | Bot check on the code request and limits per network address | Engineering | Limits per address are at the gateway (WSO-030); the bot check is planned before an open launch |
 | 8 | Opening date and audience for sign-up | Founder | Waiting (OD-025) |
 | 9 | Error tracking and uptime alerts | Founder, then engineering | Waiting (OD-021) |

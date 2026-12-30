@@ -13,6 +13,13 @@ Entries are newest first. Record meaningful changes, decisions, deviations, bloc
 - **Found by it:** the Tamil screens ran past the edge on a narrow screen. Repaired.
 - **Not built: the scale.** What the Essae scale sends is not published (`Hardware-Compatibility.md` §10), and there is none to listen to. A setting that nobody can try would only look finished. AC-POS-014 stays open until the scale is here.
 
+## 2026-12-31 — Three choices of the owner recorded: hosting, price, payment partner
+
+- Recorded as given, dated 2026-12-30 (OD-008, OD-007, OD-009). A record only: nothing bought, no account opened, no price published, paid sign-up closed as before.
+- OD-009 is decided. OD-007 stays pending, because ₹699 is a figure to test and the approval is still to come; WSO-029 therefore stays blocked.
+- Checked on the owner's hint: Vyapar's Retail Pro has two prices, ₹8,999 a year in its plan data and ₹308 a month on its POS page. Both are written down; the checkout decides.
+- Open: try the application on a managed PostgreSQL before the move (roles, `pg_trgm`).
+
 ## 2026-12-31 — Electron and Tauri beside each other on Windows (WSO-006, part 4)
 
 - The counter's logic moved out of Electron's part into `apps/pos-desktop/counter`. Electron calls it directly; Tauri runs it as a Node program beside the window and talks to it line by line. The window is the same file in both.

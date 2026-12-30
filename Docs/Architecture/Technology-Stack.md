@@ -56,7 +56,7 @@ Prices verified 2026-12-29, exclusive of 18% GST. E2E Networks' page implied abo
 
 Reference points for other clouds: AWS Mumbai has no 4 vCPU / 8 GiB general-purpose shape (c7i.xlarge $0.1785 per hour; m7g.xlarge 4 vCPU / 16 GiB $0.1166); RDS db.m7g.large (2 vCPU / 8 GiB) $0.240 per hour plus gp3 $0.131 per GB-month; Azure Central India D4ls_v5 $0.17 per hour, Flexible Server GP 4 vCore $0.502 per hour; Google Cloud Mumbai prices could not be verified; Hetzner has no India region; Hostinger India KVM 4 ₹1,099 per month on a 24-month prepaid promotion (unmanaged, renews at ₹2,399).
 
-Decision: OD-008. Recommendation: Option A or B for staging and production in R1 (managed PostgreSQL with point-in-time recovery outweighs the saving of self-management), with Option C or D re-evaluated at GA for cost.
+Decision: OD-008: pilot on the company server; before the first paying shop, DigitalOcean Bangalore in a smaller size than Option A ($61.65 a month, 2026-12-30). Earlier recommendation: Option A or B for staging and production in R1 (managed PostgreSQL with point-in-time recovery outweighs the saving of self-management), with Option C or D re-evaluated at GA for cost.
 
 ## 4. Per-tenant variable costs that pricing must cover
 
