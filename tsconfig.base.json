@@ -27,7 +27,8 @@
         "./libs/domain/catalogue/src/barcode.ts"
       ],
       "@webshopify-one/inventory": ["./libs/domain/inventory/src/index.ts"],
-      "@webshopify-one/purchase": ["./libs/domain/purchase/src/index.ts"]
+      "@webshopify-one/purchase": ["./libs/domain/purchase/src/index.ts"],
+      "@webshopify-one/pos": ["./libs/domain/pos/src/index.ts"]
     }
   },
   "exclude": ["node_modules", "tmp"]

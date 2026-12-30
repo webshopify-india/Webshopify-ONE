@@ -1,0 +1,26 @@
+{
+  "name": "pos",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/domain/pos/src",
+  "projectType": "library",
+  "tags": [
+    "type:domain",
+    "scope:shared"
+  ],
+  "targets": {
+    "build": {
+      "executor": "@nx/js:tsc",
+      "outputs": [
+        "{options.outputPath}"
+      ],
+      "options": {
+        "outputPath": "dist/libs/domain/pos",
+        "main": "libs/domain/pos/src/index.ts",
+        "tsConfig": "libs/domain/pos/tsconfig.lib.json",
+        "assets": [
+          "libs/domain/pos/*.md"
+        ]
+      }
+    }
+  }
+}

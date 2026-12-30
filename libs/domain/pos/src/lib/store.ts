@@ -1,0 +1,250 @@
+import { DatabaseSync, type StatementSync } from 'node:sqlite';
+import { billNumber, billProblems, billTotals, financialYear, type BillLineInput, type BillProblem, type BillTotals, type BillType, type Payment } from './bill';
+import { ulid } from './ulid';
+
+export interface Terminal {
+  branch: string;
+  counter: string;
+  roundToRupee: boolean;
+}
+
+export interface CounterProduct {
+  variantId: string;
+  name: string;
+  nameTa: string | null;
+  hsnCode: string | null;
+  unit: string;
+  pricePaise: number;
+  mrpPaise: number | null;
+  ratePercent: number;
+  cessPercent: number;
+  barcodes: string[];
+}
+
+export interface NewBill {
+  type: BillType;
+  /** The day of the bill, YYYY-MM-DD: it decides the financial year, not the clock of the machine. */
+  billDate: string;
+  lines: BillLineInput[];
+  payments: Payment[];
+}
+
+export interface SavedBill extends BillTotals {
+  id: string;
+  number: string;
+  billDate: string;
+  payments: Payment[];
+}
+
+/** One message to the cloud. The key is the same however often it is sent. */
+export interface OutboxEvent {
+  seq: number;
+  key: string;
+  type: 'BillCreated';
+  body: SavedBill & { type: BillType };
+}
+
+export class BillRefused extends Error {
+  constructor(readonly problems: BillProblem[]) {
+    super(`the bill cannot be saved: ${problems.join(', ')}`);
+  }
+}
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS product (
+  variant_id TEXT PRIMARY KEY, name TEXT NOT NULL, name_ta TEXT, hsn TEXT, unit TEXT NOT NULL, price INTEGER NOT NULL, mrp INTEGER,
+  rate REAL NOT NULL, cess REAL NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS barcode (code TEXT PRIMARY KEY, variant_id TEXT NOT NULL REFERENCES product (variant_id)) STRICT, WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS barcode_variant ON barcode (variant_id);
+-- Vowel signs of Tamil are marks, not letters: without M* a Tamil word is cut to pieces at each of them.
+CREATE VIRTUAL TABLE IF NOT EXISTS product_text USING fts5 (variant_id UNINDEXED, name, name_ta, tokenize = "unicode61 remove_diacritics 0 categories 'L* N* M* Co'", prefix = '2 3');
+CREATE TABLE IF NOT EXISTS series (type TEXT NOT NULL, fy TEXT NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (type, fy)) STRICT;
+CREATE TABLE IF NOT EXISTS bill (
+  id TEXT PRIMARY KEY, number TEXT NOT NULL UNIQUE, type TEXT NOT NULL, fy TEXT NOT NULL, sequence INTEGER NOT NULL, bill_date TEXT NOT NULL,
+  created_at TEXT NOT NULL, taxable INTEGER NOT NULL, cgst INTEGER NOT NULL, sgst INTEGER NOT NULL, cess INTEGER NOT NULL, round_off INTEGER NOT NULL, grand INTEGER NOT NULL,
+  UNIQUE (type, fy, sequence), CHECK (taxable + cgst + sgst + cess + round_off = grand)
+) STRICT;
+CREATE TABLE IF NOT EXISTS bill_line (
+  bill_id TEXT NOT NULL REFERENCES bill (id), line_no INTEGER NOT NULL, variant_id TEXT NOT NULL, name TEXT NOT NULL, hsn TEXT, qty_milli INTEGER NOT NULL, price INTEGER NOT NULL,
+  mrp INTEGER, discount INTEGER NOT NULL, rate REAL NOT NULL, cess_rate REAL NOT NULL, taxable INTEGER NOT NULL, cgst INTEGER NOT NULL, sgst INTEGER NOT NULL, cess INTEGER NOT NULL, total INTEGER NOT NULL,
+  PRIMARY KEY (bill_id, line_no), CHECK (taxable + cgst + sgst + cess = total)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS bill_payment (
+  bill_id TEXT NOT NULL REFERENCES bill (id), line_no INTEGER NOT NULL, mode TEXT NOT NULL, amount INTEGER NOT NULL CHECK (amount > 0), unverified INTEGER NOT NULL,
+  PRIMARY KEY (bill_id, line_no)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS outbox (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, type TEXT NOT NULL, body TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'done', 'refused')), reason TEXT
+) STRICT;
+CREATE INDEX IF NOT EXISTS outbox_waiting ON outbox (seq) WHERE state = 'waiting';
+CREATE TABLE IF NOT EXISTS draft (one INTEGER PRIMARY KEY CHECK (one = 1), body TEXT NOT NULL) STRICT;
+-- A saved bill is final: a correction is another document (ADR-004).
+${['bill', 'bill_line', 'bill_payment'].flatMap((t) => ['UPDATE', 'DELETE'].map((what) => `CREATE TRIGGER IF NOT EXISTS ${t}_no_${what.toLowerCase()} BEFORE ${what} ON ${t} BEGIN SELECT RAISE(ABORT, 'a saved bill is final'); END;`)).join('\n')}
+`;
+
+/**
+ * The store of one billing counter: one SQLite file, one process. Write-ahead log with full sync, so that a commit is
+ * on the disk before the bill is said to be saved and its receipt printed.
+ */
+export class CounterStore {
+  private readonly db: DatabaseSync;
+  private readonly prepared = new Map<string, StatementSync>();
+
+  constructor(
+    path: string,
+    private readonly terminal: Terminal,
+  ) {
+    billNumber('I', terminal.branch, terminal.counter, '00', 1); // a counter that cannot number a bill does not open
+    this.db = new DatabaseSync(path);
+    // One process owns the file: a second copy of the application on the same counter would be refused here.
+    this.db.exec('PRAGMA locking_mode = EXCLUSIVE; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;');
+    this.transaction(() => this.db.exec(SCHEMA));
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  private sql(text: string): StatementSync {
+    let statement = this.prepared.get(text);
+    if (!statement) this.prepared.set(text, (statement = this.db.prepare(text)));
+    return statement;
+  }
+
+  private transaction<T>(work: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = work();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      if (this.db.isTransaction) this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  // ---- the catalogue as the cloud sent it ----
+
+  putProducts(products: Iterable<CounterProduct>): void {
+    this.transaction(() => {
+      for (const p of products) {
+        this.sql('DELETE FROM barcode WHERE variant_id = ?').run(p.variantId);
+        this.sql(`INSERT INTO product VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (variant_id) DO UPDATE SET
+          name = excluded.name, name_ta = excluded.name_ta, hsn = excluded.hsn, unit = excluded.unit, price = excluded.price, mrp = excluded.mrp, rate = excluded.rate, cess = excluded.cess`).run(
+          p.variantId, p.name, p.nameTa, p.hsnCode, p.unit, p.pricePaise, p.mrpPaise, p.ratePercent, p.cessPercent,
+        );
+        const { rowid } = this.sql('SELECT rowid FROM product WHERE variant_id = ?').get(p.variantId) as { rowid: number };
+        this.sql('DELETE FROM product_text WHERE rowid = ?').run(rowid);
+        this.sql('INSERT INTO product_text (rowid, variant_id, name, name_ta) VALUES (?, ?, ?, ?)').run(rowid, p.variantId, p.name, p.nameTa ?? '');
+        for (const code of p.barcodes) this.sql('INSERT INTO barcode VALUES (?, ?) ON CONFLICT (code) DO UPDATE SET variant_id = excluded.variant_id').run(code, p.variantId);
+      }
+    });
+  }
+
+  byBarcode(code: string): CounterProduct | null {
+    const row = this.sql('SELECT p.* FROM barcode b JOIN product p USING (variant_id) WHERE b.code = ?').get(code) as ProductRow | undefined;
+    return row ? productOf(row, [code]) : null;
+  }
+
+  /** Items whose English or Tamil name has words that begin so, in any order. */
+  search(text: string, limit = 20): CounterProduct[] {
+    const words = text.normalize('NFC').match(/[\p{L}\p{N}\p{M}]+/gu);
+    if (!words) return [];
+    const rows = this.sql('SELECT p.* FROM product_text t JOIN product p ON p.rowid = t.rowid WHERE product_text MATCH ? ORDER BY rank LIMIT ?').all(words.map((w) => `"${w}"*`).join(' '), limit) as unknown as ProductRow[];
+    return rows.map((r) => productOf(r, []));
+  }
+
+  // ---- bills ----
+
+  /** The bill being made, kept after every change, so that a power cut loses no typed line. */
+  saveDraft(draft: unknown): void {
+    this.sql('INSERT INTO draft VALUES (1, ?) ON CONFLICT (one) DO UPDATE SET body = excluded.body').run(JSON.stringify(draft));
+  }
+
+  draft(): unknown {
+    const row = this.sql('SELECT body FROM draft').get() as { body: string } | undefined;
+    return row ? JSON.parse(row.body) : null;
+  }
+
+  /**
+   * Save a bill: its number, lines, payments, the message to the cloud and the end of the draft in one commit. When this
+   * returns, the bill is on the disk; when it throws, there is no bill and no number was used.
+   */
+  commit(bill: NewBill, now: Date = new Date()): SavedBill {
+    const problems = billProblems(bill.lines, bill.payments, this.terminal.roundToRupee, bill.billDate);
+    if (problems.length > 0) throw new BillRefused(problems);
+    const totals = billTotals(bill.lines, this.terminal.roundToRupee);
+    const fy = financialYear(bill.billDate);
+    return this.transaction(() => {
+      const { last } = this.sql('INSERT INTO series VALUES (?, ?, 1) ON CONFLICT (type, fy) DO UPDATE SET last = last + 1 RETURNING last').get(bill.type, fy) as { last: number };
+      const id = ulid(now.getTime());
+      const number = billNumber(bill.type, this.terminal.branch, this.terminal.counter, fy, last);
+      this.sql('INSERT INTO bill VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+        id, number, bill.type, fy, last, bill.billDate, now.toISOString(), totals.taxablePaise, totals.cgstPaise, totals.sgstPaise, totals.cessPaise, totals.roundOffPaise, totals.grandPaise,
+      );
+      totals.lines.forEach((l, i) =>
+        this.sql('INSERT INTO bill_line VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+          id, i + 1, l.variantId, l.name, l.hsnCode, l.qtyMilli, l.pricePaise, l.mrpPaise, l.discountPaise, l.ratePercent, l.cessPercent, l.taxablePaise, l.cgstPaise, l.sgstPaise, l.cessPaise, l.totalPaise,
+        ),
+      );
+      bill.payments.forEach((p, i) => this.sql('INSERT INTO bill_payment VALUES (?, ?, ?, ?, ?)').run(id, i + 1, p.mode, p.amountPaise, p.unverified ? 1 : 0));
+      const saved: SavedBill = { id, number, billDate: bill.billDate, payments: bill.payments, ...totals };
+      this.sql("INSERT INTO outbox (key, type, body) VALUES (?, 'BillCreated', ?)").run(`${id}:BillCreated:1`, JSON.stringify({ ...saved, type: bill.type }));
+      this.sql('DELETE FROM draft').run();
+      return saved;
+    });
+  }
+
+  // ---- to the cloud ----
+
+  waiting(limit = 500): OutboxEvent[] {
+    const rows = this.sql("SELECT seq, key, type, body FROM outbox WHERE state = 'waiting' ORDER BY seq LIMIT ?").all(limit) as Array<{ seq: number; key: string; type: 'BillCreated'; body: string }>;
+    return rows.map((r) => ({ ...r, body: JSON.parse(r.body) as OutboxEvent['body'] }));
+  }
+
+  /** What the cloud answered. A refused message stays and is shown to a person; it is not sent again by itself. */
+  settle(answers: ReadonlyArray<{ key: string; status: 'applied' | 'duplicate' | 'refused'; reason?: string }>): void {
+    this.transaction(() => {
+      for (const a of answers) this.sql("UPDATE outbox SET state = ?, reason = ? WHERE key = ? AND state = 'waiting'").run(a.status === 'refused' ? 'refused' : 'done', a.reason ?? null, a.key);
+    });
+  }
+
+  // ---- looking at itself ----
+
+  counts(): { bills: number; waiting: number; done: number; refused: number } {
+    return this.sql(`SELECT (SELECT count(*) FROM bill) AS bills, count(*) FILTER (WHERE state = 'waiting') AS waiting, count(*) FILTER (WHERE state = 'done') AS done, count(*) FILTER (WHERE state = 'refused') AS refused FROM outbox`).get() as {
+      bills: number; waiting: number; done: number; refused: number;
+    };
+  }
+
+  numbers(): string[] {
+    return (this.sql('SELECT number FROM bill ORDER BY type, fy, sequence').all() as Array<{ number: string }>).map((r) => r.number);
+  }
+
+  /** Everything that must hold after any crash; empty when it does. */
+  faults(): string[] {
+    const out: string[] = [];
+    const count = (what: string, text: string) => {
+      const { n } = this.db.prepare(text).get() as { n: number };
+      if (n > 0) out.push(`${what}: ${n}`);
+    };
+    const whole = (this.db.prepare('PRAGMA integrity_check').get() as { integrity_check: string }).integrity_check;
+    if (whole !== 'ok') out.push(`the file is damaged: ${whole}`);
+    count('series whose bills are not 1, 2, 3 up to the last number', 'SELECT count(*) AS n FROM series s WHERE s.last <> (SELECT count(*) FROM bill b WHERE b.type = s.type AND b.fy = s.fy) OR s.last <> (SELECT max(sequence) FROM bill b WHERE b.type = s.type AND b.fy = s.fy)');
+    count('bills whose lines do not add up', 'SELECT count(*) AS n FROM bill b WHERE b.grand - b.round_off IS NOT (SELECT sum(total) FROM bill_line l WHERE l.bill_id = b.id)');
+    count('bills not paid to the paisa', 'SELECT count(*) AS n FROM bill b WHERE b.grand IS NOT (SELECT sum(amount) FROM bill_payment p WHERE p.bill_id = b.id)');
+    count('bills without their message to the cloud', "SELECT count(*) AS n FROM bill b WHERE NOT EXISTS (SELECT 1 FROM outbox o WHERE o.key = b.id || ':BillCreated:1')");
+    count('messages without a bill', 'SELECT count(*) AS n FROM outbox o WHERE NOT EXISTS (SELECT 1 FROM bill b WHERE b.id = substr(o.key, 1, 26))');
+    return out;
+  }
+}
+
+interface ProductRow {
+  variant_id: string; name: string; name_ta: string | null; hsn: string | null; unit: string; price: number; mrp: number | null; rate: number; cess: number;
+}
+
+function productOf(r: ProductRow, barcodes: string[]): CounterProduct {
+  return { variantId: r.variant_id, name: r.name, nameTa: r.name_ta, hsnCode: r.hsn, unit: r.unit, pricePaise: r.price, mrpPaise: r.mrp, ratePercent: r.rate, cessPercent: r.cess, barcodes };
+}

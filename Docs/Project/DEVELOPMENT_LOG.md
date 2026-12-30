@@ -4,12 +4,20 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-30 — M01 begins: a billing counter that loses no bill (WSO-006, part 1)
+
+- **Why this first.** It is the product's most important promise and its riskiest part, and it needs no Windows PC. Started before the planned 5 January on the owner's word.
+- **What there is.** `libs/domain/pos`: a bill worked out in whole paise from tax-inclusive prices; one SQLite file on the counter in which bill, lines, payments, number and the message to the cloud are one commit; sending that may be repeated without harm. A saved bill cannot be changed or removed, not even in the database.
+- **Measured and broken on purpose** (`Technology-Benchmark-Report.md`): 60 kills, 400 torn logs, seven days offline with a bad line; nothing lost, doubled or skipped. On the company's server, not on a shop's PC.
+- **Found.** Loading the catalogue took 268 seconds for want of an index; 7 now. Node's own SQLite is enough, but cannot encrypt (ISS-073).
+- **Nothing of this is in the live product.**
+
 ## 2026-12-30 — Every list measured at laptop width (WSO-051)
 
 - **What was found.** With the test shop's short names and small bills every list fitted. With what a real shop has, one did not: in Tamil, prices of a lakh and more pushed the Edit button of the item list out of sight. The heading "ஜிஎஸ்டி வகை" over a value like "5%" took the room; it is "GST" now, as on a bill.
 - **A check that proved nothing, twice.** It first measured tables that still said "loading", and called them fitting; a screenshot showed it. And the hard data first stretched units and tax classes, which no shop does. It waits for real rows now and leaves fixed names alone.
 - **Two runs disturbed each other.** The API's tests publish a plan for a moment in the same database, and the start page of a browser run beside them saw it. They no longer run side by side here; CI runs them one after the other as before.
-- **Not on the live site.** No database change.
+- **On the live site** since the same day, version `2026.12.30-acf69de`, on the owner's word. Going back: `node scripts/deploy/release.mjs --no-build --version 2026.12.30-99c90b8`.
 
 ## 2026-12-30 — Cost prices only for those who may see them (WSO-050)
 
