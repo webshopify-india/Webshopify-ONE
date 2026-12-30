@@ -1,11 +1,11 @@
 /**
  * PostgreSQL schema `inventory` (Database-Design §inventory): locations, the
  * append-only stock ledger and on-hand snapshots (migration 0006), batches
- * (0008) and on-hand by batch (0010), all with row-level security.
+ * (0008), on-hand by batch (0010) and stock counts (0011), all with row-level security.
  */
 import { sql } from 'drizzle-orm';
-import { boolean, date, index, numeric, pgSchema, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
-import { unit, variant } from '@webshopify-one/catalogue';
+import { boolean, date, index, integer, numeric, pgSchema, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { category, unit, variant } from '@webshopify-one/catalogue';
 import { branch, organisation, user } from '@webshopify-one/core';
 
 export const inventory = pgSchema('inventory');
@@ -142,4 +142,67 @@ export const batchStock = inventory.table(
     asOf: timestamp('as_of', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.orgId, t.locationId, t.batchId] }), index('batch_stock_org_variant_idx').on(t.orgId, t.variantId)],
+);
+
+/**
+ * A stock count (migration 0011, ADR-018): a document that is open while
+ * people write down what they find, and final once it is posted or cancelled.
+ * One open count per branch.
+ */
+export const stockCount = inventory.table(
+  'stock_count',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organisation.id),
+    branchId: uuid('branch_id')
+      .notNull()
+      .references(() => branch.id),
+    locationId: uuid('location_id')
+      .notNull()
+      .references(() => location.id),
+    countNo: integer('count_no').notNull(),
+    name: text('name'),
+    categoryId: uuid('category_id').references(() => category.id),
+    status: text('status').notNull().default('open'),
+    startedBy: uuid('started_by').references(() => user.id),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+    closedBy: uuid('closed_by').references(() => user.id),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    closeReason: text('close_reason'),
+  },
+  (t) => [uniqueIndex('stock_count_org_id_count_no_key').on(t.orgId, t.countNo), index('stock_count_org_started_idx').on(t.orgId, t.startedAt)],
+);
+
+/**
+ * One counted part of an item in a count: the item as a whole, one batch, or
+ * its stock without a batch. `bookQty` is what the records said of that part
+ * at the moment it was counted; the difference is fixed then.
+ */
+export const stockCountLine = inventory.table(
+  'stock_count_line',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organisation.id),
+    countId: uuid('count_id')
+      .notNull()
+      .references(() => stockCount.id),
+    variantId: uuid('variant_id')
+      .notNull()
+      .references(() => variant.id),
+    part: text('part').notNull(),
+    batchId: uuid('batch_id').references(() => batch.id),
+    unitId: uuid('unit_id')
+      .notNull()
+      .references(() => unit.id),
+    countedQty: numeric('counted_qty', { precision: 14, scale: 3 }).notNull(),
+    bookQty: numeric('book_qty', { precision: 14, scale: 3 }).notNull(),
+    correctionsSeen: integer('corrections_seen').notNull().default(0),
+    countedBy: uuid('counted_by').references(() => user.id),
+    countedAt: timestamp('counted_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('stock_count_line_part_uq').on(t.countId, t.variantId, t.part, t.batchId), index('stock_count_line_org_count_idx').on(t.orgId, t.countId)],
 );

@@ -41,6 +41,8 @@ export interface Movement {
   qtyText: string;
   note: string | null;
   batchNo: string | null;
+  /** The number of the stock count that posted this row, when one did. */
+  countNo: number | null;
   by: string | null;
   createdAt: string;
 }

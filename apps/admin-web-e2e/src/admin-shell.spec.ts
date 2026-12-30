@@ -163,8 +163,8 @@ for (const lang of LANGS) {
   /** What the person types or reads in the purchase scenario, in the language of the run. */
   const typed =
     lang === 'ta'
-      ? { supplier: 'ஸ்ரீ பாலாஜி ஏஜென்சீஸ்', rice: 'பொன்னி அரிசி', soap: 'குளியல் சோப்பு 100 கி', damp: 'ஈரமான மூட்டைகள்', tea: 'தேயிலை 250 கி', past: 'தேதி கடந்தது', why: '50-க்கு பதில் 500 என்று பதிவானது', waived: 'சில்லறை தள்ளுபடி' }
-      : { supplier: 'Sri Balaji Agencies', rice: 'Ponni Rice', soap: 'Bath Soap 100 g', damp: 'Damp bags', tea: 'Tea 250 g', past: 'Past its date', why: 'Typed 500 for 50', waived: 'Small change waived' };
+      ? { supplier: 'ஸ்ரீ பாலாஜி ஏஜென்சீஸ்', rice: 'பொன்னி அரிசி', soap: 'குளியல் சோப்பு 100 கி', damp: 'ஈரமான மூட்டைகள்', tea: 'தேயிலை 250 கி', past: 'தேதி கடந்தது', rack: 'அலமாரி 1', busy: 'கடையில் கூட்டம் அதிகம்', dal: 'துவரம் பருப்பு', why: '50-க்கு பதில் 500 என்று பதிவானது', waived: 'சில்லறை தள்ளுபடி' }
+      : { supplier: 'Sri Balaji Agencies', rice: 'Ponni Rice', soap: 'Bath Soap 100 g', damp: 'Damp bags', tea: 'Tea 250 g', past: 'Past its date', rack: 'Rack 1', busy: 'The shop was too busy', dal: 'Toor Dal', why: 'Typed 500 for 50', waived: 'Small change waived' };
   const ownerState = path.join(stateDir, `owner-${lang}.json`);
   const testPlanCode = `E2E${suffix}${lang === 'ta' ? 'T' : 'E'}`;
 
@@ -993,6 +993,126 @@ for (const lang of LANGS) {
         await page.setViewportSize({ width: 390, height: 844 });
         await expectNoSidewaysScroll(page);
         await page.setViewportSize({ width: 1280, height: 800 });
+      });
+
+      test('the owner counts a shelf: what is found is written down without seeing the records, the differences are looked at and posted once, and a count can be given up', async ({ page }) => {
+        const teaName = typed.tea;
+        const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+        const dayFrom = (offset: number) => new Date(Date.parse(`${today}T00:00:00Z`) + offset * 86_400_000).toISOString().slice(0, 10);
+        const counted = (part: string) => page.getByLabel(`${t('counts.counted')}: ${teaName} · ${part}`, { exact: true });
+        const row = (text: string) => page.getByRole('row').filter({ hasText: text });
+
+        // Starting a count of one category.
+        await page.goto('/app');
+        await page.getByRole('link', { name: t('nav.counts'), exact: true }).click();
+        await expectPath(page, '/app/counts');
+        await expect(page).toHaveTitle(`${t('nav.counts')} · Webshopify One`);
+        await expect(page.getByText(t('counts.empty'), { exact: true })).toBeVisible();
+        await page.getByLabel(t('counts.name'), { exact: true }).fill(typed.rack);
+        await page.getByLabel(t('counts.what'), { exact: true }).selectOption({ label: 'Beverages' });
+        await page.getByRole('button', { name: t('counts.start'), exact: true }).click();
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText(`${t('counts.no', { no: 1 })} · ${typed.rack}`);
+        await expect(page.getByTestId('progress')).toHaveText(t('counts.progress', { counted: 0, items: 1 }));
+
+        // The sheet asks for each batch of the tea, first-expiring first, and does not say what the records hold.
+        await expect(page.getByText(t('counts.blind'), { exact: true })).toBeVisible();
+        await expect(page.getByRole('columnheader', { name: t('counts.book'), exact: true })).toHaveCount(0);
+        const fields = page.locator('input.qty[aria-label^="' + t('counts.counted') + ': ' + teaName + ' · T-"]');
+        await expect(fields).toHaveCount(2);
+        await expect(fields.first()).toHaveAttribute('aria-label', `${t('counts.counted')}: ${teaName} · T-NEW`);
+
+        // What cannot be a count is said at the field, in the reader's language.
+        await counted('T-NEW').fill('many');
+        await counted('T-NEW').press('Enter');
+        await expect(row('T-NEW')).toContainText(t('counts.error.quantity'));
+        await counted('T-NEW').fill('11.5');
+        await counted('T-NEW').press('Enter');
+        await expect(row('T-NEW')).toContainText(t('stock.error.whole'));
+        // Enter saves; so does moving on to the next field.
+        await counted('T-NEW').fill('11');
+        await counted('T-NEW').press('Enter');
+        await expect(row('T-NEW')).toContainText(t('counts.saved'));
+        await expect(page.getByTestId('progress')).toHaveText(t('counts.progress', { counted: 1, items: 1 }));
+        await counted('T-OPEN').fill('4');
+        await counted('T-OPEN').press('Tab');
+        await expect(row('T-OPEN')).toContainText(t('counts.saved'));
+        // A batch on the shelf that the sheet does not list is written down with its number and date.
+        await page.getByLabel(`${t('stock.batchNo')}: ${teaName}`, { exact: true }).fill('T-FOUND');
+        await page.getByLabel(`${t('stock.expiry')}: ${teaName}`, { exact: true }).fill(dayFrom(30));
+        await page.getByLabel(`${t('counts.counted')}: ${teaName} · ${t('stock.newBatch')}`, { exact: true }).fill('2');
+        await page.getByRole('button', { name: t('counts.writeDown'), exact: true }).click();
+        await expect(counted('T-FOUND')).toHaveValue('2');
+
+        // Whoever answers for the books asks to see the records and the differences.
+        await page.getByLabel(t('counts.showBooks'), { exact: true }).check();
+        await expect(page.getByRole('columnheader', { name: t('counts.book'), exact: true })).toBeVisible();
+        await expect(row('T-NEW').locator('td').nth(2)).toHaveText('12');
+        await expect(row('T-NEW').locator('td').nth(3)).toContainText('−1');
+        await expect(row('T-FOUND').locator('td').nth(3)).toContainText('+2');
+        await expect(row('T-OPEN').locator('td').nth(3)).toHaveText('0');
+        await expect(page.getByTestId('differences')).toHaveText('2');
+        await expect(page.getByText(`${t('counts.summary.less', { count: 1 })} · ${t('counts.summary.more', { count: 1 })}`, { exact: true })).toBeVisible();
+        // The sheet fits the page with every column shown, in both languages.
+        expect(await page.locator('.ws-page > .ws-table-wrap').evaluate((el) => el.scrollWidth - el.clientWidth), 'the count sheet scrolls sideways').toBeLessThanOrEqual(1);
+        await page.screenshot({ path: test.info().outputPath(`24-count-sheet-${lang}.png`), fullPage: true });
+
+        // Posting says what it will do, and is done once.
+        await page.getByRole('button', { name: t('counts.post'), exact: true }).click();
+        await expect(page.getByTestId('post-ask')).toHaveText(t('counts.postAsk', { no: 1, differences: 2 }));
+        await page.getByRole('button', { name: t('counts.postConfirm'), exact: true }).click();
+        await expect(page.getByTestId('closed')).toContainText(owner[lang]);
+        await expect(page.locator('.ws-pill').first()).toHaveText(t('counts.status.posted'));
+        // The mark beside the field last saved does not linger on a count that is closed.
+        await expect(page.getByText(t('counts.saved'), { exact: false })).toHaveCount(0);
+        // A posted count is read, not written: no fields, no buttons to post or cancel.
+        await expect(page.locator('input.qty')).toHaveCount(0);
+        await expect(page.getByRole('button', { name: t('counts.post'), exact: true })).toHaveCount(0);
+        await expect(row('T-NEW')).toContainText('−1');
+        await page.screenshot({ path: test.info().outputPath(`25-count-posted-${lang}.png`), fullPage: true });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expectNoSidewaysScroll(page);
+        await page.setViewportSize({ width: 1280, height: 800 });
+
+        // The stock is what was counted, and its history names the count and the batch.
+        await page.getByRole('link', { name: t('nav.stock'), exact: true }).click();
+        const tea = page.getByRole('row').filter({ hasText: 'Tea 250 g' }).first();
+        await expect(tea.locator('.on-hand')).toHaveText('17'); // sixteen, one short in a batch, two found in another
+        await tea.getByRole('button', { name: t('stock.history'), exact: true }).click();
+        const history = page.locator('table.history tbody tr');
+        await expect(history.nth(0)).toContainText(t('stock.reason.count'));
+        await expect(history.nth(0)).toContainText(t('counts.no', { no: 1 }));
+        await expect(history.nth(0)).toContainText('T-FOUND');
+        await expect(history.nth(0)).toContainText('+2');
+        await expect(history.nth(1)).toContainText('T-NEW');
+        await expect(history.nth(1)).toContainText('−1');
+
+        // A count that cannot be finished is given up with a reason: nothing is posted, and it stays on the list.
+        await page.getByRole('link', { name: t('nav.counts'), exact: true }).click();
+        await expect(row(typed.rack)).toContainText(t('counts.status.posted'));
+        await page.getByRole('button', { name: t('counts.start'), exact: true }).click();
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText(`${t('counts.no', { no: 2 })} · ${t('counts.everyItem')}`);
+        await expect(page.getByTestId('progress')).toHaveText(t('counts.progress', { counted: 0, items: 9 }));
+        // An item not kept by batch is counted as a whole; the search finds it in either language.
+        await page.getByLabel(t('stock.search'), { exact: true }).fill('பருப்பு');
+        const dal = page.getByLabel(`${t('counts.counted')}: ${typed.dal}`, { exact: true });
+        await dal.fill('3');
+        await dal.press('Enter');
+        await expect(page.getByTestId('progress')).toHaveText(t('counts.progress', { counted: 1, items: 9 }));
+        await page.getByRole('button', { name: t('counts.cancel'), exact: true }).click();
+        await page.getByLabel(t('counts.cancelReason'), { exact: true }).fill(typed.busy);
+        await page.getByRole('button', { name: t('counts.cancelConfirm'), exact: true }).click();
+        await expect(page.getByTestId('closed')).toContainText(typed.busy);
+        await expect(page.locator('.ws-pill').first()).toHaveText(t('counts.status.cancelled'));
+        await page.getByRole('link', { name: `← ${t('counts.title')}`, exact: true }).click();
+        await expectPath(page, '/app/counts');
+        await expect(page.getByRole('row')).toHaveCount(3); // header, the cancelled count, the posted one
+        await expect(page.getByRole('row').nth(1)).toContainText(t('counts.status.cancelled'));
+        await expect(page.getByRole('row').nth(2)).toContainText(t('counts.status.posted'));
+        expect(await page.locator('.ws-page > .ws-table-wrap').evaluate((el) => el.scrollWidth - el.clientWidth), 'the list of counts scrolls sideways').toBeLessThanOrEqual(1);
+        await page.screenshot({ path: test.info().outputPath(`26-counts-${lang}.png`), fullPage: true });
+        // The dal is as it was: a cancelled count posts nothing.
+        await page.getByRole('link', { name: t('nav.stock'), exact: true }).click();
+        await expect(page.getByRole('row').filter({ hasText: 'Toor Dal' }).first().locator('.on-hand')).toHaveText('−90');
       });
 
       test('when the demo ends the shop is read-only until a plan is chosen; a paid plan restores it', async ({ page }) => {

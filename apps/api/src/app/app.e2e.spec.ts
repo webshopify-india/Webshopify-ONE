@@ -32,7 +32,7 @@ describe.skipIf(!hasDb)('API end to end', () => {
   const phoneB = `8${suffix}0`.slice(0, 10).padEnd(10, '2');
 
   type Json = Record<string, unknown>;
-  const call = async (method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: string, body?: unknown, headers: Record<string, string> = {}) => {
+  const call = async (method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, body?: unknown, headers: Record<string, string> = {}) => {
     const response = await app.inject({ method, url: `/api/v1${url}`, payload: body as Json | undefined, headers });
     const json: Json = response.body ? (JSON.parse(response.body) as Json) : {};
     return { status: response.statusCode, json, headers: response.headers };
@@ -1396,6 +1396,263 @@ describe.skipIf(!hasDb)('API end to end', () => {
       expect(seen.rows[0]['n']).toBe(0);
       const keys = (await inOrg((tx) => tx.select({ entity: auditLog.entity, action: auditLog.action, after: auditLog.after }).from(auditLog).where(eq(auditLog.orgId, orgId)))).filter((r) => r.entity === 'stock' && r.action === 'adjust');
       expect(keys.some((r) => (r.after as Json)['batchNo'] === 'M-OLD' && (r.after as Json)['movementReason'] === 'wastage')).toBe(true);
+    } finally {
+      await handle.close();
+    }
+  }, 90_000);
+
+  it('counts stock in a session: what was found against what the records said at that moment, posted once as differences that point at the count (AC-INV-007, ADR-018)', async () => {
+    const owner = await signIn(`9${suffix}4`);
+    const auth = { authorization: `Bearer ${owner.token}` };
+    const created = await call('POST', '/organisations', { legalName: 'Senthil Stores', tradeName: 'Senthil Stores', gstScheme: 'unregistered', ownerName: 'Senthil' }, auth);
+    expect(created.status).toBe(201);
+    const orgId = (created.json['organisation'] as Json)['id'] as string;
+    const branchId = ((await call('GET', '/organisations/current', undefined, auth)).json['branches'] as Json[])[0]['id'] as string;
+    const today = todayInIndia();
+    const make = async (body: Json) => {
+      const made = await call('POST', '/catalogue/products', body, auth);
+      expect(made.status).toBe(201);
+      return (made.json['variant'] as Json)['id'] as string;
+    };
+    const rice = await make({ name: 'Ponni Rice', name_ta: 'பொன்னி அரிசி', unit: 'kg', tax_class: '5%', selling_price: 62.5, cost_price: 50, is_loose: true, category: 'Grocery' });
+    const sugar = await make({ name: 'Sugar', name_ta: 'சர்க்கரை', unit: 'kg', tax_class: '5%', selling_price: 44, cost_price: 40, is_loose: true, category: 'Grocery' });
+    const soap = await make({ name: 'Bath Soap 100 g', tax_class: '18%', selling_price: 30, category: 'Household' });
+    const milk = await make({ name: 'Milk 500 ml', tax_class: 'NIL', selling_price: 30, cost_price: 20, category: 'Dairy', track_batches: true });
+    const grocery = (((await call('GET', '/catalogue/categories', undefined, auth)).json as unknown as Json[]).find((c) => c['name'] === 'Grocery') as Json)['id'] as string;
+    const adjust = (body: Json, headers = auth) => call('POST', '/inventory/adjustments', { branchId, ...body }, headers);
+    for (const [variantId, quantity] of [[rice, 25], [sugar, 10], [soap, 12]] as const) expect((await adjust({ variantId, reason: 'opening', quantity })).status).toBe(201);
+    expect((await adjust({ variantId: milk, reason: 'opening', quantity: 6, batch: { batchNo: 'M1', expiryDate: addDays(today, 5) } })).status).toBe(201);
+    expect((await adjust({ variantId: milk, reason: 'opening', quantity: 10, batch: { batchNo: 'M2', expiryDate: addDays(today, 40) } })).status).toBe(201);
+    const onHand = async (variantId: string) => ((await call('GET', `/inventory/levels?branchId=${branchId}`, undefined, auth)).json as unknown as Json[]).find((r) => r['variantId'] === variantId)?.['onHand'];
+    const ledger = async (variantId: string) => (await call('GET', `/inventory/movements?variantId=${variantId}&branchId=${branchId}`, undefined, auth)).json as unknown as Json[];
+
+    // People: one who counts, one who answers for the books, and the owner who posts.
+    expect((await call('POST', '/users', { name: 'Devi', phone: `9${suffix}6`, role: 'staff' }, auth)).status).toBe(201);
+    expect((await call('POST', '/users', { name: 'Raman', phone: `9${suffix}7`, role: 'accountant' }, auth)).status).toBe(201);
+    const staff = { authorization: `Bearer ${(await signIn(`9${suffix}6`)).token}`, 'x-org-id': orgId };
+    const accountant = { authorization: `Bearer ${(await signIn(`9${suffix}7`)).token}`, 'x-org-id': orgId };
+
+    const start = (body: Json, headers = auth) => call('POST', '/inventory/counts', { branchId, ...body }, headers);
+    const sheet = (id: string, extra = '', headers = auth) => call('GET', `/inventory/counts/${id}${extra}`, undefined, headers);
+    const write = (id: string, body: Json, headers = auth) => call('PUT', `/inventory/counts/${id}/lines`, body, headers);
+    const part = (item: Json, key = 'item') => (item['parts'] as Json[]).find((p) => (p['batchNo'] ?? p['part']) === key) as Json;
+    const itemOf = async (id: string, variantId: string, headers = auth) => (((await sheet(id, '', headers)).json['items'] as Json[]).find((i) => i['variantId'] === variantId) as Json);
+
+    // ---- starting a count: who may, what of, and one at a time ----
+    expect((await start({}, staff)).status).toBe(403);
+    expect(((await call('POST', '/inventory/counts', { branchId: 'here' }, auth)).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['branchId']);
+    expect(((await start({ categoryId: 'grocery' })).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['categoryId']);
+    expect(((await start({ name: 'x'.repeat(81) })).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['name']);
+    expect((await start({ categoryId: orgId })).json['code']).toBe('CATEGORY_NOT_FOUND');
+    const first = await start({ name: 'Grocery shelf', categoryId: grocery });
+    expect(first.status).toBe(201);
+    const c1 = first.json['id'] as string;
+    expect(first.json).toMatchObject({ countNo: 1, name: 'Grocery shelf', status: 'open', category: { id: grocery, name: 'Grocery' }, counted: 0, differences: 0, closedAt: null, progress: { items: 2, itemsCounted: 0 }, can: { enter: true, review: true, post: true }, more: false });
+    // The sheet asks for every item the count covers, in name order, each as a whole.
+    expect((first.json['items'] as Json[]).map((i) => [i['name'], (i['parts'] as Json[]).map((p) => [p['part'], p['lineId'], p['countedQty'], p['bookQty']])])).toEqual([
+      ['Ponni Rice', [['item', null, null, null]]],
+      ['Sugar', [['item', null, null, null]]],
+    ]);
+    expect((await start({})).json).toMatchObject({ code: 'COUNT_OPEN', countId: c1, countNo: 1 });
+    expect(((await call('GET', `/inventory/counts?branchId=${branchId}`, undefined, auth)).json as unknown as Json[]).map((c) => [c['countNo'], c['status'], c['counted']])).toEqual([[1, 'open', 0]]);
+
+    // ---- writing down what is on the shelf: the person counting is not shown what the records say ----
+    expect((await sheet(c1, '', staff)).json).toMatchObject({ can: { enter: true, review: false, post: false }, summary: null, differences: null });
+    const counted = await write(c1, { variantId: rice, countedQty: 24.5 }, staff);
+    expect(counted.status).toBe(200);
+    expect(part(counted.json)).toMatchObject({ part: 'item', countedQty: 24.5, countedText: '24.5', countedBy: 'Devi', bookQty: null, difference: null, movedSince: null, outdated: null });
+    const riceLine = part(counted.json)['lineId'] as string;
+    // The reviewer sees both figures and what posting would write.
+    expect(part(await itemOf(c1, rice))).toMatchObject({ lineId: riceLine, countedQty: 24.5, bookQty: 25, bookText: '25', difference: -0.5, differenceText: '−0.5', movedSince: 0, outdated: false });
+    expect((await sheet(c1)).json).toMatchObject({ counted: 1, differences: 1, progress: { items: 2, itemsCounted: 1 }, summary: { counted: 1, differences: 1, more: 0, less: 1, valueMore: 0, valueLess: 25, unvalued: 0 } });
+    // The accountant reads the differences and writes nothing.
+    expect((await sheet(c1, '', accountant)).json).toMatchObject({ can: { enter: false, review: true, post: false }, differences: 1 });
+    expect((await write(c1, { variantId: sugar, countedQty: 10 }, accountant)).status).toBe(403);
+
+    // What cannot be written down.
+    const refused = async (body: Json) => (await write(c1, body)).json;
+    expect(((await refused({ variantId: rice })) ['errors'] as Json[]).map((e) => e['field'])).toEqual(['countedQty']);
+    expect(((await refused({ variantId: rice, countedQty: -1 }))['errors'] as Json[]).map((e) => e['field'])).toEqual(['countedQty']);
+    expect(((await refused({ variantId: 'rice', countedQty: 1 }))['errors'] as Json[]).map((e) => e['field'])).toEqual(['variantId']);
+    expect(await refused({ variantId: rice, countedQty: 1.2345 })).toMatchObject({ code: 'COUNT_DECIMALS', decimals: 3 });
+    expect((await refused({ variantId: soap, countedQty: 12 }))['code']).toBe('NOT_IN_COUNT'); // another category
+    expect((await refused({ variantId: orgId, countedQty: 1 }))['code']).toBe('PRODUCT_NOT_FOUND');
+    expect((await refused({ variantId: rice, countedQty: 1, batchId: 'none' }))['code']).toBe('COUNT_WHOLE_ITEM'); // not kept by batch: counted as a whole
+    expect(part(await itemOf(c1, rice))).toMatchObject({ countedQty: 24.5 }); // none of the refusals changed the line
+
+    // ---- the shop goes on while the count is open ----
+    // Goods really arrive after the rice was counted: the count stays right, and the reviewer is told how much has moved.
+    const supplier = await call('POST', '/purchases/suppliers', { name: 'Local Mill' }, auth);
+    const bill = await call('POST', '/purchases/bills', { branchId, supplierId: supplier.json['id'], supplierInvoiceNo: 'LM-1', billDate: today, lines: [{ variantId: rice, qty: 10, unitCost: 50 }] }, auth);
+    expect(bill.status).toBe(201);
+    expect(part(await itemOf(c1, rice))).toMatchObject({ bookQty: 25, difference: -0.5, movedSince: 10, outdated: false });
+    // Counting a part again replaces what was written: the same line, the figure of this moment.
+    const again = await write(c1, { variantId: rice, countedQty: 34 }, staff);
+    expect(part(again.json)['lineId']).toBe(riceLine);
+    expect(part(await itemOf(c1, rice))).toMatchObject({ countedQty: 34, bookQty: 35, difference: -1, movedSince: 0, countedBy: 'Devi' });
+    // A figure put right by hand after it was counted makes that count out of date: posting would correct it twice.
+    expect((await write(c1, { variantId: sugar, countedQty: 9 }, staff)).status).toBe(200);
+    expect((await adjust({ variantId: sugar, reason: 'wastage', quantity: 1, note: 'Torn bag' })).status).toBe(201);
+    expect(part(await itemOf(c1, sugar))).toMatchObject({ countedQty: 9, bookQty: 10, difference: -1, movedSince: -1, outdated: true });
+    const stale = await call('POST', `/inventory/counts/${c1}/post`, undefined, auth);
+    expect(stale.status).toBe(409);
+    expect(stale.json['code']).toBe('COUNT_OUTDATED');
+    expect((stale.json['lines'] as Json[]).map((l) => [l['name'], l['nameTa'], l['part']])).toEqual([['Sugar', 'சர்க்கரை', 'item']]);
+    expect(await onHand(rice)).toBe(35); // nothing was posted, not even the rice
+    // A line can be taken back, and written again.
+    const sugarLine = part(await itemOf(c1, sugar))['lineId'] as string;
+    const taken = await call('DELETE', `/inventory/counts/${c1}/lines/${sugarLine}`, undefined, staff);
+    expect(taken.status).toBe(200);
+    expect(part(taken.json)).toMatchObject({ lineId: null, countedQty: null });
+    expect((await sheet(c1)).json).toMatchObject({ counted: 1, progress: { items: 2, itemsCounted: 1 } });
+    expect((await call('DELETE', `/inventory/counts/${c1}/lines/${sugarLine}`, undefined, staff)).json['code']).toBe('COUNT_LINE_NOT_FOUND');
+    expect((await write(c1, { variantId: sugar, countedQty: 8.5 }, staff)).status).toBe(200);
+    expect(part(await itemOf(c1, sugar))).toMatchObject({ bookQty: 9, difference: -0.5, outdated: false });
+
+    // ---- posting: once, by someone who answers for stock, every difference a ledger row that points at its line ----
+    expect((await call('POST', `/inventory/counts/${c1}/post`, undefined, staff)).status).toBe(403);
+    expect((await call('POST', `/inventory/counts/${c1}/post`, undefined, accountant)).status).toBe(403);
+    expect((await call('POST', `/inventory/counts/${c1}/cancel`, { reason: 'Not mine to cancel' }, staff)).status).toBe(403);
+    const posted = await call('POST', `/inventory/counts/${c1}/post`, undefined, auth);
+    expect(posted.status).toBe(200);
+    expect(posted.json).toMatchObject({ status: 'posted', closedBy: 'Senthil', closeReason: null, counted: 2, differences: 2, can: { enter: false, review: true, post: false }, summary: { less: 2, valueLess: 70 } });
+    expect(posted.json['closedAt']).toBeTruthy();
+    expect(await onHand(rice)).toBe(34);
+    expect(await onHand(sugar)).toBe(8.5);
+    expect((await ledger(rice))[0]).toMatchObject({ reason: 'count', qtyText: '−1', refType: 'stock_count_line', countNo: 1, batchNo: null, by: 'Senthil' });
+    expect((await ledger(sugar)).map((m) => [m['reason'], m['qtyText'], m['countNo']])).toEqual([['count', '−0.5', 1], ['wastage', '−1', null], ['opening', '+10', null]]);
+    // A posted count shows what was written down, and nothing more can be written on it.
+    expect(((await sheet(c1)).json['items'] as Json[]).map((i) => [i['name'], part(i)['difference']])).toEqual([['Ponni Rice', -1], ['Sugar', -0.5]]);
+    expect((await write(c1, { variantId: rice, countedQty: 30 })).json).toMatchObject({ code: 'COUNT_CLOSED', status: 'posted' });
+    expect((await call('DELETE', `/inventory/counts/${c1}/lines/${riceLine}`, undefined, auth)).json['code']).toBe('COUNT_CLOSED');
+    expect((await call('POST', `/inventory/counts/${c1}/post`, undefined, auth)).json['code']).toBe('COUNT_CLOSED');
+    expect((await call('POST', `/inventory/counts/${c1}/cancel`, { reason: 'Too late' }, auth)).json['code']).toBe('COUNT_CLOSED');
+    expect(await onHand(rice)).toBe(34);
+
+    // ---- a count of everything, with an item kept by batch ----
+    const second = await start({});
+    expect(second.json).toMatchObject({ countNo: 2, name: null, category: null, progress: { items: 4, itemsCounted: 0 } });
+    const c2 = second.json['id'] as string;
+    // Kept by batch: counted batch by batch, first-expiring first; with no stock outside its batches, that is all there is to count.
+    const milkItem = await itemOf(c2, milk);
+    expect(milkItem['trackBatches']).toBe(true);
+    expect((milkItem['parts'] as Json[]).map((p) => [p['part'], p['batchNo'], p['expiryDate']])).toEqual([['batch', 'M1', addDays(today, 5)], ['batch', 'M2', addDays(today, 40)]]);
+    const m1 = part(milkItem, 'M1')['batchId'] as string;
+    expect((await write(c2, { variantId: milk, countedQty: 16 })).json['code']).toBe('BATCH_REQUIRED');
+    expect((await write(c2, { variantId: milk, countedQty: 1, batchId: orgId })).json['code']).toBe('BATCH_NOT_FOUND');
+    expect(((await write(c2, { variantId: milk, countedQty: 1, batchId: m1, batch: { batchNo: 'M9' } })).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['batch']);
+    expect(((await write(c2, { variantId: milk, countedQty: 1, batch: { batchNo: '', expiryDate: 'soon' } })).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['batch.batchNo', 'batch.expiryDate']);
+    expect((await write(c2, { variantId: milk, countedQty: 1.5, batchId: m1 })).json).toMatchObject({ code: 'COUNT_DECIMALS', decimals: 0 });
+    expect((await write(c2, { variantId: milk, countedQty: 5, batchId: m1 }, staff)).status).toBe(200);
+    // A batch found on the shelf that the records never had is written down with its number and date.
+    const found = await write(c2, { variantId: milk, countedQty: 2, batch: { batchNo: 'M3', expiryDate: addDays(today, 20) } }, staff);
+    expect((found.json['parts'] as Json[]).map((p) => [p['batchNo'], p['countedQty']])).toEqual([['M1', 5], ['M3', 2], ['M2', null]]);
+    // The stock without a batch can be counted too: here there is none, and that is what is written.
+    expect((await write(c2, { variantId: milk, countedQty: 0, batchId: 'none' }, staff)).status).toBe(200);
+    expect(((await itemOf(c2, milk))['parts'] as Json[]).map((p) => [p['part'], p['batchNo'], p['countedQty'], p['bookQty'], p['difference']])).toEqual([
+      ['batch', 'M1', 5, 6, -1],
+      ['batch', 'M3', 2, 0, 2],
+      ['batch', 'M2', null, null, null],
+      ['none', null, 0, 0, 0],
+    ]);
+    // One soap short. Six more arrive before the count is posted: what is posted is the one that was missing,
+    // not "eleven", so the six that came in afterwards are still there.
+    expect((await write(c2, { variantId: soap, countedQty: 11 }, staff)).status).toBe(200);
+    expect((await call('POST', '/purchases/bills', { branchId, supplierId: supplier.json['id'], supplierInvoiceNo: 'LM-2', billDate: today, lines: [{ variantId: soap, qty: 6, unitCost: 20 }] }, auth)).status).toBe(201);
+    expect(part(await itemOf(c2, soap))).toMatchObject({ countedQty: 11, bookQty: 12, difference: -1, movedSince: 6, outdated: false });
+    // Finding one's way on a long sheet.
+    const names = async (extra: string) => ((await sheet(c2, extra)).json['items'] as Json[]).map((i) => i['name']);
+    expect(await names('?q=milk')).toEqual(['Milk 500 ml']);
+    expect(await names('?q=அரிசி')).toEqual(['Ponni Rice']);
+    expect(await names('?show=counted')).toEqual(['Bath Soap 100 g', 'Milk 500 ml']);
+    expect(await names('?show=uncounted')).toEqual(['Ponni Rice', 'Sugar']);
+    expect(await names('?show=differences')).toEqual(['Bath Soap 100 g', 'Milk 500 ml']);
+    expect(((await sheet(c2, '?show=differences', staff)).json['items'] as Json[]).length).toBe(4); // who may not review is not told which differ
+    expect((await sheet(c2, '?limit=1')).json).toMatchObject({ more: true, progress: { items: 4, itemsCounted: 2 } });
+
+    // A shop that blocks negative stock cannot post a count that the goods gone since would take below zero.
+    expect((await call('PUT', '/settings/inventory.negative_stock', { value: 'block' }, auth)).status).toBe(200);
+    expect((await write(c2, { variantId: rice, countedQty: 2 }, staff)).status).toBe(200); // 32 short, says the count
+    const billLine = ((bill.json['lines'] as Json[])[0] as Json)['id'] as string;
+    expect((await call('POST', `/purchases/bills/${bill.json['id']}/returns`, { lines: [{ lineId: billLine, qty: 10 }] }, auth)).status).toBe(201); // ten really go back
+    expect(part(await itemOf(c2, rice))).toMatchObject({ bookQty: 34, difference: -32, movedSince: -10, outdated: false }); // goods that left do not make it out of date
+    const below = await call('POST', `/inventory/counts/${c2}/post`, undefined, auth);
+    expect(below.json).toMatchObject({ code: 'NEGATIVE_STOCK' });
+    expect(below.json['items']).toEqual([{ variantId: rice, name: 'Ponni Rice', nameTa: 'பொன்னி அரிசி', onHand: 24, after: -8 }]);
+    expect(await onHand(milk)).toBe(16); // all of it or none of it
+    expect((await write(c2, { variantId: rice, countedQty: 24 }, staff)).status).toBe(200);
+
+    // Two people press "post" at the same moment: it is posted once.
+    const both = await Promise.all([1, 2].map(() => call('POST', `/inventory/counts/${c2}/post`, undefined, auth)));
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(both.find((r) => r.status === 409)?.json['code']).toBe('COUNT_CLOSED');
+    expect(await onHand(milk)).toBe(17);
+    expect(await onHand(rice)).toBe(24);
+    expect(await onHand(soap)).toBe(17); // twelve, less the one missing, plus the six that came after the count
+    // The ledger has a row for each difference, on its batch, and none where the count agreed with the records.
+    expect((await ledger(milk)).map((m) => [m['reason'], m['qtyText'], m['batchNo'], m['countNo']])).toEqual([
+      ['count', '+2', 'M3', 2],
+      ['count', '−1', 'M1', 2],
+      ['opening', '+10', 'M2', null],
+      ['opening', '+6', 'M1', null],
+    ]);
+    expect((await ledger(soap)).map((m) => [m['reason'], m['qtyText'], m['countNo']])).toEqual([['count', '−1', 2], ['purchase', '+6', null], ['opening', '+12', null]]);
+    expect((await ledger(rice)).filter((m) => m['countNo'] === 2)).toEqual([]);
+    const byBatch = (await call('GET', `/inventory/batches?variantId=${milk}&branchId=${branchId}`, undefined, auth)).json;
+    expect((byBatch['batches'] as Json[]).map((b) => [b['batchNo'], b['onHand']])).toEqual([['M1', 5], ['M3', 2], ['M2', 10]]);
+    expect(byBatch['withoutBatch']).toBe(0);
+
+    // ---- giving a count up: nothing is posted, and it stays on record with the reason ----
+    const third = await start({ name: 'Half done' });
+    const c3 = third.json['id'] as string;
+    expect((await write(c3, { variantId: soap, countedQty: 3 }, staff)).status).toBe(200);
+    expect(((await call('POST', `/inventory/counts/${c3}/cancel`, { reason: 'x' }, auth)).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['reason']);
+    const cancelled = await call('POST', `/inventory/counts/${c3}/cancel`, { reason: 'Shop was too busy' }, auth);
+    expect(cancelled.json).toMatchObject({ status: 'cancelled', closeReason: 'Shop was too busy', countNo: 3, can: { enter: false, post: false } });
+    expect(await onHand(soap)).toBe(17);
+    expect((await write(c3, { variantId: soap, countedQty: 4 })).json['code']).toBe('COUNT_CLOSED');
+    expect(((await call('GET', '/inventory/counts', undefined, auth)).json as unknown as Json[]).map((c) => [c['countNo'], c['status'], c['counted'], c['differences']])).toEqual([[3, 'cancelled', 1, 1], [2, 'posted', 5, 3], [1, 'posted', 2, 2]]);
+    expect(((await call('GET', '/inventory/counts', undefined, staff)).json as unknown as Json[]).map((c) => c['differences'])).toEqual([null, null, null]);
+    expect((await start({})).json['countNo']).toBe(4); // a cancelled count keeps its number
+
+    // ---- another shop sees none of it; the database keeps a closed count closed; every step is in the audit log ----
+    const other = await signIn(`9${suffix}8`);
+    const authOther = { authorization: `Bearer ${other.token}` };
+    expect((await call('POST', '/organisations', { legalName: 'Corner Stores', tradeName: 'Corner Stores', gstScheme: 'unregistered' }, authOther)).status).toBe(201);
+    expect((await sheet(c2, '', authOther)).json['code']).toBe('COUNT_NOT_FOUND');
+    expect((await write(c2, { variantId: rice, countedQty: 1 }, authOther)).json['code']).toBe('COUNT_NOT_FOUND');
+    expect((await call('POST', `/inventory/counts/${c2}/post`, undefined, authOther)).json['code']).toBe('COUNT_NOT_FOUND');
+    expect(((await call('GET', '/inventory/counts', undefined, authOther)).json as unknown as Json[]).length).toBe(0);
+    const handle = createDb(process.env['DATABASE_URL'] as string, { max: 1 });
+    try {
+      const inOrg = <T>(run: Parameters<typeof withTenant<T>>[2]) => withTenant(handle.db, { orgId }, run);
+      await expect(inOrg((tx) => tx.execute(sql`UPDATE inventory.stock_count SET name = 'Changed afterwards' WHERE id = ${c1}`))).rejects.toThrow();
+      await expect(inOrg((tx) => tx.execute(sql`UPDATE inventory.stock_count SET status = 'open', closed_at = NULL, closed_by = NULL WHERE id = ${c3}`))).rejects.toThrow();
+      await expect(inOrg((tx) => tx.execute(sql`DELETE FROM inventory.stock_count WHERE id = ${c3}`))).rejects.toThrow();
+      await expect(inOrg((tx) => tx.execute(sql`UPDATE inventory.stock_count_line SET counted_qty = 30 WHERE id = ${riceLine}`))).rejects.toThrow();
+      await expect(inOrg((tx) => tx.execute(sql`DELETE FROM inventory.stock_count_line WHERE id = ${riceLine}`))).rejects.toThrow();
+      await expect(
+        inOrg((tx) => tx.execute(sql`INSERT INTO inventory.stock_count_line (org_id, count_id, variant_id, part, unit_id, counted_qty, book_qty) SELECT org_id, count_id, ${soap}, 'item', unit_id, 1, 1 FROM inventory.stock_count_line WHERE id = ${riceLine}`)),
+      ).rejects.toThrow();
+      // While a count is open, what it covers cannot be changed either.
+      const openNow = (await inOrg((tx) => tx.execute(sql`SELECT id FROM inventory.stock_count WHERE status = 'open'`))).rows[0]['id'] as string;
+      await expect(inOrg((tx) => tx.execute(sql`UPDATE inventory.stock_count SET category_id = ${grocery} WHERE id = ${openNow}`))).rejects.toThrow();
+      const keys = (await inOrg((tx) => tx.select({ entity: auditLog.entity, action: auditLog.action }).from(auditLog).where(eq(auditLog.orgId, orgId)))).map((r) => `${r.entity}:${r.action}`);
+      for (const key of ['stock_count:start', 'stock_count:post', 'stock_count:cancel']) expect(keys).toContain(key);
+      // After two counts, a purchase, a return and entries by hand: the ledger and both figures agree, item by item and batch by batch.
+      const itemDrift = await inOrg((tx) =>
+        tx.execute(sql`SELECT variant_id FROM inventory.stock_snapshot s FULL JOIN (SELECT location_id, variant_id, sum(qty_delta) AS total FROM inventory.stock_movement GROUP BY 1, 2) m USING (location_id, variant_id) WHERE coalesce(m.total, 0) IS DISTINCT FROM s.qty_on_hand`),
+      );
+      expect(itemDrift.rows).toEqual([]);
+      const batchDrift = await inOrg((tx) =>
+        tx.execute(sql`SELECT batch_id FROM (SELECT location_id, batch_id, sum(qty_delta) AS total FROM inventory.stock_movement WHERE batch_id IS NOT NULL GROUP BY 1, 2) m FULL JOIN inventory.batch_stock b USING (location_id, batch_id) WHERE m.total IS DISTINCT FROM b.qty_on_hand`),
+      );
+      expect(batchDrift.rows).toEqual([]);
+      // Every row a count wrote points at a line of that count (AC-INV-007).
+      const orphans = await inOrg((tx) =>
+        tx.execute(sql`SELECT m.id FROM inventory.stock_movement m LEFT JOIN inventory.stock_count_line l ON l.id = m.ref_id WHERE m.ref_type = 'stock_count_line' AND (l.id IS NULL OR m.qty_delta <> l.counted_qty - l.book_qty)`),
+      );
+      expect(orphans.rows).toEqual([]);
     } finally {
       await handle.close();
     }

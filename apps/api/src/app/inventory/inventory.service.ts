@@ -14,6 +14,8 @@ import {
   location,
   planAdjustment,
   planFefo,
+  stockCount,
+  stockCountLine,
   stockMovement,
   stockSnapshot,
   todayInIndia,
@@ -87,6 +89,8 @@ export interface MovementRow {
   refType: string | null;
   batchId: string | null;
   batchNo: string | null;
+  /** The number of the stock count this row was posted by, when it was (ADR-018). */
+  countNo: number | null;
   by: string | null;
   createdAt: Date;
 }
@@ -271,11 +275,13 @@ export class InventoryService {
     const take = Math.min(Math.max(Number(limit) || 50, 1), 500);
     return withTenant(this.handle.db, ctx, async (tx) => {
       const rows = await tx
-        .select({ m: stockMovement, by: user.name, decimals: unit.decimals, batchNo: batch.batchNo })
+        .select({ m: stockMovement, by: user.name, decimals: unit.decimals, batchNo: batch.batchNo, countNo: stockCount.countNo })
         .from(stockMovement)
         .innerJoin(unit, eq(unit.id, stockMovement.unitId))
         .leftJoin(user, eq(user.id, stockMovement.createdBy))
         .leftJoin(batch, eq(batch.id, stockMovement.batchId))
+        .leftJoin(stockCountLine, and(eq(stockMovement.refType, 'stock_count_line'), eq(stockCountLine.id, stockMovement.refId)))
+        .leftJoin(stockCount, eq(stockCount.id, stockCountLine.countId))
         .where(
           and(
             eq(stockMovement.orgId, ctx.orgId),
@@ -287,7 +293,7 @@ export class InventoryService {
         // Rows written in one step carry the same time: their ids, which grow with time, keep the order steady.
         .orderBy(desc(stockMovement.createdAt), desc(stockMovement.id))
         .limit(take);
-      return rows.map(({ m, by, decimals, batchNo }) => ({
+      return rows.map(({ m, by, decimals, batchNo, countNo }) => ({
         id: m.id,
         reason: m.reason,
         qtyDelta: Number(m.qtyDelta),
@@ -296,6 +302,7 @@ export class InventoryService {
         refType: m.refType,
         batchId: m.batchId,
         batchNo,
+        countNo,
         by,
         createdAt: m.createdAt,
       }));

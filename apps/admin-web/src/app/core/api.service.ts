@@ -44,6 +44,10 @@ export class ApiService {
     return this.run(firstValueFrom(this.http.put<T>(this.base + path, body, { withCredentials: true })));
   }
 
+  delete<T>(path: string): Promise<T> {
+    return this.run(firstValueFrom(this.http.delete<T>(this.base + path, { withCredentials: true })));
+  }
+
   private async run<T>(request: Promise<T>): Promise<T> {
     try {
       return await request;
