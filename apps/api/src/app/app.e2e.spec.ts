@@ -2404,6 +2404,32 @@ describe.skipIf(!hasDb)('API end to end', () => {
     expect(await refused(scan('2100007212555'))).toEqual([422, 'QUANTITY_NOT_IN_UNIT']);
     // The SKU, as a label in Code 128 would carry it.
     expect(await reading('soap-100')).toEqual([200, 'sku', 'Bath Soap 100 g', 1, 30]);
+    // ---- the QR code of one of the shop's own labels (ADR-022): the item's code and what else the label says ----
+    const label = async (code: string, headers: Headers = auth) => {
+      const r = await scan(code, headers);
+      return [r.status, r.json['how'], (r.json['product'] as Json | undefined)?.['name'], r.json['quantity'], r.json['price'], r.json['priceNow']];
+    };
+    // A quarter kilogram of sugar at ₹48 a kilogram, by the number the shop gave it; two soaps, by SKU in any case.
+    expect(await label('W1*0400000000015*Q0.25*P12.00')).toEqual([200, 'label', 'Sugar', 0.25, 12, 12]);
+    expect(await label('W1*soap-100*Q2')).toEqual([200, 'label', 'Bath Soap 100 g', 2, 60, 60]);
+    // The label says what the buyer was told; what it would cost today is told beside it.
+    expect(await label('W1*0400000000015*Q0.25*P11.00')).toEqual([200, 'label', 'Sugar', 0.25, 11, 12]);
+    // A batch and its dates are passed on as the label names them.
+    const dated = await scan('W1*SOAP-100*BLot 42*E270131*D261230');
+    expect([dated.status, dated.json['quantity'], dated.json['price'], dated.json['batchNo'], dated.json['expiryDate'], dated.json['packedOn']]).toEqual([200, 1, 30, 'Lot 42', '2027-01-31', '2026-12-30']);
+    // Without them the answer does not make any up.
+    expect(Object.keys((await scan('W1*SOAP-100*Q2')).json).sort()).toEqual(['code', 'how', 'price', 'priceNow', 'product', 'quantity']);
+    // Half a soap is not sold; a label of nobody's item, and one that does not hold together, are said plainly.
+    expect(await refused(scan('W1*SOAP-100*Q0.5'))).toEqual([422, 'QUANTITY_NOT_IN_UNIT']);
+    const nobody = await scan('W1*NOPE-1*Q1');
+    expect([nobody.status, nobody.json['code'], nobody.json['item']]).toEqual([404, 'CODE_NOT_KNOWN', 'NOPE-1']);
+    expect(await refused(scan('W1*SOAP-100*Q1.2345'))).toEqual([422, 'LABEL_NOT_READ']);
+    expect(await refused(scan('W1*'))).toEqual([422, 'LABEL_NOT_READ']);
+    expect(fields(await scan('W1*SOAP-100*B' + 'x'.repeat(200)))).toEqual([['code', 'CODE_NEEDED']]);
+    expect(await label('W1*0400000000015*Q0.25*P12.00', mani)).toEqual([200, 'label', 'Sugar', 0.25, 12, 12]);
+    // The search box finds the item a label names.
+    const named = (await call('GET', `/catalogue/products?q=${encodeURIComponent('W1*0400000000015*Q0.25*P12.00')}`, undefined, auth)).json as unknown as Json[];
+    expect(named.map((f) => f['name'])).toEqual(['Sugar']);
     expect(await refused(scan('8901030895487'))).toEqual([404, 'CODE_NOT_KNOWN']);
     expect(fields(await scan(''))).toEqual([['code', 'CODE_NEEDED']]);
     expect(fields(await scan('9'.repeat(65)))).toEqual([['code', 'CODE_NEEDED']]);
@@ -2455,6 +2481,8 @@ describe.skipIf(!hasDb)('API end to end', () => {
     expect((await scheme(otherAuth)).json['itemsNumbered']).toBe(0);
     const theirs = await make({ name: 'Salt', tax_class: 'NIL', selling_price: 20 }, otherAuth);
     expect((await give(theirs, otherAuth)).json['barcodes']).toEqual(['0400000000015']);
+    // The same label text means the other shop's own item there: a label, like a number, is one shop's.
+    expect(await label('W1*0400000000015*Q2', otherAuth)).toEqual([200, 'label', 'Salt', 2, 40, 40]);
 
     // ---- what the database refuses whoever writes it ------------------------------------------------
     const handle = createDb(process.env['DATABASE_URL'] as string, { max: 1 });

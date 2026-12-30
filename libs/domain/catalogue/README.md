@@ -19,8 +19,14 @@ barcodes (Database-Design §catalog; WSO-025, WSO-042; ADR-021).
     what a weighed barcode means for an item in quantity and price.
   - `symbol.ts`: the bars of EAN-13, EAN-8 and Code 128, with the quiet zones a
     scanner needs. The Code 128 patterns are table 5-25 of the standard.
+  - `qr.ts`: a QR code as modules, versions 1 to 6 at error correction level M,
+    in numeric, alphanumeric or byte writing (ADR-022).
+  - `label-code.ts`: what the QR code of one of the shop's labels says
+    (`W1*item*Q…*P…`), written and read.
 
 Run `nx test catalogue` for the unit tests. The bars are checked by handing a
 picture of each symbol to a decoder written by other people (`zxing-wasm`, a
 development dependency): a wrong pattern shows as a symbol that reads as
-something else.
+something else. A decoder repairs small faults, so the QR code's format
+information, the place of its codewords and the scoring of its masks are also
+tested directly, against the standard's tables and by hand.

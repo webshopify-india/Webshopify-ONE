@@ -126,13 +126,21 @@ export class CatalogueService {
    * finds the item it was printed for.
    */
   async searchProducts(ctx: TenantContext, query: string | undefined, limit = 50): Promise<ProductView[]> {
-    const q = (query ?? '').trim().replace(/[%_]/g, '');
+    const typed = (query ?? '').trim();
+    const q = typed.replace(/[%_]/g, '');
     const take = Math.min(Math.max(Number(limit) || 50, 1), 200);
     return withTenant(this.handle.db, ctx, async (tx) => {
       let weighed: SQL | undefined;
       if (/^\d{13}$/.test(q)) {
         const reading = readScan(await this.schemeIn(tx, ctx.orgId), q);
         if (reading.kind === 'weighed') weighed = eq(variant.scaleCode, reading.scaleCode);
+      } else if (typed.startsWith('W1*')) {
+        // The QR code of one of the shop's labels: the item it names, by barcode or by SKU.
+        const reading = readScan(await this.schemeIn(tx, ctx.orgId), typed);
+        if (reading.kind === 'label') {
+          const named = reading.facts.item;
+          weighed = or(exists(tx.select({ one: sql`1` }).from(barcode).where(and(eq(barcode.variantId, variant.id), eq(barcode.code, named)))), sql`upper(${variant.sku}) = ${named.toUpperCase()}`);
+        }
       }
       const match = q
         ? or(

@@ -32,14 +32,23 @@ export interface SchemeView {
 }
 
 export interface ScanView {
-  /** How the item was found: by a barcode it holds, by one of the shop's weight or price barcodes, or by its SKU. */
-  how: 'barcode' | 'weighed' | 'sku';
+  /**
+   * How the item was found: by a barcode it holds, by one of the shop's weight or price barcodes, by its SKU, or by
+   * the QR code of one of the shop's own labels.
+   */
+  how: 'barcode' | 'weighed' | 'sku' | 'label';
   code: string;
   product: ProductView;
-  /** How much of it: one, or what the barcode carries. */
+  /** How much of it: one, or what the code carries. */
   quantity: number;
-  /** For how much: the item's price for that quantity, or the price the barcode carries. */
+  /** For how much: the item's price for that quantity, or the price the code carries. */
   price: number;
+  /** For a label: what that quantity costs at the item's price today, which may no longer be what the label says. */
+  priceNow?: number;
+  /** For a label: the batch and the dates it names, as it names them; they are not looked up here. */
+  batchNo?: string;
+  expiryDate?: string;
+  packedOn?: string;
 }
 
 const invalid = (errors: Array<{ field: string; message: string; code?: string }>) => new BadRequestException({ message: 'Validation failed', errors });
@@ -192,9 +201,13 @@ export class BarcodesService {
    * barcodes, then a SKU. Open to every member and counter.
    */
   async scan(ctx: TenantContext, scanned: string | undefined): Promise<ScanView> {
-    const text = (scanned ?? '').replace(/\s/g, '');
-    if (text.length === 0 || text.length > 64) throw invalid([{ field: 'code', message: 'A code of 1 to 64 characters', code: 'CODE_NEEDED' }]);
+    const raw = (scanned ?? '').trim();
+    // A label's QR code says more than a barcode and may hold a space; anything else is a code of 64 characters at most.
+    const isLabel = raw.startsWith('W1*');
+    const text = isLabel ? raw : raw.replace(/\s/g, '');
+    if (text.length === 0 || text.length > (isLabel ? 200 : 64)) throw invalid([{ field: 'code', message: 'A code of 1 to 64 characters', code: 'CODE_NEEDED' }]);
     return withTenant(this.handle.db, ctx, async (tx) => {
+      if (isLabel) return this.scanLabel(tx, ctx.orgId, text);
       const held = await this.catalogue.productsIn(tx, ctx.orgId, sql`EXISTS (SELECT 1 FROM ${barcode} WHERE ${barcode.variantId} = ${variant.id} AND ${barcode.code} = ${text})`);
       if (held.length > 0) return { how: 'barcode', code: text, product: held[0], quantity: 1, price: held[0].variant.sellingPrice };
 
@@ -217,6 +230,32 @@ export class BarcodesService {
       if (bySku.length > 0) return { how: 'sku', code: text, product: bySku[0], quantity: 1, price: bySku[0].variant.sellingPrice };
       throw new NotFoundException({ message: 'No item has this code', code: 'CODE_NOT_KNOWN' });
     });
+  }
+
+  /** One of the shop's own labels: the item by the code the label names, and what else the label says. */
+  private async scanLabel(tx: Tx, orgId: string, text: string): Promise<ScanView> {
+    const reading = readScan(await this.catalogue.schemeIn(tx, orgId), text);
+    if (reading.kind !== 'label') throw new UnprocessableEntityException({ message: 'This label did not read cleanly: scan it again', code: 'LABEL_NOT_READ' });
+    const { facts } = reading;
+    const [byBarcode] = await this.catalogue.productsIn(tx, orgId, sql`EXISTS (SELECT 1 FROM ${barcode} WHERE ${barcode.variantId} = ${variant.id} AND ${barcode.code} = ${facts.item})`);
+    const [item] = byBarcode ? [byBarcode] : await this.catalogue.productsIn(tx, orgId, sql`upper(${variant.sku}) = ${facts.item.toUpperCase()}`);
+    if (!item) throw new NotFoundException({ message: 'No item has the code this label names', code: 'CODE_NOT_KNOWN', item: facts.item });
+    const quantity = facts.quantity ?? 1;
+    // The same rule as for a weight in a barcode: a quantity finer than the item is sold in is refused, not rounded.
+    const sale = weighedSale({ value: quantity, valueIs: 'weight' }, { sellingPrice: item.variant.sellingPrice, unitDecimals: item.unit.decimals });
+    if ('error' in sale) throw new UnprocessableEntityException({ message: `This item is not sold in parts as fine as ${quantity}`, code: sale.error, sku: item.variant.sku });
+    return {
+      how: 'label',
+      code: text,
+      product: item,
+      quantity,
+      // What the label says is what the buyer was told.
+      price: facts.price ?? sale.price,
+      priceNow: sale.price,
+      ...(facts.batch === undefined ? {} : { batchNo: facts.batch }),
+      ...(facts.expiry === undefined ? {} : { expiryDate: facts.expiry }),
+      ...(facts.packed === undefined ? {} : { packedOn: facts.packed }),
+    };
   }
 
   // ---- helpers --------------------------------------------------------------------

@@ -32,12 +32,27 @@ export const LABEL_SIZES: readonly LabelSize[] = [
 /** Room kept free left and right of the barcode on any label, in millimetres. */
 export const LABEL_SIDE_MM = 1.5;
 
+/**
+ * One module of a QR code on a label: 0.5 mm, four dots of a printer of 203 dots
+ * to the inch. The GS1 General Specifications give 0.396 to 0.743 mm for a QR
+ * code at the counter, with 0.495 mm as the target (table 5-45).
+ */
+export const QR_MODULE_MM = 0.5;
+
+/** Room kept free above and below a QR code on any label, in millimetres. */
+export const LABEL_EDGE_MM = 0.8;
+
 /** The most labels one print is made of. */
 export const MOST_LABELS = 200;
+
+/** What a label carries for the scanner: bars, or a QR code. */
+export type CodeKind = 'barcode' | 'qr';
 
 /** One label as it is drawn. */
 export interface LabelView {
   key: string;
+  /** Bars, or a QR code beside the words. */
+  codeKind: CodeKind;
   name: string;
   /** The name in the other language, when both are printed. */
   second: string | null;

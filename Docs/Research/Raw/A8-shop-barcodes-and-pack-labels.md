@@ -1,6 +1,6 @@
 # A8 — A shop's own barcodes, and what a pack label must say
 
-Status: Raw research · Read on 2026-12-30 · For WSO-042 (barcodes and labels) and WSO-044 (pack labels) · Summarised in `Docs/Research/Research-Verification-Log.md` (RC-084 to RC-093), `Docs/Research/Compliance-Requirements.md` §4.2 and §4.3, and `Docs/Research/Hardware-Compatibility.md` §4
+Status: Raw research · Read on 2026-12-30 · For WSO-042 (barcodes and labels) and WSO-044 (pack labels) · Summarised in `Docs/Research/Research-Verification-Log.md` (RC-084 to RC-095), `Docs/Research/Compliance-Requirements.md` §4.2 and §4.3, and `Docs/Research/Hardware-Compatibility.md` §4
 
 Why this was looked up: the product gives a number to an item that has no barcode, reads the barcodes a weighing scale prints, and prints labels. Which numbers a shop may make up, how a weight sits inside a barcode, how large the bars must be, and what the law wants on the label of a pack made up in advance, all have to come from the texts and not from habit. Nothing below is legal advice; it is what the texts say, quoted.
 
@@ -191,6 +191,40 @@ and the date marking read for WSO-039 (`A5-food-expiry-dates.md`). Regulation 8 
 
 The same consolidated text says of the Regulations as a whole that "They shall come into force on 1st July, 2027 subject to a minimum transition period of 365 days from the date of notification", citing a direction of 6 January 2026, and marks several amendments "shall come into force on 1st July, 2027". `[UNVERIFIED: what exactly begins on 1 July 2027; the Regulations themselves have applied since 2021–22]`.
 
+## 7. How much a QR code holds, and how large it is (added the same day, for WSO-046)
+
+The owner asked which of barcode and QR code holds more, and decided that the person printing chooses (OD-033).
+
+| # | Document | Address | File kept, SHA-256 beginning |
+| --- | --- | --- | --- |
+| 12 | "Information capacity and versions of QR Code", with its tables for versions 1 to 10 and 31 to 40, and "Error correction feature": pages of DENSO WAVE, who invented the QR code | `https://www.qrcode.com/en/about/version.html`, `…/about/versionPage/versionPage1_10.html`, `…/versionPage31_40.html`, `…/about/error_correction.html` | `sources/qr/denso-wave-*.html`: `1d2a57d9ab7ce101`, `f45b183a9f216def`, `d8c766b386cbcf05`, `44e25f08579ea5f6` |
+
+DENSO WAVE — **checked**:
+
+> The symbol versions of QR Code range from Version 1 to Version 40.
+
+> Each higher version number comprises 4 additional modules per side.
+
+> Typically, Level M (15%) is most frequently selected.
+
+From its tables, at level M (the tables were taken out of the pages by a script, `sources/qr/capacity-versions-1-10-and-31-40.txt`):
+
+| Version | Modules a side | Digits | Capital letters and digits | Bytes |
+| --- | --- | --- | --- | --- |
+| 1 | 21 | 34 | 20 | 14 |
+| 2 | 25 | 63 | 38 | 26 |
+| 3 | 29 | 101 | 61 | 42 |
+| 4 | 33 | 149 | 90 | 62 |
+| 5 | 37 | 202 | 122 | 84 |
+| 6 | 41 | 255 | 154 | 106 |
+| 40, at level L, the most there is | 177 | 7,089 | 4,296 | 2,953 |
+
+An EAN-13 holds 13 digits. On a label 50 mm wide with a module of 0.375 mm, Code 128 has room for about 6 letters or 12 digits (our own arithmetic: 125 modules, less the quiet zones and the start, check and stop characters).
+
+GS1 General Specifications, table 5-45 (symbol specification table 1 addendum 1, general retail), for a GS1 QR Code — **checked** against the row "GS1 QR Code (*) 0.396 0.495 0.743": one module 0.396 mm at least, 0.495 mm as the target, 0.743 mm at most, with a quiet zone of "4X on all four sides". The QR code on our labels is not a GS1 code; the sizes are taken as the best guide there is for a counter.
+
+`[UNVERIFIED: the text of ISO/IEC 18004 itself]`: the standard is sold, not published, and was not read. The encoder is written from the algorithm as it is widely described; its codewords equal the standard's well-known worked example ("01234567" in version 1 at level M) and its capacities equal the table above, character for character.
+
 ## What follows for the product
 
 | Finding | What the product does |
@@ -198,7 +232,8 @@ The same consolidated text says of the Regulations as a whole that "They shall c
 | 04 is any company's own; 02 and 20 to 29 are the national office's to give out | A shop's item numbers start with 04 unless the shop chooses otherwise; no number is ever made under another prefix, 890 included (migration 0014, ADR-021) |
 | A weight or price barcode: 02 or 20 to 29, four recommended layouts, a verifier that "SHOULD be used" | The shop chooses the prefix and one of the four layouts to match its scale; the verifier is worked and checked as in section 7.9 |
 | The standard leaves "weight only if local regulations permit" open | Recorded as unverified; the shop chooses whether its barcodes carry the weight or the price |
-| A number of the shop's own may be printed as EAN-13 and not in a 2D code with application identifiers | Labels carry EAN-13 (Code 128 for a barcode that is not a number). No QR code is printed: what a 2D code of the shop's own should say is decided with the counter (M07) |
+| A number of the shop's own may be printed as EAN-13 and not in a 2D code with application identifiers | Labels carry EAN-13 (Code 128 for a barcode that is not a number). Since WSO-046 a label may carry a QR code instead, in the shop's own format and not as a GS1 code (ADR-022) |
+| A QR code holds many times what a barcode holds, and needs a scanner that reads them | The person printing chooses barcode or QR code (OD-033). A QR code says the item, and on a weighed label the weight and the price; one module is 0.5 mm |
 | One module of 0.264 mm at least; bars 18 mm high and more | One module is 0.375 mm on every label. The bars are 8 or 15 mm high: lower than the standard asks, as small labels are. To be tried on two scanners (WSO-045) |
 | A pack made up in advance carries declarations, in English or Hindi, in letters of a least height, and its packer registers | Not built in WSO-042. The label for goods weighed in front of the buyer says on the screen that a pack made up in advance needs more. The pack label is WSO-044 |
 | A pack of food carries FSSAI's items as well | Part of WSO-044; needs the owner's word on how far the product goes (OD-032) |

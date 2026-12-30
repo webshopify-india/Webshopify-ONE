@@ -4,6 +4,20 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-30 — M06 ninth slice: a QR code on labels, as the person printing chooses (WSO-046)
+
+- **The owner's decision** (OD-033): the person printing a label chooses a barcode or a QR code. It replaces the choice in ADR-021 to leave QR codes for later; ADR-022 records the format.
+- **What each holds**, read from the inventor's tables and GS1's (A8 §7, RC-094, RC-095): an EAN-13 holds 13 digits; a QR code of 33 modules a side, 20.5 mm on a label, 90 capital letters and digits; the largest QR code 4,296.
+- **The QR code is worked out by the product** (`libs/domain/catalogue/src/lib/barcode/qr.ts`): versions 1 to 6 at level M, numeric, alphanumeric or byte writing, the mask chosen by the standard's scoring. No library, as for the bars.
+- **What a label says** (`label-code.ts`): the item's own code when the label knows nothing else, so that it reads as a barcode would and an item without a barcode is labelled by its SKU; `W1*item*Q…*P…*B…*E…*D…` when it knows more. `readScan` has a new kind of reading, `label`.
+- **API**: `GET /catalogue/scan` answers a label with the item, the quantity, the label's price and today's; the product search finds the item a label names.
+- **Web**: "Code on the label" on the Labels page, with a sentence on what each is good for; a QR component; the label with the code beside the words. A weighed label by QR code needs no scale code and no layout. 8 new entries in each language.
+- **A decoder is not enough for a QR code.** Six of the first 39 deliberate faults went unnoticed because a decoder repairs what is a little wrong: two wrong bits of format information, data laid a few modules off. Direct tests were added: the fifteen format bits against the standard's table in both places, an independent walk of where every codeword sits, and the mask scoring worked by hand. Then 44 of 44. One API fault of 11 cannot be noticed: both ways refuse the same text with the same answer.
+- **Not read:** ISO/IEC 18004 itself, which is sold. The encoder's codewords equal its well-known worked example and its capacities equal the inventor's table.
+- **Deviations.** The Labels page cannot yet choose a batch, though the format carries one.
+- **Risks and limits** (ADR-022): not tried on a printer or a scanner; a QR label states its own price (ISS-065); a scanner in keyboard mode depends on the computer's keyboard layout.
+- **Not on the live site.** The release changes no database and waits for the owner's word.
+
 ## 2026-12-30 — Transfers, and the shop's own barcodes with labels, released to the live site (WSO-041, WSO-042)
 
 - **On the owner's word.** The report of WSO-042 ended with the question whether transfers between branches (WSO-041) and the shop's own barcodes with labels (WSO-042) may go to the live site, naming migrations 0013 and 0014. The owner answered "Okay continue pannu" and asked for a choice of QR code or barcode on labels in the same message. The release was made first, from the commit the question was about (`1ebc0a6`), so that nothing built afterwards went with it.
