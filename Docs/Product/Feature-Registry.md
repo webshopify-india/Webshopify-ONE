@@ -63,7 +63,7 @@ IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in t
 | F-INV-005 | Batches and expiry with FEFO suggestions, stock by batch, the expiry list and write-off | R1 | P1 | AC-INV-004, AC-INV-011, AC-INV-012 |
 | F-INV-006 | Stock ledger, adjustments with reasons, projected stock on terminals | R1 | P0 | AC-INV-005 |
 | F-INV-007 | Reorder levels and low-stock alerts | R1 | P0 | AC-INV-006 |
-| F-INV-008 | Stock count with variance posting | R1 | P1 | AC-INV-007 |
+| F-INV-008 | Stock count sessions: counted part by part without seeing the records, differences reviewed and posted once | R1 | P1 | AC-INV-007, AC-INV-013 |
 | F-INV-009 | CSV and Excel import with validation and sample catalogues | R1 | P0 | AC-INV-008 |
 | F-INV-010 | Label designer and printing (ZPL and Windows driver) with Legal Metrology fields for in-house packs | R1 | P0 | AC-INV-009 |
 | F-INV-011 | Branch transfer | R1 (Retail plan) | P1 | AC-INV-010 |

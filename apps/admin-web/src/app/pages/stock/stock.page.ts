@@ -196,7 +196,7 @@ interface AdjustResult {
                           @for (m of history(); track m.id) {
                             <tr>
                               <td class="num">{{ when(m.createdAt) }}</td>
-                              <td>{{ reasonLabel(m) }}</td>
+                              <td>{{ reasonLabel(m) }}@if (m.countNo) { <div class="ws-help">{{ t('counts.no', { no: m.countNo }) }}</div> }</td>
                               <td class="num batch-id">{{ m.batchNo ?? '' }}</td>
                               <td class="is-numeric num">{{ m.qtyText }}</td>
                               <td>{{ m.note ?? '' }}</td>

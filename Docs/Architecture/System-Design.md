@@ -90,7 +90,7 @@ Addresses on `one.webshopify.in`:
 | `/sign-in` | Sign in with a one-time code sent to the mobile number | No | Not indexed |
 | `/setup` | Name the shop, GST status, language | Yes | Not indexed |
 | `/app` | Dashboard | Yes | Not indexed |
-| `/app/terminals`, `/app/users`, `/app/products`, `/app/products/import`, `/app/stock`, `/app/expiry`, `/app/subscription` | Counters, people, products, import, stock, expiry, plan and payment | Yes | Not indexed |
+| `/app/terminals`, `/app/users`, `/app/products`, `/app/products/import`, `/app/stock`, `/app/expiry`, `/app/counts`, `/app/counts/:id`, `/app/subscription` | Counters, people, products, import, stock, expiry, stock counts, plan and payment | Yes | Not indexed |
 | `/api/v1/…` | The API for the application, the billing counter and later the phone apps | By cookie or token | Not indexed |
 | Any other address | A page that says the address does not exist, with a way back home | No | Answered with HTTP 404; not indexed |
 
@@ -273,7 +273,8 @@ sequenceDiagram
 | Purchases | `/app/purchases`, `/app/purchases/new`, `/app/purchases/:id` | Enter a supplier's bill and receive its goods in one step, with GST by date, batch and expiry; send goods back; cancel a bill entered by mistake and enter it again | Built (WSO-038, ADR-015); purchase orders and GST purchase reports arrive in M10 |
 | Suppliers | `/app/suppliers` | Suppliers with GSTIN and credit days, what is owed to each, payments, a statement, and a correction of the balance by the owner | Built (WSO-038) |
 | Plan and payment | `/app/subscription` | The plan, its state and the days left; the plans on offer with their prices; choosing one | Built (WSO-028); real payment waits for WSO-029 |
-| Stock counts, transfers, labels | — | — | Planned (M06: WSO-040 to WSO-042) |
+| Stock counts | `/app/counts`, `/app/counts/:id` | Start a count of everything or of one category; write down what is on the shelf, part by part, without seeing the records; look at the differences and their value; post them once, or give the count up with a reason | Built (WSO-040, ADR-018) |
+| Transfers, labels | — | — | Planned (M06: WSO-041, WSO-042) |
 | Billing, customers and kadan, GST reports, website, online store | — | — | Planned (M07, M08, M09, M10) |
 
 ## 9. The billing counter and sync (planned, M07)
@@ -289,7 +290,7 @@ Each shop gets a website on a platform address at sign-up and can connect its ow
 | Promise | How it is kept | State |
 | --- | --- | --- |
 | One shop never sees another's data | Row-level security in PostgreSQL on every tenant table; a test suite tries to break it on every change, and a check reads the database's own catalogue so that no new table can be left unfenced | Built (WSO-034 for the catalogue check) |
-| History cannot be rewritten | The audit log, the stock ledger and the purchase documents accept new rows only; the database refuses the application anything else | Built (ADR-015) |
+| History cannot be rewritten | The audit log, the stock ledger and the purchase documents accept new rows only; a stock count cannot be changed once it is posted or cancelled; the database refuses the application anything else | Built (ADR-015, ADR-018) |
 | Tax rates are never in the code | Rates are rows with dates; the rate on a bill's date is looked up | Built (ADR-010) |
 | A bad day is recoverable | Encrypted backups; a restore drill runs on every change and compares every table | Built (WSO-023) |
 | Problems can be traced | Every request has an id that appears in logs and in error messages | Built |
@@ -339,7 +340,8 @@ Still to join the tile, each with the work that needs it: the worker and Valkey 
 | Customer website addresses | Blocked | The domain for customer websites (OD-011) |
 | Suppliers, purchase bills, returns, payments and the supplier ledger | Built (WSO-038) | — |
 | Batches and expiry: stock by batch, first-expiring first, the expiry list | Built (WSO-039); the counter's own warning arrives with the POS | — |
-| Stock counts, transfers, labels | Planned | M06 |
+| Stock count sessions | Built (WSO-040) | — |
+| Transfers, labels | Planned | M06 |
 | Billing counter, websites, store, finance | Planned | M07 to M10 |
 
 ## 14. Launch checklist for one.webshopify.in

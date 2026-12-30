@@ -265,6 +265,22 @@ if (flag('database')) {
       ).rows.map((r) => r.name);
       check('SB-04', 'on a purchase bill the application can write the cancellation and nothing else', billColumns.join(',') === 'cancel_reason,cancelled_at,cancelled_by', `updatable: ${billColumns.join(', ')}`);
 
+      // SB-04, stock counts: the application may write a count and its lines while it is open, so finality is two triggers.
+      const guards = (
+        await client.query(
+          `SELECT c.relname::text AS tbl, t.tgname::text AS name, t.tgenabled::text AS enabled
+             FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+            WHERE NOT t.tgisinternal AND c.relnamespace = 'inventory'::regnamespace AND c.relname IN ('stock_count', 'stock_count_line')`,
+        )
+      ).rows;
+      const guarded = (table, name) => guards.some((g) => g.tbl === table && g.name === name && g.enabled === 'O');
+      check(
+        'SB-04',
+        'a stock count that is posted or cancelled cannot be changed, nor its lines (two triggers, both on)',
+        guarded('stock_count', 'stock_count_is_final') && guarded('stock_count_line', 'stock_count_line_needs_open_count') && byName.get('inventory.stock_count')?.can_delete === false,
+        JSON.stringify(guards),
+      );
+
       // SB-39: a foreign key is checked without row-level security, so a reference to a batch carries the shop and the item itself.
       const batchRefs = (
         await client.query(
