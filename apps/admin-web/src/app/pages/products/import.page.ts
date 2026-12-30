@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { apiMessage } from '@webshopify-one/i18n';
 import { IMPORT_COLUMNS, csvToObjects, mapHeaders, parseImportRows, type ImportRowError } from '@webshopify-one/catalogue/import';
 import { ApiError, ApiService } from '../../core/api.service';
 import { I18nService } from '../../core/i18n.service';
@@ -52,7 +53,7 @@ const PREVIEW = 10;
                 <thead><tr><th scope="col">{{ t('import.row') }}</th><th scope="col">{{ t('import.field') }}</th><th scope="col">{{ t('import.problem') }}</th></tr></thead>
                 <tbody>
                   @for (e of errors(); track $index) {
-                    <tr><td class="num">{{ e.row }}</td><td>{{ e.field }}</td><td>{{ e.code === 'ABOVE_MRP' ? t('products.error.ABOVE_MRP') : e.message }}</td></tr>
+                    <tr><td class="num">{{ e.row }}</td><td>{{ e.field }}</td><td>{{ e.code === 'ABOVE_MRP' ? t('products.error.ABOVE_MRP') : said(e.message) }}</td></tr>
                   }
                 </tbody>
               </table>
@@ -94,6 +95,10 @@ export class ImportPage implements OnInit {
   private units: Unit[] = [];
   private taxClasses: TaxClassView[] = [];
 
+  /** The rows are checked here before the API sees them, in the same English sentences. */
+  protected said(message: string): string {
+    return apiMessage(this.i18n.lang(), message) ?? message;
+  }
   protected t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
 
   async ngOnInit(): Promise<void> {
@@ -191,7 +196,8 @@ export class ImportPage implements OnInit {
       if (error.code === 'ACCOUNT_READ_ONLY') return this.t('account.readOnlyAction');
       if (error.status === 0) return this.t('errors.network');
       if (error.status === 403) return this.t('errors.forbidden');
-      if (error.message) return error.message;
+      const known = apiMessage(this.i18n.lang(), error.message);
+      if (known) return known;
     }
     return this.t('errors.generic');
   }

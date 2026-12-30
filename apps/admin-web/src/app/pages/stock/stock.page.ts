@@ -485,7 +485,7 @@ export class StockPage implements OnInit {
       if (error.status === 403) return this.t('errors.forbidden');
       if (error.errors.some((e) => e.field === 'batch.batchNo')) return this.t('stock.error.batchNoNeeded');
       if (error.errors.some((e) => e.field === 'batch')) return this.t('stock.error.newBatchOut');
-      if (error.errors.length) return error.errors.map((e) => `${e.field}: ${e.message}`).join(' · ');
+      if (error.errors.length) return error.errors.map((e) => `${e.label}: ${e.message}`).join(' · ');
     }
     return this.t('errors.generic');
   }
