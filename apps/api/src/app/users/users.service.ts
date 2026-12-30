@@ -12,7 +12,7 @@ import { and, asc, count, eq, inArray, ne, sql } from 'drizzle-orm';
 import { normalisePhone } from '../auth/auth.service';
 import { PermissionsService } from '../auth/permissions.service';
 import { BranchAccessService } from '../branches/branch-access.service';
-import { mayGrant } from '../branches/branch-rules';
+import { inScope, mayGrant, scopeOf } from '../branches/branch-rules';
 import { DB } from '../db/db.module';
 import { AuditService } from '../platform/audit.service';
 import { EntitlementsService } from '../platform/entitlements.service';
@@ -267,7 +267,8 @@ export class UsersService {
       if (!m) throw new NotFoundException({ message: 'Person not found in this organisation', code: 'MEMBER_NOT_FOUND' });
       const row = m.membership;
       if (row.status !== 'active') throw new ForbiddenException({ message: 'Access has been suspended', code: 'MEMBER_SUSPENDED' });
-      if (row.branchScope.length && !row.branchScope.includes(device.branchId)) {
+      // The same rule as everywhere else (ADR-019): an owner works at every branch, whatever their list says.
+      if (!inScope(scopeOf(row.role, row.branchScope ?? []), device.branchId)) {
         throw new ForbiddenException({ message: 'This person does not work at this branch', code: 'BRANCH_NOT_ALLOWED' });
       }
       const now = Date.now();
