@@ -92,7 +92,7 @@ R1 Retail (01012028) → R1.1 (01032028, multi-counter, e-invoice via GSP, seria
 | --- | --- | --- |
 | Does One Lite include the custom domain or only the platform subdomain? | Founder | G04 |
 | Should attendance (clock-in) be pulled into R1 for shops that ask for it? | Founder | G05 |
-| Which gateway first: Razorpay or PhonePe? | Founder | OD-009 |
+| Which gateway first: Razorpay or PhonePe? | Founder | OD-009: Razorpay for paid sign-up and renewals (2026-12-30) |
 | Is a daily consolidated invoice wanted by composition shops? | Founder with CA | G08 |
 | Pharmacy exclusion confirmed? | Founder | G05 |
 | What happens to an ended demo's data, and after how long? How many grace days does a paid plan have? | Founder | OD-024 |
