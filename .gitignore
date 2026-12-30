@@ -1,0 +1,32 @@
+# The raw ChatGPT research export and the generated promotional images stay in
+# this folder but are not published to the public repository until the owner
+# approves it (Docs/Project/Owner-Decision-Register.md, OD-004).
+# Remove these two lines to publish them.
+Docs/Research & ChatGPT Chat/
+Docs/Promotional Posters/
+
+# Raw page and PDF snapshots saved by the fact-check reports (tens of MB) stay
+# local as evidence; the reports themselves in Docs/Research/Raw/*.md are published.
+Docs/Research/Raw/*sources*/
+
+# Working copy of the GitHub wiki (separate repository), kept inside the project folder
+wiki/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# Node (repository scripts only; no application code before gate G10)
+node_modules/
+
+# Secrets are never committed
+.env
+.env.*
+*.pem
+*.key
+
+# Filled interview captures, signed pilot letters and competitor-trial screenshots: personal and confidential, never published
+Docs/Research/Interview-Kit/private/

@@ -1,0 +1,33 @@
+{
+  "v": 3,
+  "createdOnFiles": { "v": 1, "at": "2026-12-29T14:45:00Z" },
+  "title": "One POS — Billing screen",
+  "launch": { "view": "canvas" },
+  "pages": [],
+  "boards": {
+    "Main.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1366,
+      "h": 768,
+      "title": "Billing — single counter (Tamil first)",
+      "expand": "fill",
+      "is_interactive": true
+    }
+  },
+  "order": ["Main.dc.html"],
+  "notes": {
+    "title": { "kind": "title1", "x": 0, "y": -300, "text": "One POS — billing screen, R1 concept", "maxW": 1366 },
+    "about": { "x": 1446, "y": 0, "w": 360, "fill": "teal", "text": "Interactive concept for M04. Quick keys add items, +/− change the selected line, payment modes and the number pad work, EN/தமிழ் switches the language, F10 completes. Tweaks: offline state, pending count, start language.\n\nSample shop, items, prices and tax rates are illustrative, not data. Keyboard hints are visual: real shortcuts arrive with the application." },
+    "rules": { "x": 1446, "y": 300, "w": 360, "fill": "gray", "text": "Built on the Webshopify One Design System: brand-600 teal for the one primary action, surface-dark total panel with display-total 48px tabular numerals, amber offline pill (never red), 44/56px targets, borders not shadows, Inter + Noto Sans Tamil.\n\nDocument title follows GST rules: mixed exempt and taxable B2C lines show Invoice-cum-Bill of Supply; the number preview is the ≤16-character series format from Offline-Sync-Architecture." }
+  },
+  "designSystems": [
+    {
+      "title": "Webshopify One Design System",
+      "namespace": "webshopifyone",
+      "artifact": "https://claude.ai/artifact/KRQoQH5jEKqCxEWWPtkbu6",
+      "version": "1798554829-f23a",
+      "copiedAt": "2026-12-29T14:45:00Z"
+    }
+  ]
+}

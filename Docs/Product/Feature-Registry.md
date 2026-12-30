@@ -1,0 +1,252 @@
+# Feature Registry
+
+Status: Draft v0; frozen for R1 at M02 (2027-03-10) · Owner: Founder · Last updated: 2026-12-29
+
+IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in the named release; P1 should; P2 may slip. Status for all rows is `Planned` until the Development Log records otherwise. Acceptance criteria are in `Acceptance-Criteria.md`.
+
+## ADMIN — One Admin
+
+| ID | Feature | Release | Priority | AC |
+| --- | --- | --- | --- | --- |
+| F-ADMIN-001 | Organisation setup with GST mode (regular, composition, unregistered), GSTIN, State, effective dates | R1 | P0 | AC-ADMIN-001 |
+| F-ADMIN-002 | Branches with address, place of supply, FSSAI number, invoice prefix; limits by plan | R1 | P0 | AC-ADMIN-002 |
+| F-ADMIN-003 | Users, roles (owner, manager, cashier, accountant), branch scopes, permission limits for discounts and voids | R1 | P0 | AC-ADMIN-003 |
+| F-ADMIN-004 | Terminal registration by one-time code, device keys, channel, remote deactivation | R1 | P0 | AC-SYNC-006 |
+| F-ADMIN-005 | Audit log of money, stock, price, user and settings changes with actor, device and reason | R1 | P0 | AC-ADMIN-004 |
+| F-ADMIN-006 | Plan entitlements, trial, grace period, read-only and export-only states | R1 | P0 | AC-ADMIN-005 |
+| F-ADMIN-007 | Tamil and English interface per user; organisation default | R1 | P0 | AC-ADMIN-006 |
+| F-ADMIN-008 | Settings layers (platform, edition, organisation, branch, terminal) with effective dates | R1 | P1 | — |
+| F-ADMIN-009 | Full data export (CSV and JSON) on request | R1 | P0 | AC-ADMIN-007 |
+| F-ADMIN-010 | Customer anonymisation preserving tax documents (DPDP) | R1 | P0 | AC-ADMIN-008 |
+| F-ADMIN-011 | Platform subscription billing: plans, invoices with GST to subscribers, payment, renewals | R1 (M11) | P0 | AC-ADMIN-009 |
+
+## POS — One POS
+
+| ID | Feature | Release | Priority | AC |
+| --- | --- | --- | --- | --- |
+| F-POS-001 | Barcode-first billing with local lookup, EAN/UPC, internal codes, GS1 2D parsing | R1 | P0 | AC-POS-001 |
+| F-POS-002 | Quick keys for loose and fast-moving items, configurable per terminal | R1 | P0 | AC-POS-002 |
+| F-POS-003 | Quantity and weight entry with units and conversions; price-per-kg and per-piece | R1 | P0 | AC-POS-003 |
+| F-POS-004 | Item and bill discounts within permission limits; manager PIN override | R1 | P0 | AC-POS-004 |
+| F-POS-005 | Hold and resume bills | R1 | P0 | AC-POS-005 |
+| F-POS-006 | Returns and exchanges as credit notes referencing the original bill | R1 | P0 | AC-POS-006 |
+| F-POS-007 | Split payments across cash, UPI, card and kadan | R1 | P0 | AC-POS-007 |
+| F-POS-008 | Document types: tax invoice, bill of supply, invoice-cum-bill of supply, cash memo; mandated texts | R1 | P0 | AC-POS-008 |
+| F-POS-009 | Per-terminal, per-type invoice series ≤ 16 characters, financial-year reset, offline allocation | R1 | P0 | AC-POS-009 |
+| F-POS-010 | Thermal receipts 58 mm and 80 mm in Tamil and English with raster fallback; cutter and drawer kick | R1 | P0 | AC-POS-010 |
+| F-POS-011 | A4 PDF invoice and shareable receipt link (click-to-chat) | R1 | P0 | AC-POS-011 |
+| F-POS-012 | Shift open and close with expected versus counted cash and variance reasons | R1 | P0 | AC-POS-012 |
+| F-POS-013 | Cashier PIN lock, inactivity lock, manager approvals | R1 | P0 | AC-POS-013 |
+| F-POS-014 | Offline operation with visible sync state and pending count | R1 | P0 | AC-SYNC-001 |
+| F-POS-015 | Weighing scale input over serial with scale identity on the bill | R1 | P1 | AC-POS-014 |
+| F-POS-016 | Customer display (serial VFD or second screen) | R1 | P2 | — |
+| F-POS-017 | Signed auto-update per channel with rollback | R1 | P0 | AC-POS-015 |
+| F-POS-018 | Recovery of an in-progress bill after crash or power cut | R1 | P0 | AC-SYNC-003 |
+| F-POS-019 | B2C ₹50,000 customer details prompt (Rule 46(e)) | R1 | P0 | AC-POS-008 |
+| F-POS-020 | Daily consolidated invoice for sub-₹200 B2C sales (optional) | R1.1 | P2 | — |
+| F-POS-021 | Multi-counter LAN coordination with stock allocation | R1.1 | P0 | — |
+| F-POS-022 | Per-terminal hash chain for tamper evidence | R1 | P1 | AC-SYNC-007 |
+| F-POS-023 | Restaurant mode (order types, tables, courses, modifiers) | R2 | P0 | — |
+| F-POS-024 | Room charge posting from POS to hotel folio | R3 | P0 | — |
+
+## INV — One Inventory
+
+| ID | Feature | Release | Priority | AC |
+| --- | --- | --- | --- | --- |
+| F-INV-001 | Products, categories, Tamil and English names, HSN and tax class, images | R1 | P0 | AC-INV-001 |
+| F-INV-002 | Variants (size, colour) with SKU and pricing | R1 | P0 | AC-INV-001 |
+| F-INV-003 | Units and conversions; loose goods | R1 | P0 | AC-INV-002 |
+| F-INV-004 | Barcodes: EAN/UPC, internal Code 128 and EAN-13 restricted-circulation, weight-embedded scheme per store | R1 | P0 | AC-INV-003 |
+| F-INV-005 | Batches and expiry with FEFO suggestions | R1 | P1 | AC-INV-004 |
+| F-INV-006 | Stock ledger, adjustments with reasons, projected stock on terminals | R1 | P0 | AC-INV-005 |
+| F-INV-007 | Reorder levels and low-stock alerts | R1 | P0 | AC-INV-006 |
+| F-INV-008 | Stock count with variance posting | R1 | P1 | AC-INV-007 |
+| F-INV-009 | CSV and Excel import with validation and sample catalogues | R1 | P0 | AC-INV-008 |
+| F-INV-010 | Label designer and printing (ZPL and Windows driver) with Legal Metrology fields for in-house packs | R1 | P0 | AC-INV-009 |
+| F-INV-011 | Branch transfer | R1 (Retail plan) | P1 | AC-INV-010 |
+| F-INV-012 | Serial numbers, IMEI, warranty | R1.1 | P1 | — |
+| F-INV-013 | GS1 Digital Link and DataMatrix parsing (GTIN, batch, expiry) | R1 | P1 | AC-POS-001 |
+| F-INV-014 | PLU and price push to label-printing scales | R1.x | P2 | — |
+| F-INV-015 | Recipes, ingredients, yields, automatic consumption | R2 | P0 | — |
+
+## PURCHASE — One Purchase
+
+| ID | Feature | Release | Priority | AC |
+| --- | --- | --- | --- | --- |
+| F-PUR-001 | Suppliers with GSTIN and terms | R1 | P0 | AC-PUR-001 |
+| F-PUR-002 | Purchase bills and goods receipt updating stock and cost | R1 | P0 | AC-PUR-001 |
+| F-PUR-003 | Purchase returns | R1 | P1 | AC-PUR-002 |
+| F-PUR-004 | Supplier ledger, dues and payments | R1 | P0 | AC-PUR-003 |
+| F-PUR-005 | Purchase orders with approvals | R1.1 | P2 | — |
+
+## CRM — One CRM
+
+| ID | Feature | Release | Priority | AC |
+| --- | --- | --- | --- | --- |
+| F-CRM-001 | Customers with phone, GSTIN, address, consent flags | R1 | P0 | AC-CRM-001 |
+| F-CRM-002 | Kadan ledger: entries from bills and receipts, balance, statements | R1 | P0 | AC-CRM-002 |
+| F-CRM-003 | Reminder links and messages (click-to-chat in R1; automated in R4) | R1 | P1 | AC-CRM-003 |
+| F-CRM-004 | Purchase history per customer | R1 | P1 | — |
+| F-CRM-005 | Credit limits with manager override, offline warning | R1 | P0 | AC-CRM-002 |
+| F-CRM-006 | Loyalty points and redemption | R4 | P1 | — |
+| F-CRM-007 | Segments and offers | R4 | P1 | — |
+
+## FIN — One Finance
+
+| ID | Feature | Release | Priority | AC |
+| --- | --- | --- | --- | --- |
+| F-FIN-001 | Day book and cash summary | R1 | P0 | AC-FIN-001 |
+| F-FIN-002 | Sales and purchase registers | R1 | P0 | AC-FIN-001 |
+| F-FIN-003 | Credit and debit notes | R1 | P0 | AC-POS-006 |
+| F-FIN-004 | GSTR-1 tables (B2B, B2CS, HSN summary) as Excel and JSON | R1 | P0 | AC-FIN-002 |
+| F-FIN-005 | GSTR-3B summary | R1 | P0 | AC-FIN-002 |
+| F-FIN-006 | Expenses with categories and attachments | R1 | P1 | AC-FIN-003 |
+| F-FIN-007 | Cash and bank accounts | R1 | P1 | AC-FIN-003 |
+| F-FIN-008 | Simple profit and loss | R1 | P1 | AC-FIN-004 |
+| F-FIN-009 | Tally-compatible and Excel exports | R1 | P0 | AC-FIN-005 |
+| F-FIN-010 | Accountant read-only role | R1 | P0 | AC-ADMIN-003 |
+| F-FIN-011 | E-invoice through an IRP or GSP with IRN and signed QR | R1.1 | P1 | — |
+| F-FIN-012 | E-way bill with State thresholds | R1.1 | P2 | — |
+| F-FIN-013 | Effective-dated tax rate table with platform updates and organisation overrides | R1 | P0 | AC-FIN-006 |
+
+## SITES — One Sites
+
+| ID | Feature | Release | Priority | AC |
+| --- | --- | --- | --- | --- |
+| F-SITES-001 | Three templates (grocery, general retail, restaurant placeholder) | R1 | P0 | AC-SITES-001 |
+| F-SITES-002 | Schema-based block editor with Tamil and English content | R1 | P0 | AC-SITES-002 |
+| F-SITES-003 | Pages and blog | R1 | P1 | — |
+| F-SITES-004 | SEO basics: titles, descriptions, sitemap, robots, structured data, canonical | R1 | P0 | AC-SITES-003 |
+| F-SITES-005 | Platform subdomain at signup | R1 | P0 | AC-SITES-004 |
+| F-SITES-006 | Custom domain connection with ownership verification and automatic SSL | R1 | P0 | AC-SITES-005 |
+| F-SITES-007 | Contact form and WhatsApp enquiry with spam protection | R1 | P0 | AC-SITES-006 |
+| F-SITES-008 | Media library with image optimisation | R1 | P1 | AC-SITES-001 |
+| F-SITES-009 | Publish, preview and rollback | R1 | P1 | — |
+| F-SITES-010 | Food ordering templates | R2 | P0 | — |
+| F-SITES-011 | Room booking templates and booking engine | R3 | P0 | — |
+
+## STORE — One Store
+
+| ID | Feature | Release | Priority | AC |
+| --- | --- | --- | --- | --- |
+| F-STORE-001 | Catalogue projection from inventory with visibility and online price | R1 | P0 | AC-STORE-001 |
+| F-STORE-002 | Cart and checkout | R1 | P0 | AC-STORE-002 |
+| F-STORE-003 | Shopper accounts by phone OTP and guest checkout | R1 | P0 | AC-STORE-002 |
+| F-STORE-004 | Store pickup and local delivery with service area and slots | R1 | P0 | AC-STORE-003 |
+| F-STORE-005 | Online payment (UPI and cards) with webhook verification; cash on delivery | R1 | P0 | AC-PAY-003 |
+| F-STORE-006 | Order management in admin and POS | R1 | P0 | AC-STORE-004 |
+| F-STORE-007 | Availability rules: safety stock, reservations, stale-data protection | R1 | P0 | AC-STORE-005 |
+| F-STORE-008 | Order status notifications (SMS or WhatsApp link) | R1 | P1 | — |
+| F-STORE-009 | Google Merchant Center product feed | R1.x | P2 | — |
+| F-STORE-010 | Food ordering with kitchen flow | R2 | P0 | — |
+
+## PAY — One Payments
+
+| ID | Feature | Release | Priority | AC |
+| --- | --- | --- | --- | --- |
+| F-PAY-001 | Cash with change and denominations | R1 | P0 | AC-POS-007 |
+| F-PAY-002 | UPI static QR with unverified flag and later reconciliation | R1 | P0 | AC-PAY-001 |
+| F-PAY-003 | UPI dynamic QR via gateway with webhook verification and status polling | R1 | P0 | AC-PAY-002 |
+| F-PAY-004 | Card by reference (external terminal) | R1 | P0 | AC-POS-007 |
+| F-PAY-005 | Kadan as a payment mode | R1 | P0 | AC-CRM-002 |
+| F-PAY-006 | Settlement reconciliation report | R1 | P1 | AC-PAY-004 |
+| F-PAY-007 | Configurable fee schedule (MDR scenarios) | R1 | P2 | — |
+| F-PAY-008 | Payment terminal integration (acquirer API) | R1.x | P2 | — |
+
+## ANALYTICS — One Analytics
+
+| ID | Feature | Release | Priority | AC |
+| --- | --- | --- | --- | --- |
+| F-ANA-001 | Owner dashboard: today's sales, payments mix, top items, online orders | R1 | P0 | AC-ANA-001 |
+| F-ANA-002 | Low stock and kadan outstanding widgets | R1 | P0 | AC-ANA-001 |
+| F-ANA-003 | Price variance report (offline price differences) | R1 | P1 | AC-SYNC-004 |
+| F-ANA-004 | Negative stock exceptions | R1 | P1 | AC-INV-005 |
+| F-ANA-005 | Restaurant reports (food cost, popular dishes, table turnover) | R2 | P0 | — |
+| F-ANA-006 | Hotel reports (occupancy, ADR, RevPAR) | R3 | P0 | — |
+
+## SYNC and PLATFORM
+
+| ID | Feature | Release | Priority | AC |
+| --- | --- | --- | --- | --- |
+| F-SYNC-001 | Ordered outbox push in batches with per-event results | R1 | P0 | AC-SYNC-001 |
+| F-SYNC-002 | Change-log pull with cursors and snapshot bootstrap | R1 | P0 | AC-SYNC-002 |
+| F-SYNC-003 | Idempotency keys and duplicate detection | R1 | P0 | AC-SYNC-001 |
+| F-SYNC-004 | Attention queue for rejected events | R1 | P0 | AC-SYNC-005 |
+| F-SYNC-005 | Clock skew rules | R1 | P0 | AC-SYNC-008 |
+| F-SYNC-006 | Device keys, signed requests, remote deactivation | R1 | P0 | AC-SYNC-006 |
+| F-SYNC-007 | Encrypted local backup and terminal replacement | R1 | P0 | AC-SYNC-003 |
+| F-PLAT-001 | Monorepo, CI/CD, environments | R1 | P0 | AC-PLAT-001 |
+| F-PLAT-002 | Row-level tenant isolation | R1 | P0 | AC-PLAT-002 |
+| F-PLAT-003 | Observability and alerts | R1 | P0 | AC-PLAT-003 |
+| F-PLAT-004 | Backups with point-in-time recovery and restore drills | R1 | P0 | AC-PLAT-004 |
+| F-PLAT-005 | Support tooling: remote diagnostics, log upload, device health | R1 | P0 | AC-PLAT-005 |
+| F-PLAT-006 | DPDP notices, consent records, breach export, retention | R1 | P0 | AC-PLAT-006 |
+| F-PLAT-007 | Security review and penetration test | R1 | P0 | AC-PLAT-007 |
+
+## MOBILE
+
+| ID | Feature | Release | Priority |
+| --- | --- | --- | --- |
+| F-MOB-001 | Owner dashboard as installable PWA | R1 | P0 |
+| F-MOB-002 | Captain ordering app (Android tablet) | R2 | P0 |
+| F-MOB-003 | Kitchen display (web, Android, Windows) | R2 | P0 |
+| F-MOB-004 | Owner app in stores (Android, iOS) | R3 | P1 |
+| F-MOB-005 | Inventory scanner app | R3 | P1 |
+| F-MOB-006 | Employee app | R3 | P1 |
+| F-MOB-007 | Customer branded apps (add-on) | R4 | P2 |
+
+## RESTO — One Restaurant (R2)
+
+| ID | Feature | Priority |
+| --- | --- | --- |
+| F-RESTO-001 | Order types: dine-in, takeaway, parcel, delivery | P0 |
+| F-RESTO-002 | Table map, merges, transfers, reservations | P0 |
+| F-RESTO-003 | KOT printing to stations including impact printers | P0 |
+| F-RESTO-004 | Kitchen Display System | P0 |
+| F-RESTO-005 | Modifiers, courses, split bills, service charge | P0 |
+| F-RESTO-006 | Table QR menu and ordering with payment | P0 |
+| F-RESTO-007 | Online food ordering on the site | P0 |
+| F-RESTO-008 | Aggregator order ingestion through an integrator | P0 |
+| F-RESTO-009 | Recipe costing and consumption | P0 |
+| F-RESTO-010 | Restaurant GST (5% without ITC) and FSSAI on receipts | P0 |
+
+## HOTEL — One Hotel (R3)
+
+| ID | Feature | Priority |
+| --- | --- | --- |
+| F-HOTEL-001 | Front desk: check-in, check-out, walk-ins, room moves | P0 |
+| F-HOTEL-002 | Rooms, room types, availability calendar | P0 |
+| F-HOTEL-003 | Rates, seasons, tariffs; GST slab by tariff | P0 |
+| F-HOTEL-004 | Reservations with advances | P0 |
+| F-HOTEL-005 | Booking engine on the site | P0 |
+| F-HOTEL-006 | Guest records with ID capture, retention, Form III export for foreign guests | P0 |
+| F-HOTEL-007 | Housekeeping and maintenance status | P1 |
+| F-HOTEL-008 | Folio, room charges from restaurant, settlement | P0 |
+| F-HOTEL-009 | Reports: occupancy, ADR, RevPAR | P0 |
+| F-HOTEL-010 | Channel manager connection | R4 |
+
+## PEOPLE — One People (R3)
+
+| ID | Feature | Priority |
+| --- | --- | --- |
+| F-PEOPLE-001 | Employees, roles, shifts | P0 |
+| F-PEOPLE-002 | Attendance (POS login, mobile check-in) and leave | P0 |
+| F-PEOPLE-003 | Salary structures and payslips | P0 |
+| F-PEOPLE-004 | EPF, ESI and professional tax with effective-dated parameters, validated by a professional | P0 |
+| F-PEOPLE-005 | Employee portal | P1 |
+| F-PEOPLE-006 | Sales commissions | P2 |
+
+## MKT, CONNECT, AI (R4)
+
+| ID | Feature | Priority |
+| --- | --- | --- |
+| F-MKT-001 | WhatsApp campaigns through the Tech Provider route or a BSP with consent and cost visibility | P0 |
+| F-MKT-002 | Offers and coupons at POS and online | P0 |
+| F-MKT-003 | Loyalty programme | P1 |
+| F-MKT-004 | Campaign analytics | P1 |
+| F-CONNECT-001 | Public API with keys, scopes, rate limits | P0 |
+| F-CONNECT-002 | Webhooks | P0 |
+| F-CONNECT-003 | Partner portal | P1 |
+| F-AI-001 | Provider-independent gateway with tenant isolation and cost limits | P0 |
+| F-AI-002 | Natural-language questions over sales, stock and ledgers in Tamil and English | P0 |
+| F-AI-003 | Reorder suggestions and anomaly alerts | P1 |

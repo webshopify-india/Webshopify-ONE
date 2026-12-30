@@ -1,1 +1,59 @@
-# Webshopify-ONE
+# Webshopify One
+
+**One Business. One Platform. Complete Control.**
+
+Webshopify One is a proposed business operating system for Indian micro, small and medium businesses, built by [Webshopify India](https://www.webshopify.in). A shop, restaurant or small hotel gets its own website, an offline-capable billing counter, stock, customers and credit, employees and accounts in one subscription, in Tamil and English first.
+
+> **Stage: M00 — Product Discovery.** This repository holds research, requirements, architecture and plans. It contains no application code; production development begins only after gate G10 (planned 2027-03-31). See `Docs/Plan/Development-Roadmap.md`.
+
+## Releases
+
+| Label | Name | Planned | Status |
+| --- | --- | --- | --- |
+| 01012027 | Foundation (this documentation set) | 2027-01-01 | In preparation |
+| 01042027 | Design Freeze | 2027-04-01 | Planned |
+| 01082027 | Retail Alpha | 2027-08-01 | Planned |
+| 01112027 | Retail Beta | 2027-11-01 | Planned |
+| 01012028 | Webshopify One Retail (GA) | 2028-01-01 | Planned |
+| 01072028 | Webshopify One Restaurant (GA) | 2028-07-01 | Planned |
+| 01012029 | Webshopify One Hotel (GA) | 2029-01-01 | Planned |
+| 01012030 | Webshopify One Complete (GA) | 2030-01-01 | Planned |
+
+Release labels are dates written `DDMMYYYY`. Details: `Docs/Plan/Release-Plan.md`.
+
+## Where to read
+
+| Question | Document |
+| --- | --- |
+| What are we building and for whom? | `Docs/Business/Product-Vision.md`, `Docs/Business/Market-Pitch.md` |
+| What is in each release? | `Docs/Product/Product-Scope.md`, `Docs/Product/Feature-Registry.md` |
+| What did we verify about the market, competitors, laws, hardware and partners? | `Docs/Research/` (start with `Research-Verification-Log.md`; raw fact-check reports in `Docs/Research/Raw/`) |
+| What does each business type need? | `Docs/Research/Retail-Business-Requirements.md`, `Restaurant-Requirements.md`, `Hotel-PMS-Requirements.md` |
+| What must the product comply with? | `Docs/Research/Compliance-Requirements.md` |
+| Which hardware and integrations are realistic? | `Docs/Research/Hardware-Compatibility.md`, `Docs/Research/Integration-Landscape.md` |
+| How is the system designed and on which stack? | `Docs/Architecture/System-Architecture.md`, `Docs/Architecture/Technology-Stack.md` and the documents beside them; decisions in `Docs/Architecture/Decisions/` |
+| What does it cost and how is it priced? | `Docs/Business/Pricing-Strategy.md`, `Docs/Business/Business-Model.md`, `Docs/Business/Go-To-Market-Strategy.md` |
+| When does what happen, and how do we build it? | `Docs/Plan/Development-Roadmap.md`, `Docs/Plan/milestones.json`, `Docs/Plan/Release-Plan.md`, `Docs/Plan/Development-Plan.md` |
+| How do we work and record progress? | `Docs/CONVENTIONS.md`, `AGENTS.md`, `Docs/Project/` |
+| What has the owner decided or still needs to decide? | `Docs/Project/Owner-Decision-Register.md` |
+
+## Project tracking
+
+- Board: https://github.com/users/webshopify-india/projects/1
+- Milestones and gates: GitHub milestones `M00` to `M21`, issues labelled `type: milestone` and `type: gate`, generated from `Docs/Plan/milestones.json` by `scripts/github/sync-milestones.mjs`
+- Wiki: https://github.com/webshopify-india/Webshopify-ONE/wiki
+- Discussions: https://github.com/webshopify-india/Webshopify-ONE/discussions
+
+## Rules this repository follows
+
+1. Business outcome first, technology second. Every document starts from the customer's problem.
+2. No invented evidence. Figures carry sources; unknowns are marked `[TBD]` or `[UNVERIFIED]`.
+3. Artifact first. Research, requirements, architecture and design are approved before code.
+4. Compliance is part of the product, not a later add-on.
+5. Customer data and pilot identities never appear in this public repository.
+
+## Brand
+
+Webshopify One is a product of Webshopify India, the technology and business solutions brand of [TBD: confirm parent organisation name and legal entity]. The repository is public during discovery and may be made private later (OD-003).
+
+Copyright © 2026 Webshopify India. All rights reserved unless a licence file states otherwise (OD-013).
