@@ -52,7 +52,7 @@ const PREVIEW = 10;
                 <thead><tr><th scope="col">{{ t('import.row') }}</th><th scope="col">{{ t('import.field') }}</th><th scope="col">{{ t('import.problem') }}</th></tr></thead>
                 <tbody>
                   @for (e of errors(); track $index) {
-                    <tr><td class="num">{{ e.row }}</td><td>{{ e.field }}</td><td>{{ e.message }}</td></tr>
+                    <tr><td class="num">{{ e.row }}</td><td>{{ e.field }}</td><td>{{ e.code === 'ABOVE_MRP' ? t('products.error.ABOVE_MRP') : e.message }}</td></tr>
                   }
                 </tbody>
               </table>

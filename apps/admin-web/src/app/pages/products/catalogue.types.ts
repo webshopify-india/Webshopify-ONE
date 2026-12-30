@@ -33,7 +33,7 @@ export interface ImportReport {
   mode: 'validate' | 'commit';
   total: number;
   valid: number;
-  errors: Array<{ row: number; field: string; message: string }>;
+  errors: Array<{ row: number; field: string; message: string; code?: string }>;
   created: number;
   updated: number;
 }

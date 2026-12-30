@@ -5,6 +5,7 @@ import {
   barcodeScheme,
   category,
   isValidEan13,
+  aboveMrp,
   parseImportRows,
   product,
   readScan,
@@ -272,7 +273,7 @@ export class CatalogueService {
       const codes = rows.map((r) => r.barcode).filter((c): c is string => Boolean(c));
       const owned = codes.length
         ? await tx
-            .select({ code: barcode.code, sku: variant.sku })
+            .select({ code: barcode.code, sku: variant.sku, mrp: variant.mrp })
             .from(barcode)
             .innerJoin(variant, eq(variant.id, barcode.variantId))
             .where(and(eq(barcode.orgId, ctx.orgId), inArray(barcode.code, codes)))
@@ -280,6 +281,19 @@ export class CatalogueService {
       for (const r of rows) {
         const hit = owned.find((o) => o.code === r.barcode);
         if (hit && r.sku && hit.sku.toUpperCase() !== r.sku.toUpperCase()) errors.push({ row: r.row, field: 'barcode', message: `Already on item ${hit.sku}` });
+      }
+      // A row without an MRP leaves the item's MRP as it is, so its price is held against that one.
+      const unsaid = rows.filter((r) => r.mrp === undefined);
+      const skus = unsaid.map((r) => r.sku?.toUpperCase()).filter((s): s is string => Boolean(s));
+      const known = skus.length
+        ? await tx
+            .select({ sku: variant.sku, mrp: variant.mrp })
+            .from(variant)
+            .where(and(eq(variant.orgId, ctx.orgId), isNull(variant.deletedAt), inArray(sql`upper(${variant.sku})`, skus)))
+        : [];
+      for (const r of unsaid) {
+        const item = known.find((k) => k.sku.toUpperCase() === r.sku?.toUpperCase()) ?? owned.find((o) => o.code === r.barcode);
+        if (item && item.mrp !== null && aboveMrp(r.sellingPrice, Number(item.mrp))) errors.push(this.aboveMrpOf(r.row, Number(item.mrp)));
       }
       errors.sort((a, b) => a.row - b.row);
       const valid = rows.filter((r) => !errors.some((e) => e.row === r.row));
@@ -290,6 +304,9 @@ export class CatalogueService {
         const existing = await this.findExisting(tx, ctx.orgId, row);
         if (existing) {
           const before = await this.getProductIn(tx, ctx.orgId, existing.productId);
+          // Looked at once more on the item as it now is: an earlier row of the same file may have lowered its MRP. Nothing of the file is kept.
+          const mrp = row.mrp ?? before.variant.mrp;
+          if (mrp !== null && aboveMrp(row.sellingPrice, mrp)) throw new BadRequestException({ message: 'Validation failed', errors: [this.aboveMrpOf(row.row, mrp)] });
           const categoryId = row.category ? await this.categoryId(tx, ctx, row.category) : before.categoryId;
           await tx
             .update(product)
@@ -416,7 +433,7 @@ export class CatalogueService {
   private validate(rows: Record<string, string>[], refs: ImportContext): ImportRow[] {
     const result = parseImportRows(rows, refs);
     if (result.errors.length) {
-      throw new BadRequestException({ message: 'Validation failed', errors: result.errors.map((e) => ({ field: e.field, message: e.message })) });
+      throw new BadRequestException({ message: 'Validation failed', errors: result.errors.map(({ field, message, code }) => ({ field, message, code })) });
     }
     return result.rows;
   }
@@ -443,9 +460,13 @@ export class CatalogueService {
     return row.id;
   }
 
+  private aboveMrpOf(row: number, mrp: number): ImportRowError {
+    return { row, field: 'selling_price', message: `Above the item's MRP of ${mrp.toFixed(2)}`, code: 'ABOVE_MRP' };
+  }
+
   private async findExisting(tx: Tx, orgId: string, row: ImportRow): Promise<{ productId: string; variantId: string } | undefined> {
     if (row.sku) {
-      const [v] = await tx.select({ productId: variant.productId, variantId: variant.id }).from(variant).where(and(eq(variant.orgId, orgId), isNull(variant.deletedAt), ilike(variant.sku, row.sku)));
+      const [v] = await tx.select({ productId: variant.productId, variantId: variant.id }).from(variant).where(and(eq(variant.orgId, orgId), isNull(variant.deletedAt), sql`upper(${variant.sku}) = ${row.sku.toUpperCase()}`));
       if (v) return v;
     }
     if (row.barcode) {
