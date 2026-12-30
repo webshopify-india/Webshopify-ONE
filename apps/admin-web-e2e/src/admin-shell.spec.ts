@@ -585,6 +585,204 @@ for (const lang of LANGS) {
         await expect(page.getByText(t('dashboard.negativeCount', { count: 1 }), { exact: false })).toBeVisible();
       });
 
+      test('the owner adds a supplier, enters a bill that receives the stock, sends part of it back, pays, and cancels a bill typed wrongly', async ({ page }) => {
+        const supplierName = lang === 'ta' ? 'ஸ்ரீ பாலாஜி ஏஜென்சீஸ்' : 'Sri Balaji Agencies';
+        const riceName = lang === 'ta' ? 'பொன்னி அரிசி' : 'Ponni Rice';
+        const soapName = lang === 'ta' ? 'குளியல் சோப்பு 100 கி' : 'Bath Soap 100 g';
+
+        // A supplier, with what is already owed to them.
+        await page.goto('/app');
+        await page.getByRole('link', { name: t('nav.suppliers'), exact: true }).click();
+        await expectPath(page, '/app/suppliers');
+        await expect(page).toHaveTitle(`${t('nav.suppliers')} · Webshopify One`);
+        await expect(page.getByText(t('suppliers.empty'), { exact: true })).toBeVisible();
+        await page.getByRole('button', { name: t('suppliers.add'), exact: true }).click();
+        await page.getByLabel(t('suppliers.name'), { exact: true }).fill('Sri Balaji Agencies');
+        await page.getByLabel(t('suppliers.nameTa'), { exact: true }).fill('ஸ்ரீ பாலாஜி ஏஜென்சீஸ்');
+        await page.getByLabel(t('suppliers.phone'), { exact: true }).fill('044 2345 6789');
+        await page.getByLabel(t('suppliers.gstScheme'), { exact: true }).selectOption('regular');
+        // A GSTIN that cannot be one is refused at its field.
+        const gstin = page.getByLabel(t('setup.gstin'), { exact: true });
+        await gstin.fill('33AABCB1234');
+        await page.getByRole('button', { name: t('suppliers.save'), exact: true }).click();
+        await expect(gstin).toHaveAttribute('aria-invalid', 'true');
+        await gstin.fill('33AABCB1234D1Z9');
+        await page.getByLabel(t('suppliers.terms'), { exact: true }).fill('15');
+        await page.getByLabel(t('suppliers.opening'), { exact: true }).fill('1000');
+        await page.getByRole('button', { name: t('suppliers.save'), exact: true }).click();
+        await expect(page.getByText(t('suppliers.saved'), { exact: true })).toBeVisible();
+        const supplierRow = page.getByRole('row').filter({ hasText: supplierName });
+        await expect(supplierRow).toContainText('₹1,000.00');
+
+        // The supplier's bill: two items, one with a batch and an expiry date.
+        await page.getByRole('link', { name: t('nav.purchases'), exact: true }).click();
+        await expect(page.getByText(t('purchases.empty'), { exact: true })).toBeVisible();
+        await page.getByRole('link', { name: t('purchases.new'), exact: true }).click();
+        await expectPath(page, '/app/purchases/new');
+        await page.getByLabel(t('purchases.supplier'), { exact: true }).selectOption({ label: supplierName });
+        // A regular GST supplier's bill carries tax lines.
+        await expect(page.getByLabel(t('purchases.treatment'), { exact: true })).toHaveValue('gst');
+        await page.getByLabel(t('purchases.invoiceNo'), { exact: true }).fill('INV-101');
+        const addItem = async (query: string, name: string) => {
+          await page.getByLabel(t('purchases.addItem'), { exact: true }).fill(query);
+          await page.getByRole('button', { name: `${t('purchases.add')}: ${name}`, exact: true }).click();
+        };
+        const field = (key: string, name: string) => page.getByLabel(`${t(key)}: ${name}`, { exact: true });
+        await addItem('Ponni', riceName);
+        // The person goes on typing in the new line's quantity.
+        await expect(field('purchases.qty', riceName)).toBeFocused();
+        await field('purchases.qty', riceName).fill('10');
+        await field('purchases.rate', riceName).fill('52.50');
+        await field('purchases.batch', riceName).fill('R-01');
+        await field('purchases.expiry', riceName).fill('2028-06-30');
+        await addItem('Bath Soap', soapName);
+        await field('purchases.qty', soapName).fill('24');
+        await field('purchases.rate', soapName).fill('20');
+        await field('purchases.discount', soapName).fill('12');
+
+        // The amounts come from the API as the person types: 5% on the rice, 18% on the soap after its discount.
+        await expect(page.getByRole('row').filter({ hasText: riceName })).toContainText('₹551.26');
+        await expect(page.getByRole('row').filter({ hasText: soapName })).toContainText('₹552.24');
+        await expect(page.getByTestId('grand-total')).toHaveText('₹1,103.50');
+        await page.getByLabel(t('purchases.roundOff'), { exact: true }).fill('0.5');
+        await expect(page.getByTestId('grand-total')).toHaveText('₹1,104.00');
+        // Soap is counted in pieces: half a piece is refused where it was typed.
+        await field('purchases.qty', soapName).fill('24.5');
+        await expect(field('purchases.qty', soapName)).toHaveAttribute('aria-invalid', 'true');
+        await field('purchases.qty', soapName).fill('24');
+        await expect(field('purchases.qty', soapName)).not.toHaveAttribute('aria-invalid', 'true');
+        await expect(page.getByTestId('grand-total')).toHaveText('₹1,104.00');
+        // Every column of the bill's lines is on screen at desktop width: the line totals are not pushed out of sight.
+        expect(await page.locator('.ws-table-wrap', { has: page.locator('table.lines') }).evaluate((el) => el.scrollWidth - el.clientWidth), 'the lines table scrolls sideways').toBeLessThanOrEqual(1);
+        await page.screenshot({ path: test.info().outputPath(`16-purchase-new-${lang}.png`), fullPage: true });
+        await page.getByRole('button', { name: t('purchases.save'), exact: true }).click();
+
+        // Saved: the bill, with its batch; nothing on it can be edited.
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText(`${supplierName} · INV-101`);
+        await expect(page.getByText(t('purchases.saved'), { exact: true })).toBeVisible();
+        await expect(page.locator('.totals__grand')).toContainText('₹1,104.00');
+        const riceLine = page.getByRole('row').filter({ hasText: riceName });
+        await expect(riceLine).toContainText('R-01');
+        await expect(riceLine).toContainText('2028-06-30');
+
+        // Four kilos go back: more than was bought is refused at the line.
+        await page.getByRole('button', { name: t('returns.start'), exact: true }).click();
+        const back = page.getByLabel(`${t('returns.qty')}: ${riceName}`, { exact: true });
+        await back.fill('11');
+        await page.getByRole('button', { name: t('returns.save'), exact: true }).click();
+        await expect(back).toHaveAttribute('aria-invalid', 'true');
+        await back.fill('4');
+        await page.getByLabel(t('returns.reference'), { exact: true }).fill('DN-1');
+        await page.getByLabel(t('returns.reason'), { exact: true }).fill(lang === 'ta' ? 'ஈரமான மூட்டைகள்' : 'Damp bags');
+        await page.getByRole('button', { name: t('returns.save'), exact: true }).click();
+        await expect(page.getByText(t('returns.saved'), { exact: true })).toBeVisible();
+        await expect(page.locator('ul.returns')).toContainText('DN-1');
+        await expect(page.locator('ul.returns')).toContainText('₹220.50');
+        await expect(riceLine).toContainText(`${t('purchases.returned')} 4`);
+        await page.screenshot({ path: test.info().outputPath(`17-purchase-${lang}.png`), fullPage: true });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expectNoSidewaysScroll(page);
+        await page.setViewportSize({ width: 1280, height: 800 });
+
+        // The stock ledger tells both: the purchase and what went back.
+        await page.getByRole('link', { name: t('nav.stock'), exact: true }).click();
+        await page.getByRole('row').filter({ hasText: riceName }).getByRole('button', { name: t('stock.history'), exact: true }).click();
+        const stockHistory = page.locator('table.history');
+        await expect(stockHistory).toContainText(t('stock.reason.purchase_return'));
+        await expect(stockHistory).toContainText('−4');
+        await expect(stockHistory).toContainText('+10');
+
+        // The list of purchases shows the bill and what was returned.
+        await page.getByRole('link', { name: t('nav.purchases'), exact: true }).click();
+        const billRow = page.getByRole('row').filter({ hasText: 'INV-101' });
+        await expect(billRow).toContainText('₹1,104.00');
+        await expect(billRow).toContainText('₹220.50');
+
+        // What is owed: the opening balance and the bill, less the return; then a payment.
+        await page.getByRole('link', { name: t('nav.suppliers'), exact: true }).click();
+        await expect(supplierRow).toContainText('₹1,883.50');
+        await supplierRow.getByRole('button', { name: t('suppliers.pay'), exact: true }).click();
+        const amount = page.getByLabel(t('payment.amount'), { exact: true });
+        await expect(amount).toHaveValue('1883.5');
+        await amount.fill('500');
+        await page.getByLabel(t('payment.mode'), { exact: true }).selectOption('upi');
+        await page.getByLabel(t('payment.reference'), { exact: true }).fill('UPI 4471');
+        await page.getByRole('button', { name: t('payment.save'), exact: true }).click();
+        await expect(page.getByText(t('payment.saved'), { exact: true })).toBeVisible();
+        await expect(supplierRow).toContainText('₹1,383.50');
+        await supplierRow.getByRole('button', { name: t('suppliers.statement'), exact: true }).click();
+        const statement = page.locator('table.statement');
+        await expect(statement.getByRole('row')).toHaveCount(5); // header, opening balance, bill, return, payment
+        await expect(statement).toContainText(t('ledger.type.return'));
+        await expect(statement.getByRole('row').last()).toContainText('₹1,383.50');
+
+        // ---- a bill typed wrongly (500 for 50) is cancelled, never edited ----
+        await page.getByRole('link', { name: t('nav.purchases'), exact: true }).click();
+        await page.getByRole('link', { name: t('purchases.new'), exact: true }).click();
+        await page.getByLabel(t('purchases.supplier'), { exact: true }).selectOption({ label: supplierName });
+        await page.getByLabel(t('purchases.invoiceNo'), { exact: true }).fill('INV-102');
+        await addItem('Bath Soap', soapName);
+        await field('purchases.qty', soapName).fill('500');
+        await field('purchases.rate', soapName).fill('20');
+        await expect(page.getByTestId('grand-total')).toHaveText('₹11,800.00');
+        await page.getByRole('button', { name: t('purchases.save'), exact: true }).click();
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText(`${supplierName} · INV-102`);
+        await page.getByRole('button', { name: t('purchases.cancel'), exact: true }).click();
+        const why = page.getByLabel(t('purchases.cancel.reason'), { exact: true });
+        await expect(why).toBeFocused();
+        // It waits for a reason, and says what cancelling does.
+        const confirm = page.getByRole('button', { name: t('purchases.cancel.confirm'), exact: true });
+        await expect(confirm).toBeDisabled();
+        await expect(page.getByText(t('purchases.cancel.help'), { exact: true })).toBeVisible();
+        const whyText = lang === 'ta' ? '50-க்கு பதில் 500 என்று பதிவானது' : 'Typed 500 for 50';
+        await why.fill(whyText);
+        await page.screenshot({ path: test.info().outputPath(`18-purchase-cancel-${lang}.png`), fullPage: true });
+        await confirm.click();
+        await expect(page.getByText(t('purchases.cancel.done'), { exact: true })).toBeVisible();
+        await expect(page.getByTestId('cancelled')).toContainText(t('purchases.cancelled'));
+        await expect(page.getByTestId('cancelled')).toContainText(whyText);
+        // Nothing more can be done with a cancelled bill.
+        await expect(page.getByRole('button', { name: t('returns.start'), exact: true })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: t('purchases.cancel'), exact: true })).toHaveCount(0);
+        await page.screenshot({ path: test.info().outputPath(`19-purchase-cancelled-${lang}.png`), fullPage: true });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expectNoSidewaysScroll(page);
+        await page.setViewportSize({ width: 1280, height: 800 });
+
+        // The list marks it; the stock ledger shows the goods going out again under its own name.
+        await page.getByRole('link', { name: t('nav.purchases'), exact: true }).click();
+        await expect(page.getByRole('row').filter({ hasText: 'INV-102' })).toContainText(t('purchases.cancelled'));
+        await page.screenshot({ path: test.info().outputPath(`20-purchases-${lang}.png`), fullPage: true });
+        await page.getByRole('link', { name: t('nav.stock'), exact: true }).click();
+        await page.getByRole('row').filter({ hasText: soapName }).getByRole('button', { name: t('stock.history'), exact: true }).click();
+        await expect(page.locator('table.history')).toContainText(t('stock.reason.purchase_cancelled'));
+        await expect(page.locator('table.history')).toContainText('−500');
+        // The history shows the shop's own clock (India), not the server's.
+        const clock = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+        await expect(page.locator('table.history tbody tr').first()).toContainText(clock);
+
+        // What is owed is what it was before the mistake; the statement keeps both rows.
+        await page.getByRole('link', { name: t('nav.suppliers'), exact: true }).click();
+        await expect(supplierRow).toContainText('₹1,383.50');
+        await supplierRow.getByRole('button', { name: t('suppliers.statement'), exact: true }).click();
+        await expect(statement.getByRole('row')).toHaveCount(7); // header, opening balance, bill, return, payment, bill, cancellation
+        await expect(statement).toContainText(t('ledger.type.cancellation'));
+
+        // The owner corrects a balance with a row of its own that says why.
+        await page.getByRole('button', { name: t('ledger.adjust'), exact: true }).click();
+        await page.getByLabel(t('payment.amount'), { exact: true }).fill('3.50');
+        await page.getByLabel(t('ledger.adjust.note'), { exact: true }).fill(lang === 'ta' ? 'சில்லறை தள்ளுபடி' : 'Small change waived');
+        await page.getByRole('button', { name: t('ledger.adjust.save'), exact: true }).click();
+        await expect(page.getByText(t('ledger.adjust.saved'), { exact: true })).toBeVisible();
+        await expect(supplierRow).toContainText('₹1,380.00');
+        await expect(statement.getByRole('row')).toHaveCount(8);
+        await expect(statement.getByRole('row').last()).toContainText('₹1,380.00');
+        await page.screenshot({ path: test.info().outputPath(`15-suppliers-${lang}.png`), fullPage: true });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expectNoSidewaysScroll(page);
+        await page.setViewportSize({ width: 1280, height: 800 });
+      });
+
       test('when the demo ends the shop is read-only until a plan is chosen; a paid plan restores it', async ({ page }) => {
         const session = (await (await page.request.get('/api/v1/auth/me')).json()) as { memberships: Array<{ orgId: string }> };
         const orgId = session.memberships[0].orgId;

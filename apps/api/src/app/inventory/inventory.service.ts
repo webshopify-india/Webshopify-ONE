@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, NotFoundExc
 import { product, unit, variant } from '@webshopify-one/catalogue';
 import { branch, user, withTenant, type DbHandle, type TenantContext, type Tx } from '@webshopify-one/core';
 import { MANUAL_REASONS, formatQty, location, planAdjustment, stockMovement, stockSnapshot, type ManualReason } from '@webshopify-one/inventory';
-import { and, asc, desc, eq, ilike, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 import { PermissionsService } from '../auth/permissions.service';
 import { DB } from '../db/db.module';
 import { AuditService } from '../platform/audit.service';
@@ -23,6 +23,22 @@ export interface LevelRow {
   low: boolean;
   negative: boolean;
   lastMovementAt: Date | null;
+}
+
+/** A stock change to write: where, which item, by how much, why, and what it refers to. */
+export interface StockPosting {
+  branchId: string;
+  locationId: string;
+  variantId: string;
+  unitId: string;
+  /** Positive brings stock in, negative takes it out. Three decimals at most. */
+  delta: number;
+  reason: (typeof stockMovement.$inferInsert)['reason'];
+  refType: string;
+  refId?: string | null;
+  batchId?: string | null;
+  costPrice?: number | null;
+  note?: string | null;
 }
 
 export interface MovementRow {
@@ -116,7 +132,8 @@ export class InventoryService {
         .innerJoin(unit, eq(unit.id, stockMovement.unitId))
         .leftJoin(user, eq(user.id, stockMovement.createdBy))
         .where(and(eq(stockMovement.orgId, ctx.orgId), eq(stockMovement.variantId, variantId), branchId ? eq(stockMovement.branchId, branchId) : undefined))
-        .orderBy(desc(stockMovement.createdAt))
+        // Rows written in one step carry the same time: their ids, which grow with time, keep the order steady.
+        .orderBy(desc(stockMovement.createdAt), desc(stockMovement.id))
         .limit(take);
       return rows.map(({ m, by, decimals }) => ({
         id: m.id,
@@ -164,8 +181,8 @@ export class InventoryService {
       if (!item) throw new NotFoundException({ message: 'Product not found', code: 'PRODUCT_NOT_FOUND' });
 
       const loc = await this.defaultLocation(tx, ctx.orgId, branchId);
-      const [snap] = await tx.select({ qty: stockSnapshot.qtyOnHand }).from(stockSnapshot).where(and(eq(stockSnapshot.locationId, loc.id), eq(stockSnapshot.variantId, variantId)));
-      const onHand = snap ? Number(snap.qty) : 0;
+      // Held until this entry is written: a count or a block on negative stock is decided on this very figure.
+      const onHand = (await this.lockItems(tx, ctx.orgId, loc.id, [variantId])).get(variantId) ?? 0;
 
       const plan = planAdjustment({ reason: reason as ManualReason, quantity, onHand, decimals: item.decimals });
       if ('error' in plan) {
@@ -177,27 +194,17 @@ export class InventoryService {
         throw new ConflictException({ message: `Stock would go to ${formatQty(after, item.decimals)}; the negative-stock setting blocks it`, code: 'NEGATIVE_STOCK', onHand, after });
       }
 
-      const [movement] = await tx
-        .insert(stockMovement)
-        .values({
-          orgId: ctx.orgId,
-          branchId,
-          locationId: loc.id,
-          variantId,
-          qtyDelta: plan.delta.toFixed(3),
-          unitId: item.unitId,
-          reason: reason as ManualReason,
-          refType: 'manual',
-          note,
-          costPrice: costPrice === null ? null : costPrice.toFixed(2),
-          terminalId: ctx.terminalId,
-          createdBy: ctx.userId,
-        })
-        .returning();
-      await tx
-        .insert(stockSnapshot)
-        .values({ orgId: ctx.orgId, locationId: loc.id, variantId, qtyOnHand: after.toFixed(3), asOf: new Date() })
-        .onConflictDoUpdate({ target: [stockSnapshot.orgId, stockSnapshot.locationId, stockSnapshot.variantId], set: { qtyOnHand: after.toFixed(3), asOf: new Date() } });
+      const movement = await this.post(tx, ctx, {
+        branchId,
+        locationId: loc.id,
+        variantId,
+        unitId: item.unitId,
+        delta: plan.delta,
+        reason: reason as ManualReason,
+        refType: 'manual',
+        note,
+        costPrice,
+      });
       await this.audit.record(tx, ctx, {
         entity: 'stock',
         entityId: variantId,
@@ -207,7 +214,7 @@ export class InventoryService {
         after: { onHand: after, delta: plan.delta, movementReason: reason, sku: item.sku },
       });
       return {
-        movementId: movement.id,
+        movementId: movement.movementId,
         variantId,
         branchId,
         reason,
@@ -220,8 +227,93 @@ export class InventoryService {
     });
   }
 
+  /**
+   * One ledger row and its effect on the on-hand, inside the caller's
+   * transaction. Every stock change in the product goes through here: manual
+   * entries, purchases and their returns, later sales and transfers. The
+   * on-hand is raised or lowered in one statement, so two changes to the same
+   * item at the same moment cannot lose one another.
+   */
+  async post(tx: Tx, ctx: TenantContext, m: StockPosting): Promise<{ movementId: string; onHand: number }> {
+    const delta = Number(m.delta.toFixed(3));
+    const [movement] = await tx
+      .insert(stockMovement)
+      .values({
+        orgId: ctx.orgId,
+        branchId: m.branchId,
+        locationId: m.locationId,
+        variantId: m.variantId,
+        batchId: m.batchId ?? null,
+        qtyDelta: delta.toFixed(3),
+        unitId: m.unitId,
+        reason: m.reason,
+        refType: m.refType,
+        refId: m.refId ?? null,
+        note: m.note ?? null,
+        costPrice: m.costPrice === null || m.costPrice === undefined ? null : m.costPrice.toFixed(4),
+        terminalId: ctx.terminalId,
+        createdBy: ctx.userId,
+      })
+      .returning({ id: stockMovement.id });
+    const [snapshot] = await tx
+      .insert(stockSnapshot)
+      .values({ orgId: ctx.orgId, locationId: m.locationId, variantId: m.variantId, qtyOnHand: delta.toFixed(3), asOf: new Date() })
+      .onConflictDoUpdate({
+        target: [stockSnapshot.orgId, stockSnapshot.locationId, stockSnapshot.variantId],
+        set: { qtyOnHand: sql`inventory.stock_snapshot.qty_on_hand + excluded.qty_on_hand`, asOf: new Date() },
+      })
+      .returning({ qty: stockSnapshot.qtyOnHand });
+    return { movementId: movement.id, onHand: Number(snapshot.qty) };
+  }
+
+  /** What is on hand of one item at one location now. */
+  /**
+   * Holds the on-hand figures of these items until the transaction ends, and
+   * returns them. Whoever decides on a figure (the block on negative stock, a
+   * count) then posts against that same figure. The rows are always taken in
+   * the same order, so two entries that touch the same items wait for each
+   * other instead of deadlocking.
+   */
+  async lockItems(tx: Tx, orgId: string, locationId: string, variantIds: readonly string[]): Promise<Map<string, number>> {
+    const ids = [...new Set(variantIds)].sort();
+    if (ids.length === 0) return new Map();
+    // An item that never moved has no figure yet: give it a zero to hold on to.
+    await tx
+      .insert(stockSnapshot)
+      .values(ids.map((variantId) => ({ orgId, locationId, variantId, qtyOnHand: '0.000', asOf: new Date() })))
+      .onConflictDoNothing();
+    const rows = await tx
+      .select({ variantId: stockSnapshot.variantId, qty: stockSnapshot.qtyOnHand })
+      .from(stockSnapshot)
+      .where(and(eq(stockSnapshot.orgId, orgId), eq(stockSnapshot.locationId, locationId), inArray(stockSnapshot.variantId, ids)))
+      .orderBy(asc(stockSnapshot.variantId))
+      .for('update');
+    return new Map(rows.map((r) => [r.variantId, Number(r.qty)]));
+  }
+
+  /**
+   * Refuses stock leaving the shop when it would take an item below zero and
+   * the shop blocks negative stock. Holds the figures it decided on (see
+   * `lockItems`), so the entries that follow are posted against them.
+   */
+  async assertCanLeave(tx: Tx, orgId: string, locationId: string, leaving: ReadonlyArray<{ variantId: string; name: string; qty: number }>): Promise<void> {
+    const total = new Map<string, number>();
+    for (const l of leaving) total.set(l.variantId, (total.get(l.variantId) ?? 0) + l.qty);
+    const held = await this.lockItems(tx, orgId, locationId, [...total.keys()]);
+    const mode = (await this.settings.getIn(tx, orgId, 'inventory.negative_stock')) as string;
+    if (mode !== 'block') return;
+    for (const [variantId, qty] of total) {
+      const onHand = held.get(variantId) ?? 0;
+      const after = Number((onHand - qty).toFixed(3));
+      if (after < 0) {
+        const name = leaving.find((l) => l.variantId === variantId)?.name ?? 'An item';
+        throw new ConflictException({ message: `${name} would go below zero; the negative-stock setting blocks it`, code: 'NEGATIVE_STOCK', variantId, onHand, after });
+      }
+    }
+  }
+
   /** The branch's default location, created on first use. */
-  private async defaultLocation(tx: Tx, orgId: string, branchId: string) {
+  async defaultLocation(tx: Tx, orgId: string, branchId: string) {
     const [existing] = await tx.select().from(location).where(and(eq(location.orgId, orgId), eq(location.branchId, branchId), eq(location.isDefault, true)));
     if (existing) return existing;
     const [created] = await tx.insert(location).values({ orgId, branchId, name: 'Shop floor', nameTa: 'கடை தளம்', type: 'floor', isDefault: true }).returning();

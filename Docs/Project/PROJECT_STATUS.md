@@ -45,25 +45,27 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 
 ## Next steps
 
-Tasks in `TASKS.md` on 2026-12-30: 42 in all; 24 delivered and waiting for the owner's review, 3 ready to start, 6 blocked on a decision, 9 in the backlog; none half-done.
+Tasks in `TASKS.md` on 2026-12-30: 42 in all; 25 delivered and waiting for the owner's review, 2 ready to start, 6 blocked on a decision, 9 in the backlog; none half-done.
 
 **For the owner**
 
 1. Sign in once on `https://one.webshopify.in` (the first real sign-in is the last check of the live site). The code is read on the server; the command is in `Docs/Operations/Runbooks/Deployment.md`, "Give someone a sign-in code".
 2. Copy `infra/casaos/.env` from the server into the password manager. Without its backup passphrase no backup can be restored.
-3. Review and merge pull requests #38, #39 and #40, in that order; tag `v01012027` on or after 2027-01-01.
+3. Review and merge pull requests #38, #39 and #40, in that order, then the one for purchases (WSO-038) on top of them; tag `v01012027` on or after 2027-01-01.
 4. Decisions that unblock work: the SMS sender (OD-029, WSO-032); a copy of the backups off the server (OD-028, WSO-033); monitoring (OD-021, WSO-037); prices and the payment partner (OD-007, OD-009, WSO-029); making the repository private (OD-020); the opening date and legal texts (OD-025, OD-026); a host name for staging (WSO-036).
-5. Read the Tamil text of the entry pages, or have a second reader do it.
+5. Read the Tamil text of the entry pages and of the new purchase screens, or have a second reader do it.
+6. Confirm the three acceptance criteria and the feature added for purchases (AC-PUR-004 to AC-PUR-006, F-PUR-006) and the decision behind them (ADR-015).
 
 **For engineering, with no decision needed**
 
-1. WSO-038: suppliers, purchase bills and goods receipt (M06).
-2. WSO-034: the security baseline checklist and a stricter content policy (M05 exit).
-3. Then in M06: batches and expiry (WSO-039), stock counts (WSO-040), transfers (WSO-041), barcodes and labels (WSO-042).
+1. WSO-034: the security baseline checklist and a stricter content policy (M05 exit).
+2. Then in M06: batches and expiry (WSO-039, which builds on the batches that purchases now create), stock counts (WSO-040), transfers (WSO-041), barcodes and labels (WSO-042).
+3. Read CGST Act s.16(1) from an official site and close ISS-037.
+4. Make the restore drill independent of the live database: checksums taken with the backup and kept in its manifest (ISS-039).
 
 **Already planned**
 
 - M01 benchmark from 2027-01-05, to confirm or reopen ADR-002.
 - Interviews and alpha-shop recruitment continue as they become possible (OD-017 when they start).
 
-**What exists, in one paragraph.** M05: workspace and core schema with row-level security (WSO-019); sign-in by one-time code, sessions, organisation selection and counter registration (WSO-020); permissions, entitlements and audit (WSO-021); the admin application in Tamil and English (WSO-022); logs with request ids, encrypted backups and a restore drill (WSO-023); people, roles and the cashier PIN (WSO-024); the product's home and accounts with the 5-day demo (WSO-027, WSO-028); the deployment as one tile, live at `one.webshopify.in` (WSO-030); the entry site in the main website's look (WSO-031). M06, started early: the catalogue with CSV import (WSO-025) and the stock ledger (WSO-026). Open in M05: e-mail sign-in (WSO-035), staging (WSO-036), error tracking and uptime (WSO-037), the security checklist (WSO-034).
+**What exists, in one paragraph.** M05: workspace and core schema with row-level security (WSO-019); sign-in by one-time code, sessions, organisation selection and counter registration (WSO-020); permissions, entitlements and audit (WSO-021); the admin application in Tamil and English (WSO-022); logs with request ids, encrypted backups and a restore drill (WSO-023); people, roles and the cashier PIN (WSO-024); the product's home and accounts with the 5-day demo (WSO-027, WSO-028); the deployment as one tile, live at `one.webshopify.in` (WSO-030); the entry site in the main website's look (WSO-031). M06, started early: the catalogue with CSV import (WSO-025), the stock ledger (WSO-026), and suppliers, purchase bills received into stock, returns, payments and the supplier ledger, where a mistake is put right by a new entry and never by editing (WSO-038, ADR-015; on the live site since 2026-12-30 as version `2026.12.30-12f9e2a`). Open in M05: e-mail sign-in (WSO-035), staging (WSO-036), error tracking and uptime (WSO-037), the security checklist (WSO-034).

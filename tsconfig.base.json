@@ -23,7 +23,8 @@
       "@webshopify-one/catalogue/import": [
         "./libs/domain/catalogue/src/import.ts"
       ],
-      "@webshopify-one/inventory": ["./libs/domain/inventory/src/index.ts"]
+      "@webshopify-one/inventory": ["./libs/domain/inventory/src/index.ts"],
+      "@webshopify-one/purchase": ["./libs/domain/purchase/src/index.ts"]
     }
   },
   "exclude": ["node_modules", "tmp"]

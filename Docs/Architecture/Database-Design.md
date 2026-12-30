@@ -84,9 +84,9 @@ erDiagram
 - `hsn_reference` (code, description, default_tax_class_id, effective_from)
 
 ### inventory
-- `stock_movement` (id, org_id, branch_id, location_id, variant_id, batch_id, qty_delta, unit_id, reason `opening|sale|return|purchase|adjustment|transfer_in|transfer_out|count|wastage`, ref_type, ref_id, note, cost_price, created_by, created_at, terminal_id) — append-only, partitioned by month
-- `stock_snapshot` (org_id, location_id, variant_id, batch_id, qty_on_hand, as_of) — materialised by the worker. In R1 the API maintains it inside the movement transaction (one location per branch); the worker recompute job verifies it once jobs exist (WSO-026)
-- `batch` (id, org_id, variant_id, batch_no, mfg_date, expiry_date, cost_price)
+- `stock_movement` (id, org_id, branch_id, location_id, variant_id, batch_id, qty_delta, unit_id, reason `opening|sale|return|purchase|purchase_return|adjustment|transfer_in|transfer_out|count|wastage`, ref_type, ref_id, note, cost_price, created_by, created_at, terminal_id) — append-only, partitioned by month. As built (WSO-026, WSO-038): one table, not yet partitioned; `cost_price` is what one unit cost, to four decimals; a purchase row points at its `purchase_line`, a return row at its `purchase_return_line`; a cancelled purchase is a second row under `purchase` with the sign turned, pointing at the same line, so the rows under `purchase` add up to what was really bought (ADR-015)
+- `stock_snapshot` (org_id, location_id, variant_id, batch_id, qty_on_hand, as_of) — materialised by the worker. In R1 the API maintains it inside the movement transaction (one location per branch); the worker recompute job verifies it once jobs exist (WSO-026). An entry that decides on the on-hand (a block on negative stock, a count) or that touches several items first takes the rows of its items with `SELECT … FOR UPDATE`, always in the same order (WSO-038)
+- `batch` (id, org_id, variant_id, batch_no, mfg_date, expiry_date, mrp, cost_price, created_at; unique per organisation, item and batch number) — as built (WSO-038): created by the purchase that brings the batch; its dates never change once set, a later purchase of the same batch brings its cost and MRP up to date; never deleted. Stock by batch and first-expiring-first follow in WSO-039
 - `stock_count` (id, org_id, location_id, status, started_at, finished_at) and `stock_count_line`
 - `label_template` (id, org_id, name, size, layout jsonb, lmpc_fields jsonb)
 - `transfer` (id, org_id, from_location_id, to_location_id, status) and `transfer_line`
@@ -101,11 +101,16 @@ erDiagram
 - `return` and `exchange` modelled as `bill` rows with `doc_type = CRN` and `against_bill_id`
 
 ### purchase
-- `supplier` (id, org_id, name, gstin, phone, address jsonb, payment_terms_days)
-- `purchase_bill` (id, org_id, branch_id, supplier_id, supplier_invoice_no, bill_date, totals, tax breakup, status) and `purchase_line` (variant_id, batch_id, qty, unit_id, cost, tax)
-- `goods_receipt` (id, org_id, purchase_bill_id, location_id, received_at) links to `stock_movement`
-- `purchase_return` (bill-like, negative)
-- `supplier_ledger_entry` (id, org_id, supplier_id, type `bill|payment|return|adjustment`, amount, ref_id, created_at)
+
+As built by WSO-038 (migration `0008_purchases.sql`, ADR-015). Purchase documents are final: the application's database role can insert them and cannot change or delete them; the one exception is the cancellation mark on a bill.
+
+- `supplier` (id, org_id, name, name_ta, phone, gstin, gst_scheme `regular|composition|unregistered`, state_code, address text, payment_terms_days, status `active|inactive`, created_at, updated_at) — name unique per organisation whatever the capitals, GSTIN unique per organisation; a GSTIN is required unless the supplier is unregistered, and its first two digits are the State code; never deleted
+- `purchase_bill` (id, org_id, branch_id, supplier_id, supplier_invoice_no, bill_date, financial_year `2026-27`, tax_treatment `gst|none`, prices_include_tax, inter_state, gross_value, discount_total, taxable_value, cgst, sgst, igst, cess, round_off between −1 and 1, grand_total, note, created_by, created_at, cancelled_at, cancelled_by, cancel_reason) — unique on (org_id, supplier_id, financial_year, lower(supplier_invoice_no)) among bills that are not cancelled, so a bill cannot be entered twice and a cancelled one can be entered again; the three cancellation columns are the only ones the application may write after the insert (a column-level grant), and a trigger refuses any change to a bill that is already cancelled. There is no status column: a bill counts unless it is cancelled
+- `purchase_line` (id, org_id, bill_id, line_no, variant_id, batch_id, description and hsn_code as on the day, qty, unit_id, unit_cost as the supplier's bill states it, discount, taxable_value, tax_rate_percent, cess_percent, cgst, sgst, igst, cess, line_total, stock_unit_cost to four decimals, cost_price_before) — `stock_unit_cost` is what one unit cost the shop: without the tax for a regular taxpayer, with it for a composition or unregistered shop; `cost_price_before` is the item's cost price just before this line replaced it, which a cancellation puts back
+- `goods_receipt` (id, org_id, bill_id, location_id, received_at, received_by) — one per bill today, written with the bill; the stock rows point at the lines
+- `purchase_return` (id, org_id, branch_id, supplier_id, bill_id, return_date, reference, reason, taxable_value, cgst, sgst, igst, cess, total, created_by, created_at) and `purchase_return_line` (id, org_id, return_id, bill_line_id, variant_id, batch_id, qty, taxable_value, cgst, sgst, igst, cess, line_total) — amounts are positive and are the bill line's own in proportion; the ledger row carries the minus sign
+- `supplier_payment` (id, org_id, supplier_id, paid_on, amount, mode `cash|upi|bank|cheque|other`, reference, note, bill_id optional, created_by, created_at) — dues are kept per supplier; the bill is noted when the person names one
+- `supplier_ledger_entry` (id, org_id, supplier_id, entry_date, type `opening|bill|payment|return|cancellation|adjustment`, amount, ref_type, ref_id, note, created_by, created_at) — one row per event; positive raises what the shop owes; the database checks the sign by type (a bill positive; a payment, a return and a cancellation negative; an opening balance and an adjustment as entered). What is owed is the sum of a supplier's rows and is stored nowhere else
 
 ### crm
 - `customer` (id, org_id, name, name_ta, phone, email, gstin, address jsonb, kadan_limit, consent jsonb, deleted_at, anonymised_at)

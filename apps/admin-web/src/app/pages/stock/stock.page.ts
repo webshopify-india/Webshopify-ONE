@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { formatWhenInIndia } from '@webshopify-one/i18n';
 import { ApiError, ApiService } from '../../core/api.service';
 import { I18nService } from '../../core/i18n.service';
 import { SessionStore } from '../../core/session.store';
@@ -24,6 +25,7 @@ interface Level {
 interface Movement {
   id: string;
   reason: string;
+  qtyDelta: number;
   qtyText: string;
   note: string | null;
   by: string | null;
@@ -126,7 +128,7 @@ const REASONS: Reason[] = ['opening', 'adjustment', 'wastage', 'count'];
                         <thead><tr><th scope="col">{{ t('stock.when') }}</th><th scope="col">{{ t('stock.reason') }}</th><th scope="col" class="is-numeric">{{ t('stock.change') }}</th><th scope="col">{{ t('stock.note') }}</th><th scope="col">{{ t('stock.by') }}</th></tr></thead>
                         <tbody>
                           @for (m of history(); track m.id) {
-                            <tr><td class="num">{{ m.createdAt.slice(0, 16).replace('T', ' ') }}</td><td>{{ t('stock.reason.' + m.reason) }}</td><td class="is-numeric num">{{ m.qtyText }}</td><td>{{ m.note ?? '' }}</td><td>{{ m.by ?? '' }}</td></tr>
+                            <tr><td class="num">{{ when(m.createdAt) }}</td><td>{{ reasonLabel(m) }}</td><td class="is-numeric num">{{ m.qtyText }}</td><td>{{ m.note ?? '' }}</td><td>{{ m.by ?? '' }}</td></tr>
                           }
                         </tbody>
                       </table>
@@ -179,6 +181,11 @@ export class StockPage implements OnInit {
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
 
   protected t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
+  protected when = (iso: string) => formatWhenInIndia(iso);
+  /** A purchase that takes stock out is the cancellation of a bill entered by mistake. */
+  protected reasonLabel(m: Movement): string {
+    return this.t(m.reason === 'purchase' && m.qtyDelta < 0 ? 'stock.reason.purchase_cancelled' : `stock.reason.${m.reason}`);
+  }
   protected value(event: Event): string {
     return (event.target as HTMLInputElement | HTMLSelectElement).value;
   }

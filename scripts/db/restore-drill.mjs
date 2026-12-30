@@ -5,7 +5,8 @@
  *   1. pick the newest backup in BACKUP_DIR (or the file given), check its sha256 manifest
  *   2. create a scratch database <db>_drill_<stamp> in the same cluster
  *   3. [openssl decrypt] → pg_restore into the scratch database
- *   4. compare every table in schema core: row count and an order-independent checksum
+ *   4. compare every table of the application, in every schema: row count and an order-independent
+ *      checksum. A new module's tables are covered the day its migration lands; nothing is listed here
  *   5. drop the scratch database (keep it with --keep) and print a JSON report; exit 1 on any mismatch
  *
  * Usage: node scripts/db/restore-drill.mjs [backup-file] [--keep]
@@ -71,9 +72,11 @@ try {
   await live.connect();
   await restored.connect();
   try {
+    // Everything but PostgreSQL's own schemas: core, catalogue, inventory, purchase, the migration list, and whatever comes next.
     const tables = (
       await live.query(`SELECT table_schema, table_name FROM information_schema.tables
-                        WHERE table_schema = 'core' AND table_type = 'BASE TABLE' ORDER BY 1, 2`)
+                        WHERE table_type = 'BASE TABLE' AND table_schema <> 'information_schema' AND table_schema NOT LIKE 'pg\\_%'
+                        ORDER BY 1, 2`)
     ).rows;
     const rows = [];
     for (const { table_schema, table_name } of tables) {
@@ -100,7 +103,7 @@ try {
       restoreMs,
       totalMs: Date.now() - started,
     };
-    for (const r of rows) console.error(`${r.match ? 'ok      ' : 'MISMATCH'} ${r.table.padEnd(28)} live ${String(r.live).padStart(6)}  restored ${String(r.restored).padStart(6)}`);
+    for (const r of rows) console.error(`${r.match ? 'ok      ' : 'MISMATCH'} ${r.table.padEnd(34)} live ${String(r.live).padStart(6)}  restored ${String(r.restored).padStart(6)}`);
   } finally {
     await live.end();
     await restored.end();
