@@ -2471,6 +2471,21 @@ describe.skipIf(!hasDb)('API end to end', () => {
     expect((await give(jar)).json['barcodes']).toEqual([checked('290000000239')]);
     expect((await scheme()).json['itemsNumbered']).toBe(239);
 
+    // ---- what the shop declares on every pack it makes up (WSO-044) ---------------------------------
+    const declared = { packerName: 'Selvi Maligai', packerAddress: '12 Car Street, Madurai, Tamil Nadu 625001', careName: 'Selvi Maligai', careAddress: '', carePhone: '9876543210', careEmail: 'care@example.com' };
+    const declare = (value: unknown, headers: Headers = auth) => call('PUT', '/settings/labels.pack_declarations', { value }, headers);
+    // Nothing is declared until the owner says it; staff read it, since a label is drawn with it, and do not set it.
+    expect((await call('GET', '/settings', undefined, mani)).json['labels.pack_declarations']).toBeNull();
+    expect((await declare(declared, mani)).status).toBe(403);
+    // An address without its PIN code, a telephone number that is none, a part left out: each is refused whole.
+    for (const wrong of [{ ...declared, packerAddress: '12 Car Street, Madurai' }, { ...declared, carePhone: 'phone' }, { ...declared, careEmail: 'care' }, { packerName: 'Selvi Maligai' }, 'Selvi Maligai', null]) {
+      expect(await refused(declare(wrong)), JSON.stringify(wrong)).toEqual([400, 'INVALID_SETTING']);
+    }
+    expect((await call('GET', '/settings', undefined, auth)).json['labels.pack_declarations']).toBeNull();
+    // What is stored is what was checked: spaces tidied, and nothing that was sent beside it.
+    expect((await declare({ ...declared, packerName: '  Selvi   Maligai ', note: 'x'.repeat(5000) })).json).toEqual({ key: 'labels.pack_declarations', value: declared });
+    expect((await call('GET', '/settings', undefined, mani)).json['labels.pack_declarations']).toEqual(declared);
+
     // ---- another shop ---------------------------------------------------------------------------
     const other = await signIn(`9${alt}2`);
     const otherAuth = { authorization: `Bearer ${other.token}` };

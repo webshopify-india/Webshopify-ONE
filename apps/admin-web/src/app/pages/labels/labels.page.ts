@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ITEM_PREFIXES, WEIGHED_PREFIXES, labelCode, maxScaleCode, maxWeighedValue, weighedCode, weighedSale, type BarcodeScheme } from '@webshopify-one/catalogue/barcode';
 import { adminDictionaries, formatInr, translate } from '@webshopify-one/i18n';
 import { ApiError, ApiService } from '../../core/api.service';
@@ -64,7 +64,7 @@ function layoutOf(scheme: BarcodeScheme): Layout {
  */
 @Component({
   selector: 'ws-labels-page',
-  imports: [BarcodeComponent, QrComponent],
+  imports: [BarcodeComponent, QrComponent, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ws-page">
@@ -110,6 +110,7 @@ function layoutOf(scheme: BarcodeScheme): Layout {
           </div>
         </div>
         <p class="ws-help">{{ kind() === 'item' ? t('labels.kind.itemHelp') : t('labels.kind.weighedHelp') }}</p>
+        <p class="ws-help" data-testid="pack-link">{{ t('labels.packHelp') }} <a routerLink="/app/labels/pack">{{ t('pack.title') }}</a></p>
         <p id="lb-code-help" class="ws-help" data-testid="code-help">{{ codeKind() === 'qr' ? t('labels.code.qrHelp') : t('labels.code.barcodeHelp') }}</p>
       </section>
 

@@ -231,7 +231,7 @@ try {
     check(`[${lang}] the session survives a reload`, new URL(page.url()).pathname === '/app' && (await page.locator('.shell__notice').count()) === 1, page.url());
 
     // Every screen of the application, each loaded afresh and so under a nonce of its own.
-    const screens = ['/app/branches', '/app/terminals', '/app/users', '/app/products', '/app/products/import', '/app/labels', '/app/stock', '/app/expiry', '/app/counts', '/app/transfers', '/app/transfers/new', '/app/purchases', '/app/purchases/new', '/app/suppliers', '/app/subscription'];
+    const screens = ['/app/branches', '/app/terminals', '/app/users', '/app/products', '/app/products/import', '/app/labels', '/app/labels/pack', '/app/stock', '/app/expiry', '/app/counts', '/app/transfers', '/app/transfers/new', '/app/purchases', '/app/purchases/new', '/app/suppliers', '/app/subscription'];
     const blank = [];
     for (const screen of screens) {
       await page.goto(`${origin}${screen}`, { waitUntil: 'networkidle' });

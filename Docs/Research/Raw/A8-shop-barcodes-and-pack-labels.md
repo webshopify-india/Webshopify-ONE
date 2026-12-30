@@ -167,6 +167,62 @@ and asks the registered firm to update its details every year on an online porta
 
 `Compliance-Requirements.md` said 1 July 2026 until today; that was the date of G.S.R. 128(E), which this replaces. G.S.R. 826(E) of 21 September 2026 makes the red or brown and the green dot on soaps, shampoos, tooth paste and other cosmetics something a packer may print, no longer something he must (sub-rule (8) omitted, clause (d) added to sub-rule (4A)).
 
+### Read again for the pack label itself (WSO-044, the same day)
+
+Building the label asked questions the first reading had not: who is named on it, whether a sticker may carry it, how a count and a length are written, and whether a small letter is a letter. The Rules as notified (G.S.R. 202(E), the scan, pages 42 to 47 and 53 to 55 of the gazette) were read again by eye; the scan has no text to search. Where a later amendment or the consolidation is used, it is said.
+
+**A label fixed to the pack.** Rule 6(1) opens — **read from the scan**: "Every package shall bear thereon or on label securely affixed thereto, a definite, plain and conspicuous declaration made in accordance with the provisions of this chapter".
+
+**Who is named.** Clause (a) in full — **read from the scan**: "the name and address of the manufacturer, or where the manufacturer is not the packer, the name and address of the manufacturer and packer and for any imported package the name and address of the importer shall be mentioned". And — **read from the scan**: "Explanation I.- If any name and address of a company is mentioned on the label without any qualifying words 'manufactured by' or 'packed by', it shall be presumed that such name and address shall be that of the manufacturer and the liability shall be determined accordingly". So a shop that packs what another made names both, each with its words.
+
+**The name and the quantity.** Clauses (b) and (c) — **read from the scan**: "The common or generic names of the commodity contained in the package and in case of packages with more than one product, the name and number or quantity of each product shall be mentioned on the package"; "The net quantity, in terms of the standard unit of weight or measure, of the commodity contained in the package or where the commodity is packed or sold by number, the number of the commodity contained in the package shall be mentioned".
+
+**The month and year.** Clause (d) as notified — **read from the scan**: "The month and year in which the commodity is manufactured or pre-packed or imported shall be mentioned in the package", from which G.S.R. 779(E) took the words "or pre-packed or imported" (above): what is declared now is the month of manufacture, which for goods a shop only packs is not the month it packs them. Its provisos send food to the food law and — **read from the scan** — "packages containing cosmetics products" to "the Drugs and Cosmetics Rules, 1945". Proviso (A) to the sub-rule — **read from the scan**: "no declaration as to the month and year in which the commodity is manufactured or pre-packed shall be required to be made on-- (i) any package containing bidi or incense sticks". Explanation I — **read from the scan**: the month and year "may be expressed either in words, or by numerals indicating the month and the year, or by both".
+
+**Stickers.** Rule 6(3) — **read from the scan**: "It shall not be permissible to affix individual stickers on the package for altering or making declaration required under these rules: Provided that for reducing the Maximum Retail Price (MRP), a sticker with the revised lower MRP (inclusive of all taxes) may be affixed and the same shall not cover the MRP declaration made by the manufacturer or the packer, as the case may be, on the label of the package." Rule 6(4) lets stickers carry anything that is not a declaration the Rules ask for. The consolidation to 13 February 2026 shows both unchanged, and none of the amendments read since touches them. Read with the opening of rule 6(1): the pack's label may be fixed on, and a declaration may not be added or changed by a sticker of its own. `[UNVERIFIED: that an adhesive label carrying every declaration is a "label securely affixed" and not an "individual sticker"; no ruling or circular of the department was read]`.
+
+**Letters.** Rule 7(3) as notified — **read from the scan**: "The height of letters in the declaration shall not be less than 1 mm height", "Provided that the width of the letter or numeral shall not be less than one third of its height, except in the case of numeral '1' and letters (i), (I) and (l)". G.S.R. 629(E) of 2017 keeps that exception — **checked**:
+
+> “(3) The width of the letter or numeral shall not be less than one third of its height ,except in the case of numeral “1” and
+
+(the text taken out of the gazette file loses the third letter; the scan of 2011 shows it as the small l). The Rules therefore count small letters as letters. How the height of a small letter is to be measured stays `[UNVERIFIED]`, as above.
+
+**Colour.** Rule 9(1), read in the consolidation: declarations "legible and prominent", and the numerals of the price and the net quantity "in a colour that contrasts conspicuously with the background of the label".
+
+**Units.** Rule 13 — **read from the scan**: below "one metre, the unit of length shall be the centimetre"; from one metre "the unit of length shall be the metre and any fraction of a metre shall be expressed in terms of decimal of sub-multiples of the metre or in terms of centimetre"; a quantity of exactly one kilogram, metre or litre may be said either way; "(4) No number called the dozen, score, gross, great gross or the like shall be specified or indicated on any package"; "(5) Symbol of units:-(i) No system of units other than the International System of Units shall be used in furnishing the net quantity of the package; (ii) For items sold by number the symbol should be N or U." Clause (ii) is the one G.S.R. 779(E) replaced with "the number or unit or piece or pair or set or such other word" (above): a count is now said with a word, not with N.
+
+**Standard pack sizes are gone.** G.S.R. 779(E) — **checked**:
+
+> 4.       In the said rules, rule 5 shall be omitted.
+
+Rule 5 was the one that tied named commodities to the pack sizes of the Second Schedule.
+
+**How the unit sale price was first worded.** G.S.R. 779(E) gave the forms — **checked**:
+
+> (v) ―Rs.__ per number‖;
+
+with "per g", "per kg", "per cm", "per meter", "per ml" and "per litre" beside it; the wording of 2022 that replaced them is the one read only in the consolidation.
+
+**Small packs.** Rule 26(a) as the consolidation has it now: the Rules do not apply where "the net weight or measure of the commodity is ten gram or ten millilitre or less, if sold by weight or measure", with the two provisos that take tobacco and pan masala out of the exemption.
+
+### Read a third time, before the work was committed (WSO-044, the same day)
+
+The label was built and tested when chapter II of the Rules was read once more from rule 2 to rule 18, this time to look for what the label does not do. The text is that of the consolidation to 13 February 2026; pages 48 to 52 of the gazette of 2011 (the scan) were read beside it by eye. None of the gazette files of 2015 to 2026 kept here that have text to search names rule 8; the one of 2015 is a scan, and the consolidation, which notes every change it made, shows none in rule 8.
+
+**The net quantity stands free.** Rule 8(1) — **read from the scan**: "Every declaration required to be made under these rules shall appear on the principal display panel. Provided that the area surrounding the quantity declaration shall be free from printed information. (a) above and below by a space equal to at least the height of the numeral in the declaration, and (b) to the left and right by a space at least twice the height of numeral in the declaration." The label as first built broke this.
+
+**The front of the pack.** Rule 2(h), in the consolidation: the principal display panel is "the total surface area of the package where the information required under these rules are to be given in the following manner, namely— (i) all the information could be grouped together and given at one place; or (ii) the pre-printed information could be grouped together and given in one place and on line information grouped together in other place". One label with everything on it is the first of the two.
+
+**Whose name.** Rule 10(2) — **read from the scan**: "The name of the manufacturer or packer or importer shall be the actual corporate name, or if not incorporated, the name under which the business is conducted by such manufacturer or packer or importer in India."
+
+**What the quantity is.** Rule 11(1) — **read from the scan**: "In declaring the net quantity of the commodity contained in a package, the weight of wrappers and materials other than the commodity shall be excluded." Rule 12(2) — **read from the scan**: "in terms of the unit of - (a) mass, if the commodity is solid, semi-solid, viscous or a mixture of solid and liquid; (b) length, if the commodity is sold by linear measure; (c) area, if the commodity is sold by area measure; (d) volume, if the commodity is liquid or is sold by cubic measure; or (e) number, if the commodity is sold by number", but for the commodities of the Fourth Schedule.
+
+**Large packs.** Rule 3, as substituted in 2017, in the consolidation: the chapter does not apply to "(a) packages of commodities containing quantity of more than 25 kilogram or 25 litre; (b) cement, fertiliser and agricultural farm produce sold in bags above 50 kilogram; and (c) packaged commodities meant for industrial consumers or institutional consumers".
+
+**Goods that must say more than the label prints**, all in the consolidation: the country of origin, rule 6(1)(aa), "The name of the country of origin or manufacture or assembly in case of imported products shall be mentioned on the package"; for goods made abroad and packed here, rule 10(1), "the name and complete address of the packer or the importer in India"; the dimensions, rule 6(1)(f), and rule 14 for "bed-sheets, hemmed fabric materials, dhoties, sarees, napkins, pillow-covers, towels, table cloths or similar other commodities"; the number of usable sheets and their size, rule 16, for foil and paper; the number and size of bags, boxes and cups sold as such, rule 17; and rule 13(6), "where there are number of packages of the same commodity in a pre-package, the number of packages and the quantity of each package".
+
+**No sale above the price on the pack.** Rule 18(2), in the consolidation: no retail dealer "shall make any sale of any commodity in packed form at a price exceeding the retail sale price thereof". Not a matter of the label; kept here for the counter (M07).
+
 ## 6. A pack of food needs more (FSSAI)
 
 FSSAI's consolidated Labelling and Display Regulations, Version IX — **checked**:
@@ -235,5 +291,5 @@ GS1 General Specifications, table 5-45 (symbol specification table 1 addendum 1,
 | A number of the shop's own may be printed as EAN-13 and not in a 2D code with application identifiers | Labels carry EAN-13 (Code 128 for a barcode that is not a number). Since WSO-046 a label may carry a QR code instead, in the shop's own format and not as a GS1 code (ADR-022) |
 | A QR code holds many times what a barcode holds, and needs a scanner that reads them | The person printing chooses barcode or QR code (OD-033). A QR code says the item, and on a weighed label the weight and the price; one module is 0.5 mm |
 | One module of 0.264 mm at least; bars 18 mm high and more | One module is 0.375 mm on every label. The bars are 8 or 15 mm high: lower than the standard asks, as small labels are. To be tried on two scanners (WSO-045) |
-| A pack made up in advance carries declarations, in English or Hindi, in letters of a least height, and its packer registers | Not built in WSO-042. The label for goods weighed in front of the buyer says on the screen that a pack made up in advance needs more. The pack label is WSO-044 |
-| A pack of food carries FSSAI's items as well | Part of WSO-044; needs the owner's word on how far the product goes (OD-032) |
+| A pack made up in advance carries declarations, in English or Hindi, in letters of a least height, and its packer registers | Built in WSO-044 (ADR-023): a pack label with the declarations, whole or not printed, in English capitals a tenth higher than the least height for the size of the pack, with the item's Tamil name beside; the shop says once who packs and where a buyer can complain. The page tells a shop that packs in advance that it registers as a packer |
+| A pack of food carries FSSAI's items as well | Not built: the pack label of WSO-044 says on the screen that it is not enough for food. Needs the owner's word on how far the product goes (OD-032) |

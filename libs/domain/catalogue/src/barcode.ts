@@ -9,3 +9,4 @@ export * from './lib/barcode/label-code';
 export * from './lib/barcode/qr';
 export * from './lib/barcode/scheme';
 export * from './lib/barcode/symbol';
+export * from './lib/pack-label';
