@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { killOnce, tornCopy } from '../testing/crash';
-import { COUNTER, bill, lineOf, product, seeded } from '../testing/shop';
+import { COUNTER, TEST_SHOP, bill, lineOf, product, seeded } from '../testing/shop';
+import { billTotals } from './bill';
 import { BillRefused, CounterStore } from './store';
 import { ReferenceCloud, push, type Send } from './sync';
 import { ulid } from './ulid';
@@ -26,7 +27,8 @@ describe('the store of a counter', () => {
     expect(store.commit(bill(random, 2)).number).toBe('INR2/27/000002');
     // The financial year of the bill's own date, whatever the clock says; every type a series of its own.
     expect(store.commit(bill(random, 1, '2027-04-01')).number).toBe('INR2/28/000001');
-    expect(store.commit({ ...bill(random, 1), type: 'B' }).number).toBe('BNR2/27/000001');
+    const free = bill(random, 1);
+    expect(store.commit({ ...free, type: 'B', lines: free.lines.map((l) => ({ ...l, ratePercent: 0 })) }).number).toBe('BNR2/27/000001');
     expect(store.commit(bill(random, 1, '2027-03-31')).number).toBe('INR2/27/000003');
     store.close();
     store = open();
@@ -72,6 +74,28 @@ describe('the store of a counter', () => {
     }
     expect(() => raw.exec('UPDATE bill SET grand = grand + 1, round_off = round_off + 1')).toThrow(/final/);
     raw.close();
+  });
+
+  it('gives a bill back as it was, whatever the shop and the catalogue say later', () => {
+    let store = open();
+    store.putProducts([product(13), product(10)]);
+    const lines = [lineOf(product(13), 2000), lineOf(product(10), 1250)];
+    const grand = billTotals(lines, true).grandPaise;
+    const saved = store.commit({ type: 'M', billDate: '2026-12-31', lines, payments: [{ mode: 'cash', amountPaise: grand, tenderedPaise: grand + 5000 }], recipient: { name: 'A', address: 'B', state: 'Tamil Nadu', stateCode: '33' } });
+    const was = store.bill(saved.id);
+    expect(was).toMatchObject({ ...saved, printed: 0, shop: TEST_SHOP });
+    expect(was?.lines[1]).toMatchObject({ unit: 'KG', nameTa: product(10).nameTa });
+    expect(store.waiting(1)[0].body).toEqual(saved);
+    store.receiptPrinted(saved.id);
+    store.putProducts([{ ...product(10), name: 'Other', unit: 'G' }]);
+    store.close();
+    store = new CounterStore(path.join(dir, 'counter.db'), { ...COUNTER, shop: { ...TEST_SHOP, name: 'New name' } });
+    expect(store.bill()).toEqual({ ...was, printed: 1 });
+    store.commit(bill(seeded(8), 1));
+    expect(store.bill()?.shop.name).toBe('New name');
+    expect(store.bill(saved.id)).toEqual({ ...was, printed: 1 });
+    expect([store.bill('nothing'), store.faults()]).toEqual([null, []]);
+    store.close();
   });
 
   it('finds an item by its barcode and by the beginning of a word in either language', () => {

@@ -31,6 +31,12 @@
           <kbd>Esc</kbd>
         </div>
       }
+      @if (unprinted().length) {
+        <div class="ws-banner ws-banner--error" data-testid="unprinted">
+          @for (b of unprinted(); track b.id) { <div>{{ t('print.failed', { number: b.number }) }}</div> }
+          <kbd>Esc</kbd>
+        </div>
+      }
     </div>
 
     <div class="lines">
@@ -57,6 +63,7 @@
     <div class="keys">
       <button type="button" class="ws-btn ws-btn--secondary" [disabled]="!lines().length || !!asking() || !!paying()" (click)="askQty()">{{ t('key.qty') }} <kbd>F2</kbd></button>
       <button type="button" class="ws-btn ws-btn--secondary remove" [disabled]="!lines().length || !!asking() || !!paying()" (click)="remove()">{{ t('key.remove') }} <kbd>Del</kbd></button>
+      @if (printer()) { <button type="button" class="ws-btn ws-btn--secondary" (click)="printAgain()">{{ t('key.print') }} <kbd>F9</kbd></button> }
       <span class="count">{{ t('items', { count: lines().length }) }}</span>
     </div>
   </section>

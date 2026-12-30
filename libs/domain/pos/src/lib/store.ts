@@ -1,11 +1,12 @@
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
-import { billNumber, billProblems, billTotals, financialYear, type BillLineInput, type BillProblem, type BillTotals, type BillType, type Payment } from './bill';
+import { billNumber, billProblems, billTotals, documentProblems, financialYear, type BillLine, type BillLineInput, type BillProblem, type BillTotals, type BillType, type Payment, type Recipient, type Shop } from './bill';
 import { ulid } from './ulid';
 
 export interface Terminal {
   branch: string;
   counter: string;
   roundToRupee: boolean;
+  shop: Shop;
 }
 
 export interface CounterProduct {
@@ -27,13 +28,24 @@ export interface NewBill {
   billDate: string;
   lines: BillLineInput[];
   payments: Payment[];
+  recipient?: Recipient | null;
 }
 
 export interface SavedBill extends BillTotals {
   id: string;
   number: string;
+  type: BillType;
   billDate: string;
+  createdAt: string;
   payments: Payment[];
+  recipient: Recipient | null;
+}
+
+/** A bill with the shop as it was that day: all a receipt needs, today or in a year. */
+export interface KeptBill extends SavedBill {
+  shop: Shop;
+  /** How often its receipt has gone to the printer. */
+  printed: number;
 }
 
 /** One message to the cloud. The key is the same however often it is sent. */
@@ -41,7 +53,7 @@ export interface OutboxEvent {
   seq: number;
   key: string;
   type: 'BillCreated';
-  body: SavedBill & { type: BillType };
+  body: SavedBill;
 }
 
 export class BillRefused extends Error {
@@ -60,20 +72,23 @@ CREATE INDEX IF NOT EXISTS barcode_variant ON barcode (variant_id);
 -- Vowel signs of Tamil are marks, not letters: without M* a Tamil word is cut to pieces at each of them.
 CREATE VIRTUAL TABLE IF NOT EXISTS product_text USING fts5 (variant_id UNINDEXED, name, name_ta, tokenize = "unicode61 remove_diacritics 0 categories 'L* N* M* Co'", prefix = '2 3');
 CREATE TABLE IF NOT EXISTS series (type TEXT NOT NULL, fy TEXT NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (type, fy)) STRICT;
+CREATE TABLE IF NOT EXISTS shop (id INTEGER PRIMARY KEY, body TEXT NOT NULL UNIQUE) STRICT;
 CREATE TABLE IF NOT EXISTS bill (
-  id TEXT PRIMARY KEY, number TEXT NOT NULL UNIQUE, type TEXT NOT NULL, fy TEXT NOT NULL, sequence INTEGER NOT NULL, bill_date TEXT NOT NULL,
+  id TEXT PRIMARY KEY, shop_id INTEGER NOT NULL REFERENCES shop (id), recipient TEXT, number TEXT NOT NULL UNIQUE, type TEXT NOT NULL, fy TEXT NOT NULL, sequence INTEGER NOT NULL, bill_date TEXT NOT NULL,
   created_at TEXT NOT NULL, taxable INTEGER NOT NULL, cgst INTEGER NOT NULL, sgst INTEGER NOT NULL, cess INTEGER NOT NULL, round_off INTEGER NOT NULL, grand INTEGER NOT NULL,
   UNIQUE (type, fy, sequence), CHECK (taxable + cgst + sgst + cess + round_off = grand)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS bill_line (
-  bill_id TEXT NOT NULL REFERENCES bill (id), line_no INTEGER NOT NULL, variant_id TEXT NOT NULL, name TEXT NOT NULL, hsn TEXT, qty_milli INTEGER NOT NULL, price INTEGER NOT NULL,
+  bill_id TEXT NOT NULL REFERENCES bill (id), line_no INTEGER NOT NULL, variant_id TEXT NOT NULL, name TEXT NOT NULL, name_ta TEXT, unit TEXT NOT NULL, hsn TEXT, qty_milli INTEGER NOT NULL, price INTEGER NOT NULL,
   mrp INTEGER, discount INTEGER NOT NULL, rate REAL NOT NULL, cess_rate REAL NOT NULL, taxable INTEGER NOT NULL, cgst INTEGER NOT NULL, sgst INTEGER NOT NULL, cess INTEGER NOT NULL, total INTEGER NOT NULL,
   PRIMARY KEY (bill_id, line_no), CHECK (taxable + cgst + sgst + cess = total)
 ) STRICT, WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS bill_payment (
-  bill_id TEXT NOT NULL REFERENCES bill (id), line_no INTEGER NOT NULL, mode TEXT NOT NULL, amount INTEGER NOT NULL CHECK (amount > 0), unverified INTEGER NOT NULL,
+  bill_id TEXT NOT NULL REFERENCES bill (id), line_no INTEGER NOT NULL, mode TEXT NOT NULL, amount INTEGER NOT NULL CHECK (amount > 0), tendered INTEGER CHECK (tendered >= amount), unverified INTEGER NOT NULL,
   PRIMARY KEY (bill_id, line_no)
 ) STRICT, WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS receipt_print (bill_id TEXT NOT NULL REFERENCES bill (id), at TEXT NOT NULL) STRICT;
+CREATE INDEX IF NOT EXISTS receipt_print_bill ON receipt_print (bill_id);
 CREATE TABLE IF NOT EXISTS outbox (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, type TEXT NOT NULL, body TEXT NOT NULL,
   state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'done', 'refused')), reason TEXT
@@ -81,7 +96,7 @@ CREATE TABLE IF NOT EXISTS outbox (
 CREATE INDEX IF NOT EXISTS outbox_waiting ON outbox (seq) WHERE state = 'waiting';
 CREATE TABLE IF NOT EXISTS draft (one INTEGER PRIMARY KEY CHECK (one = 1), body TEXT NOT NULL) STRICT;
 -- A saved bill is final: a correction is another document (ADR-004).
-${['bill', 'bill_line', 'bill_payment'].flatMap((t) => ['UPDATE', 'DELETE'].map((what) => `CREATE TRIGGER IF NOT EXISTS ${t}_no_${what.toLowerCase()} BEFORE ${what} ON ${t} BEGIN SELECT RAISE(ABORT, 'a saved bill is final'); END;`)).join('\n')}
+${['shop', 'bill', 'bill_line', 'bill_payment'].flatMap((t) => ['UPDATE', 'DELETE'].map((what) => `CREATE TRIGGER IF NOT EXISTS ${t}_no_${what.toLowerCase()} BEFORE ${what} ON ${t} BEGIN SELECT RAISE(ABORT, 'a saved bill is final'); END;`)).join('\n')}
 `;
 
 /**
@@ -91,6 +106,7 @@ ${['bill', 'bill_line', 'bill_payment'].flatMap((t) => ['UPDATE', 'DELETE'].map(
 export class CounterStore {
   private readonly db: DatabaseSync;
   private readonly prepared = new Map<string, StatementSync>();
+  private readonly shopId: number;
 
   constructor(
     path: string,
@@ -100,7 +116,12 @@ export class CounterStore {
     this.db = new DatabaseSync(path);
     // One process owns the file: a second copy of the application on the same counter would be refused here.
     this.db.exec('PRAGMA locking_mode = EXCLUSIVE; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;');
-    this.transaction(() => this.db.exec(SCHEMA));
+    this.shopId = this.transaction(() => {
+      this.db.exec(SCHEMA);
+      const body = JSON.stringify(terminal.shop);
+      this.db.prepare('INSERT INTO shop (body) VALUES (?) ON CONFLICT DO NOTHING').run(body);
+      return (this.db.prepare('SELECT id FROM shop WHERE body = ?').get(body) as { id: number }).id;
+    });
   }
 
   close(): void {
@@ -182,7 +203,8 @@ export class CounterStore {
    * returns, the bill is on the disk; when it throws, there is no bill and no number was used.
    */
   commit(bill: NewBill, now: Date = new Date()): SavedBill {
-    const problems = billProblems(bill.lines, bill.payments, this.terminal.roundToRupee, bill.billDate);
+    const recipient = bill.recipient ?? null;
+    const problems = [...billProblems(bill.lines, bill.payments, this.terminal.roundToRupee, bill.billDate), ...documentProblems(bill.type, bill.lines, recipient)];
     if (problems.length > 0) throw new BillRefused(problems);
     const totals = billTotals(bill.lines, this.terminal.roundToRupee);
     const fy = financialYear(bill.billDate);
@@ -190,20 +212,44 @@ export class CounterStore {
       const { last } = this.sql('INSERT INTO series VALUES (?, ?, 1) ON CONFLICT (type, fy) DO UPDATE SET last = last + 1 RETURNING last').get(bill.type, fy) as { last: number };
       const id = ulid(now.getTime());
       const number = billNumber(bill.type, this.terminal.branch, this.terminal.counter, fy, last);
-      this.sql('INSERT INTO bill VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
-        id, number, bill.type, fy, last, bill.billDate, now.toISOString(), totals.taxablePaise, totals.cgstPaise, totals.sgstPaise, totals.cessPaise, totals.roundOffPaise, totals.grandPaise,
+      this.sql('INSERT INTO bill VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+        id, this.shopId, recipient && JSON.stringify(recipient), number, bill.type, fy, last, bill.billDate, now.toISOString(), totals.taxablePaise, totals.cgstPaise, totals.sgstPaise, totals.cessPaise, totals.roundOffPaise, totals.grandPaise,
       );
       totals.lines.forEach((l, i) =>
-        this.sql('INSERT INTO bill_line VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
-          id, i + 1, l.variantId, l.name, l.hsnCode, l.qtyMilli, l.pricePaise, l.mrpPaise, l.discountPaise, l.ratePercent, l.cessPercent, l.taxablePaise, l.cgstPaise, l.sgstPaise, l.cessPaise, l.totalPaise,
+        this.sql('INSERT INTO bill_line VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+          id, i + 1, l.variantId, l.name, l.nameTa, l.unit, l.hsnCode, l.qtyMilli, l.pricePaise, l.mrpPaise, l.discountPaise, l.ratePercent, l.cessPercent, l.taxablePaise, l.cgstPaise, l.sgstPaise, l.cessPaise, l.totalPaise,
         ),
       );
-      bill.payments.forEach((p, i) => this.sql('INSERT INTO bill_payment VALUES (?, ?, ?, ?, ?)').run(id, i + 1, p.mode, p.amountPaise, p.unverified ? 1 : 0));
-      const saved: SavedBill = { id, number, billDate: bill.billDate, payments: bill.payments, ...totals };
-      this.sql("INSERT INTO outbox (key, type, body) VALUES (?, 'BillCreated', ?)").run(`${id}:BillCreated:1`, JSON.stringify({ ...saved, type: bill.type }));
+      bill.payments.forEach((p, i) => this.sql('INSERT INTO bill_payment VALUES (?, ?, ?, ?, ?, ?)').run(id, i + 1, p.mode, p.amountPaise, p.tenderedPaise ?? null, p.unverified ? 1 : 0));
+      const saved: SavedBill = { id, number, type: bill.type, billDate: bill.billDate, createdAt: now.toISOString(), payments: bill.payments, recipient, ...totals };
+      this.sql("INSERT INTO outbox (key, type, body) VALUES (?, 'BillCreated', ?)").run(`${id}:BillCreated:1`, JSON.stringify(saved));
       this.sql('DELETE FROM draft').run();
       return saved;
     });
+  }
+
+  /** A saved bill as it was, the last one if none is named. Read from its own rows, never from the catalogue of today. */
+  bill(id?: string): KeptBill | null {
+    const b = (id === undefined ? this.sql('SELECT * FROM bill ORDER BY rowid DESC LIMIT 1').get() : this.sql('SELECT * FROM bill WHERE id = ?').get(id)) as BillRow | undefined;
+    if (!b) return null;
+    const lines = (this.sql('SELECT * FROM bill_line WHERE bill_id = ? ORDER BY line_no').all(b.id) as unknown as LineRow[]).map((l): BillLine => ({
+      variantId: l.variant_id, name: l.name, nameTa: l.name_ta, unit: l.unit, hsnCode: l.hsn, qtyMilli: l.qty_milli, pricePaise: l.price, mrpPaise: l.mrp, discountPaise: l.discount,
+      ratePercent: l.rate, cessPercent: l.cess_rate, taxablePaise: l.taxable, cgstPaise: l.cgst, sgstPaise: l.sgst, cessPaise: l.cess, totalPaise: l.total,
+    }));
+    const payments = (this.sql('SELECT * FROM bill_payment WHERE bill_id = ? ORDER BY line_no').all(b.id) as unknown as PaymentRow[]).map((p): Payment => ({
+      mode: p.mode, amountPaise: p.amount, ...(p.tendered === null ? {} : { tenderedPaise: p.tendered }), ...(p.unverified ? { unverified: true } : {}),
+    }));
+    const { body } = this.sql('SELECT body FROM shop WHERE id = ?').get(b.shop_id) as { body: string };
+    const { n } = this.sql('SELECT count(*) AS n FROM receipt_print WHERE bill_id = ?').get(b.id) as { n: number };
+    return {
+      id: b.id, number: b.number, type: b.type, billDate: b.bill_date, createdAt: b.created_at, recipient: b.recipient === null ? null : (JSON.parse(b.recipient) as Recipient), lines, payments,
+      taxablePaise: b.taxable, cgstPaise: b.cgst, sgstPaise: b.sgst, cessPaise: b.cess, roundOffPaise: b.round_off, grandPaise: b.grand, shop: JSON.parse(body) as Shop, printed: n,
+    };
+  }
+
+  /** The printer took the receipt: the next one of this bill is a copy. */
+  receiptPrinted(id: string, now: Date = new Date()): void {
+    this.sql('INSERT INTO receipt_print VALUES (?, ?)').run(id, now.toISOString());
   }
 
   // ---- to the cloud ----
@@ -250,6 +296,17 @@ export class CounterStore {
   }
 }
 
+interface BillRow {
+  id: string; shop_id: number; recipient: string | null; number: string; type: BillType; bill_date: string; created_at: string;
+  taxable: number; cgst: number; sgst: number; cess: number; round_off: number; grand: number;
+}
+interface LineRow {
+  variant_id: string; name: string; name_ta: string | null; unit: string; hsn: string | null; qty_milli: number; price: number; mrp: number | null; discount: number; rate: number; cess_rate: number;
+  taxable: number; cgst: number; sgst: number; cess: number; total: number;
+}
+interface PaymentRow {
+  mode: Payment['mode']; amount: number; tendered: number | null; unverified: number;
+}
 interface ProductRow {
   variant_id: string; name: string; name_ta: string | null; hsn: string | null; unit: string; price: number; mrp: number | null; rate: number; cess: number;
 }

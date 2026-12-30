@@ -1,6 +1,6 @@
 # Compliance Requirements
 
-Status: Draft v1 for chartered accountant review (G08) · Owner: Founder · Last updated: 2026-12-30 · Evidence: `Docs/Research/Raw/A2-compliance-payments.md`; §3.2 from `Docs/Research/Raw/A5-food-expiry-dates.md`
+Status: Draft v1 for chartered accountant review (G08) · Owner: Founder · Last updated: 2026-12-31 · Evidence: `Docs/Research/Raw/A2-compliance-payments.md`; §3.2 from `Docs/Research/Raw/A5-food-expiry-dates.md`
 
 Each rule below was read from the primary source named on 2026-12-29 unless stated. "Product rule" is what the software must do; "Release" is where it lands. Items marked **CA** need confirmation by a chartered accountant before G08; items marked **UNVERIFIED** could not be read from a primary source.
 
@@ -88,6 +88,8 @@ Each rule below was read from the primary source named on 2026-12-29 unless stat
 6. Confirm statutory retention period for tax documents (not verified in this check) so the retention schedule in Security-Architecture can be fixed.
 7. Review payroll parameters and the EPS base conflict before One People (R3).
 8. Confirm that goods moved between two branches of one registration travel on a delivery challan as a movement "for reasons other than by way of supply" (§1.14), which value the challan states (cost or selling price), and what a shop that is not registered needs.
+9. Say whether a receipt printed at the counter needs a signature (rules 46(q) and 49(h); the exemption is for electronic invoices). Until then every receipt of a registered shop has a line for it (ADR-024).
+10. Confirm "Original for recipient" on counter receipts, "COPY" on every later print, and that the supplier's copy of rule 48(1) may be kept electronically (ADR-024).
 
 ## 9. Unverified items carried forward
 

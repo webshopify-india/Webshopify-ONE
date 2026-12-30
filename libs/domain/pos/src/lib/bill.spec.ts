@@ -1,7 +1,7 @@
 import { bill, seeded } from '../testing/shop';
-import { billNumber, billProblems, billTotals, financialYear, priceBillLine, type BillLineInput } from './bill';
+import { billNumber, billProblems, billTotals, billTypeFor, documentProblems, financialYear, priceBillLine, taxAsked, type BillLineInput } from './bill';
 
-const line = (over: Partial<BillLineInput> = {}): BillLineInput => ({ variantId: 'V1', name: 'Soap', hsnCode: '3401', qtyMilli: 1000, pricePaise: 10_500, mrpPaise: 10_500, discountPaise: 0, ratePercent: 5, cessPercent: 0, ...over });
+const line = (over: Partial<BillLineInput> = {}): BillLineInput => ({ variantId: 'V1', name: 'Soap', nameTa: null, unit: 'PCS', hsnCode: '3401', qtyMilli: 1000, pricePaise: 10_500, mrpPaise: 10_500, discountPaise: 0, ratePercent: 5, cessPercent: 0, ...over });
 
 describe('a line from its tax-inclusive price', () => {
   it('gives the tax inside the price', () => {
@@ -48,5 +48,34 @@ describe('the number of a bill', () => {
     expect(billNumber('I', 'VNR', '2', '28', 417)).toBe('IVNR2/28/000417');
     expect(billNumber('I', 'VNR', '12', '28', 999_999)).toHaveLength(16);
     for (const [branch, counter, n] of [['V', '1', 1], ['VNRX', '1', 1], ['VN', '123', 1], ['vn', '1', 1], ['VN', '1', 0], ['VN', '1', 1_000_000]] as const) expect(() => billNumber('I', branch, counter, '28', n)).toThrow();
+  });
+});
+
+describe('the document the law asks for', () => {
+  const free = line({ ratePercent: 0 });
+  it('goes by the shop and by the goods', () => {
+    expect([[line()], [free], [line(), free]].map((lines) => billTypeFor('regular', lines))).toEqual(['I', 'B', 'M']);
+    expect([[line()], [free]].map((lines) => billTypeFor('composition', lines))).toEqual(['B', 'B']);
+    expect(billTypeFor('unregistered', [line()])).toBe('S');
+    // Tax by cess alone is tax.
+    expect(billTypeFor('regular', [line({ ratePercent: 0, cessPercent: 12 })])).toBe('I');
+  });
+  it('asks for no tax where none may be collected, and refuses such a document that shows it', () => {
+    expect([taxAsked('composition', line()).ratePercent, taxAsked('unregistered', line({ cessPercent: 5 })).cessPercent, taxAsked('regular', line()).ratePercent]).toEqual([0, 0, 5]);
+    expect((['I', 'M', 'B', 'S'] as const).map((type) => documentProblems(type, [line()], null))).toEqual([[], [], ['TAX'], ['TAX']]);
+  });
+  it('names the buyer from fifty thousand rupees of taxable value on, not counting goods without tax', () => {
+    const costing = (pricePaise: number) => line({ pricePaise, mrpPaise: null });
+    const buyer = { name: 'A', address: 'B', state: 'Tamil Nadu', stateCode: '33' };
+    // 52,500.00 at 5% is a value of 50,000.00.
+    expect(documentProblems('I', [costing(5_250_000)], null)).toEqual(['RECIPIENT']);
+    expect(documentProblems('I', [costing(5_249_998)], null)).toEqual([]);
+    expect(documentProblems('I', [costing(5_250_000)], buyer)).toEqual([]);
+    expect(documentProblems('I', [costing(5_250_000)], { ...buyer, address: ' ' })).toEqual(['RECIPIENT']);
+    expect(documentProblems('M', [costing(5_249_998), { ...free, pricePaise: 9_000_000, mrpPaise: null }], null)).toEqual([]);
+  });
+  it('takes no less cash than the amount, and change for cash only', () => {
+    const pay = (over: object) => billProblems([line()], [{ mode: 'cash', amountPaise: 10_500, ...over }], true, '2026-12-31');
+    expect([pay({ tenderedPaise: 50_000 }), pay({ tenderedPaise: 10_499 }), pay({ mode: 'card', tenderedPaise: 50_000 }), pay({ tenderedPaise: 1.5 })]).toEqual([[], ['PAYMENT'], ['PAYMENT'], ['PAYMENT']]);
   });
 });

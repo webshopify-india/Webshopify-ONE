@@ -1,0 +1,24 @@
+import type { Dictionaries } from './translate';
+
+/**
+ * The printed receipt. The kind of document stays in English beside the Tamil, since the rules name it so, and the
+ * sentence for a composition taxpayer is the rule's own (CGST Rules, 5(1)(f)).
+ */
+const composition = 'composition taxable person, not eligible to collect tax on supplies';
+
+export const receiptDictionaries: Dictionaries = {
+  ta: {
+    test: 'சோதனை - இது பில் அல்ல', copy: 'நகல் (COPY)', original: 'வாங்குபவருக்கான அசல் (ORIGINAL FOR RECIPIENT)', composition,
+    'title.I': 'வரி விலைப்பட்டியல் / TAX INVOICE', 'title.B': 'வழங்கல் பட்டியல் / BILL OF SUPPLY', 'title.M': 'வரி விலை மற்றும் வழங்கல் பட்டியல் / INVOICE-CUM-BILL OF SUPPLY', 'title.S': 'ரொக்க ரசீது / CASH MEMO',
+    phone: 'தொலைபேசி: {phone}', state: 'மாநிலம்: {state} ({code})', number: 'பில் எண்: {number}', date: 'தேதி: {date}', counter: 'கவுண்டர்: {counter}', to: 'வாங்குபவர்:',
+    items: 'பொருட்கள்: {count}', taxable: 'வரிக்கு உட்பட்ட மதிப்பு', exempt: 'வரி இல்லாத பொருட்களின் மதிப்பு', cess: 'செஸ்', value: 'மதிப்பு', discount: 'தள்ளுபடி', roundOff: 'ரவுண்டு ஆஃப்', total: 'மொத்தம்', rate: 'வரி',
+    cash: 'ரொக்கம்', upi: 'UPI', card: 'கார்டு', kadan: 'கடன்', given: 'கொடுத்தது', change: 'மீதி', included: 'விலைகளில் வரி சேர்ந்துள்ளது.', reverse: 'எதிர்முறை வரி (Reverse charge): இல்லை', sign: '{shop} சார்பாக, கையொப்பம்:', thanks: 'நன்றி, மீண்டும் வருக',
+  },
+  en: {
+    test: 'TEST - NOT A BILL', copy: 'COPY', original: 'ORIGINAL FOR RECIPIENT', composition,
+    'title.I': 'TAX INVOICE', 'title.B': 'BILL OF SUPPLY', 'title.M': 'INVOICE-CUM-BILL OF SUPPLY', 'title.S': 'CASH MEMO',
+    phone: 'Phone: {phone}', state: 'State: {state} ({code})', number: 'Bill no: {number}', date: 'Date: {date}', counter: 'Counter: {counter}', to: 'Buyer:',
+    items: 'Items: {count}', taxable: 'Taxable value', exempt: 'Value of goods without tax', cess: 'Cess', value: 'Value', discount: 'Discount', roundOff: 'Round-off', total: 'TOTAL', rate: 'Tax',
+    cash: 'Cash', upi: 'UPI', card: 'Card', kadan: 'Credit (kadan)', given: 'Given', change: 'Change', included: 'Prices include the tax.', reverse: 'Reverse charge: No', sign: 'For {shop}, signature:', thanks: 'Thank you, come again',
+  },
+};

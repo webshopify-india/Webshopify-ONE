@@ -4,6 +4,14 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — Receipts in Tamil and English (WSO-006, part 3)
+
+- **What there is.** After a bill is saved its receipt goes to the printer, 80 mm or 58 mm: English in the printer's letters, Tamil as a picture (ADR-024). F9 prints again, marked as a copy.
+- **Reading the rules whole changed the counter, not only the paper.** It called every bill a tax invoice; now the kind of document follows from the shop and the goods. A saved bill had kept no unit, which rule 46(i) asks for, so an old bill could not have been printed rightly. And a bill from ₹50,000 of taxable value on is refused until it can name its buyer.
+- **A printer that is off loses no bill** and does not hold up the next one. The screen says that the bill is saved and must not be made again.
+- **No real printer was there.** What it does without paper, and whether each model obeys the commands, is open.
+- Pull request #57 (part 2) was merged into `main` on the owner's word.
+
 ## 2026-12-31 — The billing screen, in its own window (WSO-006, part 2)
 
 - **What there is.** `apps/pos-desktop`: scan or search, quantity or weight, total with tax, cash, UPI and card (also in parts), change, save. Tamil and English, the whole bill by keyboard. A bill that was being made is there again after the counter is cut off.

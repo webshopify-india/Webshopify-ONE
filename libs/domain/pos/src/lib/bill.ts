@@ -3,9 +3,38 @@
 /** Tax invoice, bill of supply, both in one (rule 46A), cash memo of an unregistered shop. */
 export type BillType = 'I' | 'B' | 'M' | 'S';
 
+/** How the shop stands under GST. Only a regular taxpayer collects tax (CGST Act, sections 10(4) and 32). */
+export type TaxMode = 'regular' | 'composition' | 'unregistered';
+
+/** Who sells, as a bill must say it (rule 46(a), rule 49(a)). Kept with every bill: a bill prints again as it was. */
+export interface Shop {
+  name: string;
+  nameTa: string | null;
+  address: string;
+  state: string;
+  stateCode: string;
+  phone: string | null;
+  taxMode: TaxMode;
+  gstin: string | null;
+  fssai: string | null;
+  /** Digits of the HSN code to print, by turnover (Notification 78/2020); 0 prints none. */
+  hsnDigits: 0 | 4 | 6 | 8;
+  /** Not a shop: every receipt says so. */
+  test?: boolean;
+}
+
+export interface Recipient {
+  name: string;
+  address: string;
+  state: string;
+  stateCode: string;
+}
+
 export interface BillLineInput {
   variantId: string;
   name: string;
+  nameTa: string | null;
+  unit: string;
   hsnCode: string | null;
   /** Thousandths of the unit: 1.250 kg is 1250. */
   qtyMilli: number;
@@ -29,11 +58,13 @@ export interface BillLine extends BillLineInput {
 export interface Payment {
   mode: 'cash' | 'upi' | 'card' | 'kadan';
   amountPaise: number;
+  /** Cash handed over, where it was more than the amount; the rest was given back. */
+  tenderedPaise?: number;
   /** A UPI payment taken on the shop's own printed QR, not yet seen in the bank (Offline-Sync §9). */
   unverified?: boolean;
 }
 
-export type BillProblem = 'NO_LINES' | 'QTY' | 'PRICE' | 'DISCOUNT' | 'ABOVE_MRP' | 'PAYMENT' | 'PAYMENT_TOTAL' | 'DATE';
+export type BillProblem = 'NO_LINES' | 'QTY' | 'PRICE' | 'DISCOUNT' | 'ABOVE_MRP' | 'PAYMENT' | 'PAYMENT_TOTAL' | 'DATE' | 'TAX' | 'RECIPIENT';
 
 export interface BillTotals {
   lines: BillLine[];
@@ -67,6 +98,32 @@ export function billTotals(inputs: readonly BillLineInput[], roundToRupee: boole
   return { lines, taxablePaise: sum('taxablePaise'), cgstPaise: sum('cgstPaise'), sgstPaise: sum('sgstPaise'), cessPaise: sum('cessPaise'), roundOffPaise: grandPaise - total, grandPaise };
 }
 
+/** The tax a shop may ask for: none, unless it is a regular taxpayer. */
+export function taxAsked<T extends { ratePercent: number; cessPercent: number }>(mode: TaxMode, item: T): T {
+  return mode === 'regular' ? item : { ...item, ratePercent: 0, cessPercent: 0 };
+}
+
+const taxed = (l: BillLineInput) => l.ratePercent > 0 || l.cessPercent > 0;
+
+/** Which document the law asks for: rules 46, 46A and 49. Goods at a nil rate are exempt supplies (section 2(47)). */
+export function billTypeFor(mode: TaxMode, lines: readonly BillLineInput[]): BillType {
+  if (mode === 'unregistered') return 'S';
+  if (mode === 'composition' || !lines.some(taxed)) return 'B';
+  return lines.every(taxed) ? 'I' : 'M';
+}
+
+/** From this taxable value on, a bill names an unregistered buyer, with address and State (rule 46(e)). */
+export const RECIPIENT_FROM_PAISE = 50_000_00;
+
+/** What the kind of document forbids or asks for. */
+export function documentProblems(type: BillType, lines: readonly BillLineInput[], recipient: Recipient | null): BillProblem[] {
+  const out: BillProblem[] = [];
+  if ((type === 'B' || type === 'S') && lines.some(taxed)) out.push('TAX');
+  const value = lines.filter(taxed).reduce((n, l) => n + priceBillLine(l).taxablePaise, 0);
+  if (value >= RECIPIENT_FROM_PAISE && !(recipient && [recipient.name, recipient.address, recipient.state, recipient.stateCode].every((s) => s.trim()))) out.push('RECIPIENT');
+  return out;
+}
+
 /** What stops a bill from being saved; the first of each kind. */
 export function billProblems(lines: readonly BillLineInput[], payments: readonly Payment[], roundToRupee: boolean, billDate: string): BillProblem[] {
   const out = new Set<BillProblem>();
@@ -79,7 +136,7 @@ export function billProblems(lines: readonly BillLineInput[], payments: readonly
     if (l.mrpPaise !== null && l.pricePaise > l.mrpPaise) out.add('ABOVE_MRP');
     if (!whole(l.discountPaise) || l.discountPaise < 0 || l.discountPaise > Math.round((l.qtyMilli * l.pricePaise) / 1000)) out.add('DISCOUNT');
   }
-  if (payments.some((p) => !whole(p.amountPaise) || p.amountPaise <= 0)) out.add('PAYMENT');
+  if (payments.some((p) => !whole(p.amountPaise) || p.amountPaise <= 0 || (p.tenderedPaise !== undefined && (p.mode !== 'cash' || !whole(p.tenderedPaise) || p.tenderedPaise < p.amountPaise)))) out.add('PAYMENT');
   if (out.size === 0 && payments.reduce((n, p) => n + p.amountPaise, 0) !== billTotals(lines, roundToRupee).grandPaise) out.add('PAYMENT_TOTAL');
   return [...out];
 }

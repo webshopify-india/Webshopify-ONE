@@ -1,3 +1,5 @@
+import type { Lang } from '@webshopify-one/i18n';
+import type { ReceiptRow } from '@webshopify-one/pos/receipt-row';
 import type { BillProblem, Payment } from '@webshopify-one/pos/bill';
 
 /**
@@ -24,13 +26,23 @@ export interface Line {
 export interface CounterState {
   counter: string;
   roundToRupee: boolean;
+  /** Is there a printer to send receipts to? */
+  printer: boolean;
   /** Bills saved here and not yet in the cloud. */
   waiting: number;
   /** The bill that was being made when the counter went off. */
   draft: Array<{ item: Item; qtyMilli: number }>;
 }
 
-export type SaveResult = { ok: true; number: string; grandPaise: number; waiting: number } | { ok: false; problems: Array<BillProblem | 'ITEM_GONE' | 'NOT_SAVED'> };
+export type SaveResult = { ok: true; id: string; number: string; grandPaise: number; waiting: number } | { ok: false; problems: Array<BillProblem | 'ITEM_GONE' | 'NOT_SAVED'> };
+
+/** A saved bill's receipt. `rows` are there only when the printer cannot write them and the window has to draw them. */
+export interface ReceiptJob {
+  billId: string;
+  number: string;
+  dots: number;
+  rows: ReceiptRow[] | null;
+}
 
 export interface CounterBridge {
   state(): Promise<CounterState>;
@@ -38,6 +50,10 @@ export interface CounterBridge {
   search(text: string): Promise<Item[]>;
   draft(lines: Line[]): Promise<void>;
   save(lines: Line[], payments: Payment[]): Promise<SaveResult>;
+  /** The receipt of a bill, of the last one if none is named; null when there is none. */
+  receipt(billId: string | null, lang: Lang): Promise<ReceiptJob | null>;
+  /** Send it: in the printer's own letters, or the picture the window drew. False: it did not go. */
+  print(billId: string, lang: Lang, picture: Uint8Array | null): Promise<boolean>;
 }
 
 declare global {
@@ -46,4 +62,4 @@ declare global {
   }
 }
 
-export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save'] as const satisfies ReadonlyArray<keyof CounterBridge>;
+export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save', 'receipt', 'print'] as const satisfies ReadonlyArray<keyof CounterBridge>;

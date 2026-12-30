@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { adminDictionaries } from './admin.dictionary';
 import { entryDictionaries } from './entry.dictionary';
 import { posDictionaries } from './pos.dictionary';
+import { receiptDictionaries } from './receipt.dictionary';
 import { LANGS, formatInr, formatWhenInIndia, isLang, translate } from './translate';
 
 describe('translate', () => {
@@ -29,11 +30,11 @@ describe('translate', () => {
   });
 });
 
-describe('counter dictionary', () => {
+describe.each([['counter', posDictionaries], ['receipt', receiptDictionaries]])('%s dictionary', (_name, dictionaries) => {
   it('has every key in both languages, with the same placeholders', () => {
     const holes = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort();
-    expect(Object.keys(posDictionaries.ta).sort()).toEqual(Object.keys(posDictionaries.en).sort());
-    for (const [key, en] of Object.entries(posDictionaries.en)) expect(holes(posDictionaries.ta[key]), key).toEqual(holes(en));
+    expect(Object.keys(dictionaries.ta).sort()).toEqual(Object.keys(dictionaries.en).sort());
+    for (const [key, en] of Object.entries(dictionaries.en)) expect(holes(dictionaries.ta[key]), key).toEqual(holes(en));
   });
 });
 
