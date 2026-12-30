@@ -4,6 +4,14 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-30 — Transfers, and the shop's own barcodes with labels, released to the live site (WSO-041, WSO-042)
+
+- **On the owner's word.** The report of WSO-042 ended with the question whether transfers between branches (WSO-041) and the shop's own barcodes with labels (WSO-042) may go to the live site, naming migrations 0013 and 0014. The owner answered "Okay continue pannu" and asked for a choice of QR code or barcode on labels in the same message. The release was made first, from the commit the question was about (`1ebc0a6`), so that nothing built afterwards went with it.
+- **What changed on the live site.** Version `2026.12.30-3a63c4c` became `2026.12.30-1ebc0a6`. Migrations 0013 and 0014 were applied: three new tables, one new column, two triggers, the checks of the barcode scheme. The Transfers pages (shown only in a shop with more than one open branch) and the Labels page are there. The site holds no shop yet, so nothing depended on it.
+- **How it went.** A backup before; the release took 62 seconds and the site was away for about 7½; the script's own checks, a backup and a restore drill, and the checks from the internet were green (TEST_LOG). The probe that times the gap was started as a command of its own with its end built in, and ended by itself.
+- **Going back** would mean `node scripts/deploy/release.mjs --no-build --version 2026.12.30-3a63c4c`. That version does not know transfers or the shop's barcodes; the runbook now says when that matters.
+- **Not tried there:** anything behind the sign-in.
+
 ## 2026-12-30 — M06 eighth slice: the shop's own barcodes, and labels through the browser (WSO-042)
 
 - **The texts first.** The GS1 General Specifications (Release 26.0, January 2026) were read from GS1's own site, and the Legal Metrology (Packaged Commodities) Rules with every amendment from the Department of Consumer Affairs' gazette files, with FSSAI's consolidated labelling regulations beside them (`Docs/Research/Raw/A8-shop-barcodes-and-pack-labels.md`, RC-084 to RC-093). The department's site serves a certificate chain this machine did not know; it was completed with Let's Encrypt's own cross-signed certificate, checked against a root the machine trusts, and nothing was fetched with certificate checking off. Two things the product had written down turned out to be out of date or open: the country-of-origin filter for e-commerce starts on 1 July 2027, not 2026; and the unit sale price has applied since 1 January 2024, which settles a date carried as unverified since December.
