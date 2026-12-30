@@ -139,7 +139,6 @@ Known gaps, each with where it is tracked. None of them is hidden by a passing c
 | The browser does not report a blocked script to us | A broken or attacked page is seen only when someone looks | With error tracking (WSO-037, OD-021) |
 | Images are not scanned, and no list of their packages is published | `Security-Architecture.md` §7 asks for both | ISS-044 |
 | PostgreSQL's container has a writable file system | The stock image; its data is on a volume | ISS-044 |
-| The live site has not run under the new content policy yet; Cloudflare writes a script of its own into every page and must give it the nonce | By Cloudflare's documentation it does. If it did not, its bot check would be blocked (the pages would still work) | ISS-047: the two checks from the internet, right after the release |
 | Trusted Types are not required by the policy | A second fence against markup built from strings; SB-18 covers the same ground by reading the source | ADR-016, Limits |
 
 ## History
@@ -147,3 +146,4 @@ Known gaps, each with where it is tracked. None of them is hidden by a passing c
 | Date | Change |
 | --- | --- |
 | 2026-12-30 | First version (WSO-034). With it: the content policy without `'unsafe-inline'` (ADR-016), row-level security on the two device tables (migration 0009), a hardened gateway container, the unused build package removed from the runtime list and the development server updated past a critical advisory. Writing down what proves SB-07 showed that the limit on sign-in attempts had never applied; it does now (ISS-045) |
+| 2026-12-30 | Released to the live site as version `2026.12.30-004d3d9`. The gap "the live site has not run under the new content policy yet" is closed: Cloudflare's own script carries the page's nonce and a real browser blocks nothing (ISS-047, TEST_LOG) |

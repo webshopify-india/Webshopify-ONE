@@ -153,6 +153,6 @@ Staging gets its own identifier, port (4091), network name, address range, secre
 
 Checked on the server on 2026-12-30 (details in `Docs/Project/TEST_LOG.md`, WSO-030): the tile through its gateway; a real browser over HTTPS under the public host name with a local stand-in for Cloudflare, including sign-in and the session cookie; every container replaced with the data intact; the limit on code requests; the database closed to the server and to the internet; a backup and its restore drill.
 
-The route through Cloudflare was added on 2026-12-30 and checked from the internet the same day: the gateway checks and a real browser in both languages, read-only.
+The route through Cloudflare was added on 2026-12-30 and checked from the internet the same day: the gateway checks and a real browser in both languages, read-only. The same day the stricter content policy (ADR-016) went live and was checked the same way: Cloudflare's own script carries the page's nonce and the browser blocks nothing.
 
 Not checked on the live site: a sign-in (it writes a person and a shop into the live data). The first sign-in by the owner is that check: open `https://one.webshopify.in`, start the demo, and read the code as described under "Give someone a sign-in code".
