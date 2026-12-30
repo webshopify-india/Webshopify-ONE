@@ -246,10 +246,11 @@ test('the window reaches the counter by its eleven questions and nothing else', 
     const out: Record<string, unknown> = { bridge: Object.keys(window.counter).sort(), node: typeof (window as unknown as { require?: unknown }).require, process: typeof (window as unknown as { process?: unknown }).process };
     const refused = async (work: () => Promise<unknown>) => work().then(() => 'let through', () => 'refused');
     out['web'] = await refused(() => fetch('https://example.com/'));
-    out['price'] = await window.counter.save([{ variantId: 'V0000013', qtyMilli: 1000, pricePaise: 1 } as never], [{ mode: 'cash', amountPaise: 100 }]);
-    out['lines'] = await refused(() => window.counter.save([{ variantId: 'V0000013', qtyMilli: -1 }], []));
-    out['mode'] = await refused(() => window.counter.save([{ variantId: 'V0000013', qtyMilli: 1000 }], [{ mode: 'kadan', amountPaise: 13_400 }]));
-    out['gone'] = await window.counter.save([{ variantId: 'nothing', qtyMilli: 1000 }], []);
+    out['price'] = await window.counter.save([{ variantId: 'V0000013', qtyMilli: 1000, pricePaise: 1 } as never], [{ mode: 'cash', amountPaise: 100 }], null);
+    out['lines'] = await refused(() => window.counter.save([{ variantId: 'V0000013', qtyMilli: -1 }], [], null));
+    out['mode'] = await refused(() => window.counter.save([{ variantId: 'V0000013', qtyMilli: 1000 }], [{ mode: 'kadan', amountPaise: 13_400 }], null));
+    out['gone'] = await window.counter.save([{ variantId: 'nothing', qtyMilli: 1000 }], [], null);
+    out['buyer'] = await refused(() => window.counter.save([{ variantId: 'V0000013', qtyMilli: 1000 }], [{ mode: 'cash', amountPaise: 13_400 }], { name: '8901030895494', address: 'x' }));
     out['outside'] = await refused(() => fetch('app://counter/..%2F..%2F..%2Fpackage.json'));
     // A file is no printer the window may name: it could write anywhere.
     out['file'] = await window.counter.usePrinter({ address: 'file:/tmp/x', paper: 80 });
@@ -259,7 +260,7 @@ test('the window reaches the counter by its eleven questions and nothing else', 
   });
   expect(seen).toEqual({
     bridge: ['draft', 'print', 'printTest', 'receipt', 'save', 'scan', 'search', 'setup', 'state', 'testPage', 'usePrinter'], file: false, printer: null, node: 'undefined', process: 'undefined', web: 'refused',
-    price: { ok: false, problems: ['PAYMENT_TOTAL'] }, lines: 'refused', mode: 'refused', gone: { ok: false, problems: ['ITEM_GONE'] }, outside: 'refused', bills: 0,
+    price: { ok: false, problems: ['PAYMENT_TOTAL'] }, lines: 'refused', mode: 'refused', buyer: 'refused', gone: { ok: false, problems: ['ITEM_GONE'] }, outside: 'refused', bills: 0,
   });
 });
 
@@ -347,9 +348,9 @@ test('a printer that is off loses no bill, and F9 brings the receipt when it is 
   }
 });
 
-test('a shop under composition asks for no tax, and a large bill is refused until it can name its buyer', async () => {
+test('a shop under composition asks for no tax', async () => {
   const paper = path.join(dir, 'paper.bin');
-  let page = await start('en', '--tax=composition', `--printer=file:${paper}`);
+  const page = await start('en', '--tax=composition', `--printer=file:${paper}`);
   await page.keyboard.type(`${code(13)}\n`);
   await expect(page.getByTestId('line')).toHaveCount(1);
   await page.keyboard.press('F10');
@@ -360,18 +361,109 @@ test('a shop under composition asks for no tax, and a large bill is refused unti
   const text = readPrinter(receipts(paper), 48).lines.map((l) => l.text).join(' ').replace(/\s+/g, ' ');
   expect(text).toContain('composition taxable person, not eligible to collect tax on supplies');
   expect(text).not.toContain('CGST');
-  await app.close();
+});
 
-  page = await start('en');
-  await page.keyboard.type(`${code(13)}\n`);
+for (const lang of ['ta', 'en'] as const) {
+  test(`a large bill asks who buys before it takes the money, and the receipt says it (${lang})`, async () => {
+    const t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, lang, key, params);
+    const paper = path.join(dir, 'paper.bin');
+    let page = await start(lang, `--printer=file:${paper}`);
+    const label = () => page.locator('label[for=field]');
+    const notice = () => page.getByTestId('notice');
+    const send = async (text: string) => {
+      await page.keyboard.type(text);
+      await page.keyboard.press('Enter');
+    };
+    await send(code(13));
+    await expect(page.getByTestId('line')).toHaveCount(1);
+    await page.keyboard.press('F2');
+    await send('500');
+    await expect(page.getByTestId('line')).toContainText('500');
+    // F7, not F10: the way to pay that was asked for is the one that comes after the buyer.
+    await page.keyboard.press('F7');
+    await expect(label()).toHaveText(t('buyer.name'));
+    await expect(notice()).toHaveText(t('problem.RECIPIENT'));
+    await expect(page.getByTestId('due')).toHaveCount(0);
+    // Out again: nothing is taken and nothing saved. Then a barcode, which is nobody's name.
+    await page.keyboard.press('Escape');
+    await expect(label()).toContainText(t('findShort'));
+    await page.keyboard.press('F7');
+    await expect(label()).toHaveText(t('buyer.name'));
+    await send(code(15));
+    await expect(notice()).toHaveText(t('buyer.wrong'));
+    await page.locator('#field').fill('');
+    const [name, address] = lang === 'ta' ? ['முருகன்', '12, காந்தி தெரு, மதுரை'] : ['K. Murugan', '12, Gandhi Street, Madurai'];
+    await send(name);
+    await expect(label()).toHaveText(t('buyer.address', { state: 'Tamil Nadu' }));
+    await expect(page.getByTestId('buyer-hint')).toContainText('IGST');
+    await capture(page, `buyer-${lang}`);
+    expect(await pastTheEdge(page)).toEqual([]);
+    await send(address);
+    await expect(page.getByTestId('due')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'UPI' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('buyer')).toContainText(`${name} ${address}, Tamil Nadu`);
+    expect(await pastTheEdge(page)).toEqual([]);
+
+    // The buyer is kept with the unfinished bill, and can be put right.
+    app.process().kill('SIGKILL');
+    await app.close().catch(() => undefined);
+    page = await start(lang, `--printer=file:${paper}`);
+    await expect(page.getByTestId('buyer')).toContainText(name);
+    await page.keyboard.press('F4');
+    await expect(page.locator('#field')).toHaveValue(name);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#field')).toHaveValue(address);
+    await page.locator('#field').fill(`${address} 625001`);
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('buyer')).toContainText('625001');
+    await page.keyboard.press('F10');
+    await expect(page.getByTestId('due')).toBeVisible();
+    await page.keyboard.press('F10');
+    await expect(notice()).toContainText('ITST1/27/000001');
+    await expect(page.getByTestId('buyer')).toHaveCount(0);
+    await expect.poll(() => receipts(paper).length).toBeGreaterThan(0);
+    if (lang === 'en') {
+      const text = readPrinter(receipts(paper), 48).lines.map((l) => l.text).join(' ').replace(/\s+/g, ' ');
+      expect(text).toContain('Buyer: K. Murugan 12, Gandhi Street, Madurai 625001 State: Tamil Nadu (33)');
+    }
+    // The next bill is nobody's, and a small one asks nothing.
+    await send(code(14));
+    await page.keyboard.press('F10');
+    await expect(page.getByTestId('due')).toBeVisible();
+    await page.keyboard.press('F10');
+    await expect(notice()).toContainText('ITST1/27/000002');
+  });
+}
+
+test('a small bill may name its buyer too, who can be taken off and does not stay for the next', async () => {
+  const page = await start('en');
+  const buyer = page.getByTestId('buyer');
+  const name = async () => {
+    await page.keyboard.type(`${code(13)}\n`);
+    await expect(page.getByTestId('line')).toHaveCount(1);
+    await page.keyboard.press('F4');
+    await expect(page.locator('label[for=field]')).toHaveText("Buyer's name");
+    await page.keyboard.type('Selvi\n');
+    await expect(page.locator('label[for=field]')).toHaveText('Address in Tamil Nadu');
+    await page.keyboard.type('Karur\n');
+    await expect(buyer).toContainText('Selvi Karur, Tamil Nadu');
+  };
+  await name();
+  // The name emptied.
+  await page.keyboard.press('F4');
+  await expect(page.locator('#field')).toHaveValue('Selvi');
+  await page.locator('#field').fill('');
+  await page.keyboard.press('Enter');
+  await expect(buyer).toHaveCount(0);
+  await page.keyboard.press('Delete');
+  await expect(page.getByTestId('line')).toHaveCount(0);
+  // The bill emptied.
+  await name();
+  await page.keyboard.press('Delete');
+  await expect(buyer).toHaveCount(0);
+  await page.keyboard.type(`${code(15)}\n`);
   await expect(page.getByTestId('line')).toHaveCount(1);
-  await page.keyboard.press('F2');
-  await page.keyboard.type('500\n');
-  await page.keyboard.press('F10');
-  await page.keyboard.press('F10');
-  await expect(page.getByTestId('notice')).toHaveText(translate(posDictionaries, 'en', 'problem.RECIPIENT'));
-  await expect(page.getByTestId('line')).toHaveCount(1);
-  await expect(page.getByTestId('waiting')).toHaveText('Bills waiting for the cloud: 1');
+  await expect(buyer).toHaveCount(0);
 });
 
 /** A stand-in for a printer on the network: each receipt it was sent. */

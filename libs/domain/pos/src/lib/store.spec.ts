@@ -76,6 +76,16 @@ describe('the store of a counter', () => {
     raw.close();
   });
 
+  it('saves no bill for a buyer of another State, and uses no number for it', () => {
+    const store = open();
+    const next = bill(seeded(3), 2);
+    const buyer = { name: 'A', address: 'B', state: 'Kerala', stateCode: '32' };
+    expect(() => store.commit({ ...next, recipient: buyer })).toThrow(/OTHER_STATE/);
+    expect([store.counts().bills, store.waiting(1)]).toEqual([0, []]);
+    expect(store.commit({ ...next, recipient: { ...buyer, state: 'Tamil Nadu', stateCode: '33' } }).number).toMatch(/000001$/);
+    store.close();
+  });
+
   it('gives a bill back as it was, whatever the shop and the catalogue say later', () => {
     let store = open();
     store.putProducts([product(13), product(10)]);

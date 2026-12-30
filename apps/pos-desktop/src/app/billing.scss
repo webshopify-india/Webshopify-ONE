@@ -50,3 +50,5 @@ dd { margin: 0; }
 .give { display: block; font-size: 24px; line-height: 1.4; }
 .finish { margin-top: auto; }
 .finish kbd { background: rgb(0 0 0 / 25%); color: #fff; }
+.buyer { margin: 0; padding: var(--space-3) var(--space-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); overflow-wrap: anywhere; }
+.buyer span { display: block; font-size: 14px; color: var(--ink-muted); }

@@ -64,7 +64,7 @@ export interface Payment {
   unverified?: boolean;
 }
 
-export type BillProblem = 'NO_LINES' | 'QTY' | 'PRICE' | 'DISCOUNT' | 'ABOVE_MRP' | 'PAYMENT' | 'PAYMENT_TOTAL' | 'DATE' | 'TAX' | 'RECIPIENT';
+export type BillProblem = 'NO_LINES' | 'QTY' | 'PRICE' | 'DISCOUNT' | 'ABOVE_MRP' | 'PAYMENT' | 'PAYMENT_TOTAL' | 'DATE' | 'TAX' | 'RECIPIENT' | 'OTHER_STATE';
 
 export interface BillTotals {
   lines: BillLine[];
@@ -115,12 +115,26 @@ export function billTypeFor(mode: TaxMode, lines: readonly BillLineInput[]): Bil
 /** From this taxable value on, a bill names an unregistered buyer, with address and State (rule 46(e)). */
 export const RECIPIENT_FROM_PAISE = 50_000_00;
 
-/** What the kind of document forbids or asks for. */
-export function documentProblems(type: BillType, lines: readonly BillLineInput[], recipient: Recipient | null): BillProblem[] {
+/** Must this bill name its buyer? Goods without tax do not count. */
+export function needsRecipient(lines: readonly BillLineInput[]): boolean {
+  return lines.filter(taxed).reduce((n, l) => n + priceBillLine(l).taxablePaise, 0) >= RECIPIENT_FROM_PAISE;
+}
+
+/** Words on one line, without what a screen or a printer would take for a command. */
+export const oneLine = (text: string) => text.normalize('NFC').replace(/[\p{Cc}\s]+/gu, ' ').trim();
+
+/** Can this be a name or an address? It has a letter in it: a barcode scanned into the field has none. */
+export const isWords = (text: string) => /\p{L}/u.test(text) && text.length <= 200;
+
+/**
+ * What the kind of document forbids or asks for. A buyer without registration whose State is on the bill is supplied in
+ * that State (IGST Act, section 10(1)(ca)): in another one the tax would be IGST, which this counter does not work out.
+ */
+export function documentProblems(type: BillType, lines: readonly BillLineInput[], recipient: Recipient | null, stateCode: string): BillProblem[] {
   const out: BillProblem[] = [];
   if ((type === 'B' || type === 'S') && lines.some(taxed)) out.push('TAX');
-  const value = lines.filter(taxed).reduce((n, l) => n + priceBillLine(l).taxablePaise, 0);
-  if (value >= RECIPIENT_FROM_PAISE && !(recipient && [recipient.name, recipient.address, recipient.state, recipient.stateCode].every((s) => s.trim()))) out.push('RECIPIENT');
+  if (recipient && recipient.stateCode !== stateCode) out.push('OTHER_STATE');
+  if (needsRecipient(lines) && !(recipient && [recipient.name, recipient.address, recipient.state, recipient.stateCode].every((s) => s.trim()))) out.push('RECIPIENT');
   return out;
 }
 

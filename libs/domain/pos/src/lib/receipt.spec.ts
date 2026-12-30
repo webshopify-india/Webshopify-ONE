@@ -62,8 +62,8 @@ describe('what a receipt says', () => {
 
   it('names the buyer where there is one, and shows a discount and cess', () => {
     const lines = [{ ...lineOf(product(13), 1000), discountPaise: 447, cessPercent: 12 }];
-    const text = all(read(kept({ ...billTotals(lines, true), recipient: { name: 'K. Buyer', address: '2, Other Street', state: 'Kerala', stateCode: '32' } })));
-    for (const part of ['Buyer: K. Buyer', '2, Other Street', 'State: Kerala (32)', '134.47', 'Discount -4.47', '+ Cess 12%']) expect(text).toContain(part);
+    const text = all(read(kept({ ...billTotals(lines, true), recipient: { name: 'K. Buyer', address: '2, Other Street', state: 'Tamil Nadu', stateCode: '33' } })));
+    for (const part of ['Buyer: K. Buyer', '2, Other Street', 'State: Tamil Nadu (33)', '134.47', 'Discount -4.47', '+ Cess 12%']) expect(text).toContain(part);
   });
 
   it('says the same in Tamil, with the item in Tamil and the document named as the rules do', () => {
