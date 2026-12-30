@@ -35,7 +35,7 @@ Versions were read from package registries, release schedules and official docum
 | --- | --- | --- |
 | "Prisma + targeted SQL" | Prisma 7 or Drizzle, decided in ADR-007 | Prisma 8 is a different ORM released a week before this plan; Prisma 7's support horizon is unknown |
 | "Redis" | Valkey by default, Redis acceptable | Redis 8 is tri-licensed; Valkey is BSD and drop-in; BullMQ 6 can even run on PostgreSQL |
-| "Electron + Angular; Tauri alternative" | Same, with evidence | Electron's print API is verified; Tauri has no official printer plugin and third-party benchmarks show idle memory near parity, so Tauri's advantage is installer size only |
+| "Electron + Angular; Tauri alternative" | Same, with evidence | Electron's print API is verified; Tauri has no official printer plugin and third-party benchmarks show idle memory near parity, so Tauri's advantage is installer size only. Our own measurement of 2026-12-31 on a Windows server agrees on size and found Tauri using more memory (ADR-002) |
 | No code-signing plan | OV certificate budgeted; Microsoft's cloud signing excluded | Artifact Signing Public Trust is unavailable to Indian organisations |
 | "TypeScript" (no version) | TypeScript 6.0.3 pin | Angular 22.3 blocks TypeScript 7 |
 | "Angular SSR/SSG hybrid" | Angular 22 SSR with incremental hydration, default on | Verified behaviour |

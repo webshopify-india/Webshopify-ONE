@@ -1,6 +1,6 @@
 # Technology Benchmark Report (M01)
 
-Status: Parts 1 and 2 of the report, the counter's store and the billing screen in Electron; receipts without a printer; Tauri, Windows and every device are still to come · Owner: Founder · Last updated: 2026-12-31 · Plan: `Technology-Benchmark-Plan.md` · Gate: G06
+Status: The counter's store, the billing screen, receipts without a printer, and Electron beside Tauri on a Windows server; the low-end PC, the hard disk and every device are still to come · Owner: Founder · Last updated: 2026-12-31 · Plan: `Technology-Benchmark-Plan.md` · Gate: G06
 
 ## 1. What is measured so far
 
@@ -39,7 +39,7 @@ The first run took 268 seconds to load 100,000 items: the old barcodes of an ite
 - **A power cut.** `kill -9` and torn logs come close, but whether a disk keeps what it says it has kept shows only when the plug is pulled (B9, on the PC itself).
 - **Encryption at rest.** `Offline-Sync-Architecture.md` §12 asks for it; Node's SQLite has none. Either another SQLite build with encryption, or the disk's own (BitLocker). To be decided with ADR-004 at G07.
 - **The cloud's side** is a reference written for the test, not the API. B10 has no network in it.
-- **Everything else of the plan**: Tauri, a start after a reboot, memory after an hour, installer, printing, Tamil receipts, scanner, scale, labels, drawer (B1, B5 to B7, B11 to B16).
+- **Everything else of the plan** that needs a shop's PC or a device: a start after a reboot, an installer, printing on paper, scanner, scale, labels, drawer (B1, B7, B11 to B16). Sections 5 to 7 hold what has been measured since.
 
 ## 5. The billing screen in Electron (part 2, 2026-12-31)
 
@@ -52,7 +52,7 @@ The Angular screen in Electron 45.8.3 over the same store, with 100,000 made-up 
 | B4 with the screen | F10 to "saved" on the screen, 175 bills of ten lines | p95 ≤ 500 ms | p50 14.2 ms, p95 15.0 ms, most 29.5 ms | holds here |
 | part of B6 | Working set of the four processes, after the start and after 175 bills in 35 seconds | record, after one hour | 460 MB, then 550 MB; pages the processes share are counted in each | recorded; the hour was not run |
 
-The window's own process grew from 125 to 206 MB over those 175 bills. Whether it levels off is what the hour of B6 has to show.
+The window's own process grew from 125 to 206 MB over those 175 bills. Whether it levels off is what the hour of B6 has to show (section 7: on Windows it does).
 
 **Found by repeating a test that had failed once.** Scans typed without a pause lost an item in 10 of 24 runs, nearly always without a word: the answer to one scan emptied the field, in which the first digits of the next already stood, and the message about the broken code was wiped by the next good one. An answer does not touch the field now, and a code that is not found stays on the screen until Esc. 30 runs of 30 scans since: none lost.
 
@@ -66,3 +66,29 @@ Measured by `apps/pos-desktop/e2e/measure-receipts.ts`: 50 receipts of ten lines
 | part of B5 | 25 English receipts, in the printer's letters | ≤ 1 s | p50 6 ms, p95 11 ms, most 12 ms; about 2 KB each | holds here |
 
 B11 (two Tamil readers, ten printed receipts on each printer) and B15 (drawer) need the printers. Pictures of both widths: `Docs/Design/screens/pos/receipt-ta-80.png` and `receipt-ta-58.png`.
+
+## 7. Electron and Tauri beside each other on Windows (2026-12-31)
+
+The same window, the same counter logic and the same 100,000 made-up items, once in Electron 45.8.3 and once in Tauri 2.13.1. In Electron the logic runs inside the program. In Tauri it runs as a Node program beside the window, because the counter's store is written for Node; `apps/pos-desktop/tauri` holds that shell. Measured by `apps/pos-desktop/e2e/compare.ts` in the GitHub workflow `Counter benchmark (Windows)`, run 52832314686, commit `78bb6e2`.
+
+**This is not a shop's PC either.** Windows Server 2025 in a data centre, AMD EPYC 7763, 16 GB, WebView2 158.0.4370.61, Node 22.24.0. It compares the two; it does not say how fast a shop will be. Scans are played by the program and the printer is a file. Up to B5 the two were measured one after the other, Electron first and still open while Tauri was measured, which may cost Tauri a little.
+
+| Plan | What | Electron | Tauri |
+| --- | --- | --- | --- |
+| part of B1 | Start to a field ready for the first scan, 10 times, files already in memory: p50 / p95 | **470** / **708 ms** | 706 / 724 ms |
+| B2, B3 | Scan to the line and the total on the screen, 250 times: p95 | 15.3 ms | 15.4 ms |
+| B4 | F10 to "saved", 25 bills of ten lines: p50 / p95 | 17.6 / **24.8 ms** | **11.7** / 38.2 ms |
+| B5 | F10 to a Tamil receipt in the printer's hands, 25 times: p50 / p95 | **18.9** / **26.2 ms** | 42.2 / 49.3 ms |
+| B6 | Working set after the start (of it shared with no other program) | **311 MB** (79) | 387 MB (90) |
+| B6 | The same after one hour and 840 bills | **122 MB** (53) | 274 MB (132) |
+| part of B7 | On the disk / packed with 7-Zip; no installer was built | 359 / 105 MB | **87** / **22 MB** |
+| part of B9 | Bills in the store after the program was cut off, of 840 | 840 | 840 |
+
+- **Memory.** Tauri uses more, not less: WebView2 is the same browser engine as Electron's, in as many processes, and the Node program comes on top. That program is 25 MB of the 274; without it Tauri would still hold about twice as much as Electron. Both ran at the same time in that hour. Windows took memory back from both once they were running (311 to 138 MB and 387 to 252 MB within the first ten minutes), so the first figure is the one to plan a 4 GB PC by.
+- **Growth.** Electron's unshared memory stayed between 52 and 62 MB from the tenth minute to the sixtieth. Tauri's went from 97 to 132 MB with a peak of 138; one hour does not show where it ends.
+- **Speed.** No difference a cashier would notice; both are far inside the plan's thresholds.
+- **Size** is Tauri's one clear win: a fifth of the download. Of its 87 MB, 83 are `node.exe`. A store rewritten in Rust would save nearly all of that and would mean a second copy of the code that must not lose a bill, or a new one.
+
+An earlier run of two minutes (52830468329, on an AMD EPYC 9V74) says the same: start p50 353 and 534 ms, after the start 313 and 387 MB, after 53 bills 312 and 436 MB, 53 of 53 bills kept by both.
+
+**Against the decision rule** (ADR-002): memory lower by 40 percent: no, it is higher. A cold start two seconds faster from a hard disk: not measured; the warm start is 0.2 s slower. A hardware test that Electron fails: none has been run. Electron stays the working choice, and G06 decides with the low-end PC.

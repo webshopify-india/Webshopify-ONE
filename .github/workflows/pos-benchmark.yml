@@ -8,8 +8,6 @@ on:
       minutes:
         description: How long both go on billing (B6 asks for 60)
         default: '60'
-  push:
-    branches: [feat/wso-006-tauri]
 
 permissions:
   contents: read
@@ -25,7 +23,7 @@ jobs:
     env:
       NX_DAEMON: 'false'
       CI: 'true'
-      MINUTES: ${{ inputs.minutes || '60' }}
+      MINUTES: ${{ inputs.minutes }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
