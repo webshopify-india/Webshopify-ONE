@@ -60,7 +60,7 @@ IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in t
 | F-INV-002 | Variants (size, colour) with SKU and pricing | R1 | P0 | AC-INV-001 |
 | F-INV-003 | Units and conversions; loose goods | R1 | P0 | AC-INV-002 |
 | F-INV-004 | Barcodes: EAN/UPC, internal Code 128 and EAN-13 restricted-circulation, weight-embedded scheme per store | R1 | P0 | AC-INV-003 |
-| F-INV-005 | Batches and expiry with FEFO suggestions | R1 | P1 | AC-INV-004 |
+| F-INV-005 | Batches and expiry with FEFO suggestions, stock by batch, the expiry list and write-off | R1 | P1 | AC-INV-004, AC-INV-011, AC-INV-012 |
 | F-INV-006 | Stock ledger, adjustments with reasons, projected stock on terminals | R1 | P0 | AC-INV-005 |
 | F-INV-007 | Reorder levels and low-stock alerts | R1 | P0 | AC-INV-006 |
 | F-INV-008 | Stock count with variance posting | R1 | P1 | AC-INV-007 |

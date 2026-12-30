@@ -21,6 +21,8 @@ export interface ProductView {
   categoryName: string | null;
   hsnCode: string | null;
   isLoose: boolean;
+  /** Kept by batch: every purchase and stock entry of this item names its batch. */
+  trackBatches: boolean;
   unit: Unit;
   taxClass: TaxClassView;
   variant: { id: string; sku: string; mrp: number | null; sellingPrice: number; costPrice: number | null; reorderLevel: number | null };

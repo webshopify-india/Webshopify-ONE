@@ -4,7 +4,10 @@ import { firstValueFrom } from 'rxjs';
 
 export interface ApiFieldError {
   field: string;
+  /** The API's own words, in English. */
   message: string;
+  /** Set for the errors a screen says in its reader's language. */
+  code?: string;
 }
 
 /** Normalised API failure: HTTP status, message, optional machine-readable code and field errors. */

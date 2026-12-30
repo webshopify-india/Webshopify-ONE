@@ -46,6 +46,16 @@ import { SessionStore } from '../../core/session.store';
         </article>
       </section>
 
+      @if (expiry(); as e) {
+        @if (e.expired > 0 || e.expiring > 0) {
+          <div class="ws-banner" role="status" [class.ws-banner--error]="e.expired > 0" [class.ws-banner--warn]="e.expired === 0">
+            @if (e.expired > 0) { {{ t('dashboard.expired', { count: e.expired }) }} · }
+            @if (e.expiring > 0) { {{ e.days === 1 ? t('dashboard.expiring.one', { count: e.expiring }) : t('dashboard.expiring', { days: e.days, count: e.expiring }) }} · }
+            <a routerLink="/app/expiry">{{ t('dashboard.viewExpiry') }}</a>
+          </div>
+        }
+      }
+
       <section class="ws-card ws-stack">
         <h2 class="steps__title">{{ t('dashboard.nextSteps') }}</h2>
         <ol class="steps">
@@ -90,6 +100,8 @@ export class DashboardPage implements OnInit {
   /** Items at or below their reorder level; null until loaded. */
   protected readonly lowStock = signal<number | null>(null);
   protected readonly negative = signal(0);
+  /** Batches past their date, and near it within the shop's number of days; null until loaded or when it cannot be read. */
+  protected readonly expiry = signal<{ expired: number; expiring: number; days: number } | null>(null);
   protected t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
 
   async ngOnInit(): Promise<void> {
@@ -99,6 +111,12 @@ export class DashboardPage implements OnInit {
       this.negative.set(exceptions.length);
     } catch {
       this.lowStock.set(0);
+    }
+    try {
+      const list = await this.api.get<{ alertDays: number; expired: { batches: number }; expiring: { batches: number } }>('/inventory/expiry');
+      this.expiry.set({ expired: list.expired.batches, expiring: list.expiring.batches, days: list.alertDays });
+    } catch {
+      this.expiry.set(null);
     }
   }
 }

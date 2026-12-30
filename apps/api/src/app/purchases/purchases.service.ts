@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { product, taxClass, taxRate, unit, variant } from '@webshopify-one/catalogue';
 import { branch, organisation, user, withTenant, type DbHandle, type TenantContext, type Tx } from '@webshopify-one/core';
-import { batch, formatQty, hasAtMostDecimals } from '@webshopify-one/inventory';
+import { batch, formatQty, hasAtMostDecimals, todayInIndia } from '@webshopify-one/inventory';
 import {
   billTotals,
   defaultTaxTreatment,
@@ -45,7 +45,8 @@ const RECORD_PAYMENT = 'purchase.payment.record';
 const ADJUST_LEDGER = 'purchase.ledger.adjust';
 const MAX_LINES = 200;
 
-type FieldError = { field: string; message: string };
+/** `code` names the few errors a screen says in its reader's language instead of showing `message`. */
+type FieldError = { field: string; message: string; code?: string };
 type Body = Record<string, unknown>;
 
 export interface SupplierView {
@@ -113,7 +114,6 @@ const text = (value: unknown, max: number): string | undefined => {
 const present = (value: unknown): boolean => value !== undefined && value !== null && value !== '';
 const isDate = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 /** Today's date where the shops are. */
-const todayInIndia = (): string => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 const money = (n: number): string => n.toFixed(2);
 const num = (v: string | null | undefined): number => (v === null || v === undefined ? 0 : Number(v));
 const invalid = (errors: FieldError[]) => new BadRequestException({ message: 'Validation failed', errors });
@@ -460,7 +460,9 @@ export class PurchasesService {
 
       for (const line of p.lines) {
         const v = line.view;
-        const batchId = v.batchNo ? await this.batchFor(tx, ctx.orgId, v.variantId, { batchNo: v.batchNo, expiryDate: v.expiryDate, mfgDate: line.mfgDate, mrp: line.mrp, costPrice: v.stockUnitCost }, v.lineNo) : null;
+        const batchId = v.batchNo
+          ? await this.inventory.batchFor(tx, ctx.orgId, v.variantId, { batchNo: v.batchNo, expiryDate: v.expiryDate, mfgDate: line.mfgDate, mrp: line.mrp, costPrice: v.stockUnitCost }, `lines.${v.lineNo - 1}.expiryDate`)
+          : null;
         const [row] = await tx
           .insert(purchaseLine)
           .values({
@@ -894,7 +896,7 @@ export class PurchasesService {
 
       const batchNo = present(raw['batchNo']) ? text(raw['batchNo'], 40) : null;
       if (batchNo === undefined) errors.push({ field: at('batchNo'), message: 'Up to 40 characters' });
-      if (item.p.trackBatches && !batchNo && forSaving) errors.push({ field: at('batchNo'), message: 'This item is kept by batch: enter the batch number' });
+      if (item.p.trackBatches && !batchNo && forSaving) errors.push({ field: at('batchNo'), message: 'This item is kept by batch: enter the batch number', code: 'BATCH_REQUIRED' });
       const expiryDate = present(raw['expiryDate']) ? raw['expiryDate'] : null;
       const mfgDate = present(raw['mfgDate']) ? raw['mfgDate'] : null;
       if (expiryDate !== null && !isDate(expiryDate)) errors.push({ field: at('expiryDate'), message: 'YYYY-MM-DD' });
@@ -965,36 +967,6 @@ export class PurchasesService {
       returns: [],
       returnedTotal: 0,
     };
-  }
-
-  /** The batch of an item with that number: found, or created as it arrives. Its dates never change once set. */
-  private async batchFor(tx: Tx, orgId: string, variantId: string, b: { batchNo: string; expiryDate: string | null; mfgDate: string | null; mrp: number | null; costPrice: number }, lineNo: number): Promise<string> {
-    const find = () => tx.select().from(batch).where(and(eq(batch.orgId, orgId), eq(batch.variantId, variantId), eq(batch.batchNo, b.batchNo)));
-    let [existing] = await find();
-    if (!existing) {
-      const [created] = await tx
-        .insert(batch)
-        .values({ orgId, variantId, batchNo: b.batchNo, expiryDate: b.expiryDate, mfgDate: b.mfgDate, mrp: b.mrp === null ? null : money(b.mrp), costPrice: b.costPrice.toFixed(4) })
-        .onConflictDoNothing()
-        .returning({ id: batch.id });
-      if (created) return created.id;
-      // Another bill recorded this batch a moment ago: go on with theirs.
-      [existing] = await find();
-    }
-    if ((b.expiryDate && existing.expiryDate && existing.expiryDate !== b.expiryDate) || (b.mfgDate && existing.mfgDate && existing.mfgDate !== b.mfgDate)) {
-      throw new ConflictException({
-        message: `Batch ${b.batchNo} of this item is already recorded with other dates`,
-        code: 'BATCH_MISMATCH',
-        field: `lines.${lineNo - 1}.expiryDate`,
-        expiryDate: existing.expiryDate,
-        mfgDate: existing.mfgDate,
-      });
-    }
-    await tx
-      .update(batch)
-      .set({ expiryDate: existing.expiryDate ?? b.expiryDate, mfgDate: existing.mfgDate ?? b.mfgDate, mrp: b.mrp === null ? existing.mrp : money(b.mrp), costPrice: b.costPrice.toFixed(4) })
-      .where(eq(batch.id, existing.id));
-    return existing.id;
   }
 
   /** What has already gone back of each line of a bill. */

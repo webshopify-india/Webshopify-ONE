@@ -20,6 +20,7 @@ interface ProductForm {
   barcode: string;
   sku: string;
   is_loose: string;
+  track_batches: string;
 }
 
 @Component({
@@ -105,6 +106,10 @@ interface ProductForm {
             </div>
           </div>
           <label class="loose"><input type="checkbox" [checked]="form().is_loose === 'yes'" (change)="set('is_loose', form().is_loose === 'yes' ? 'no' : 'yes')" /> {{ t('products.loose') }}</label>
+          <div>
+            <label class="loose"><input type="checkbox" [checked]="form().track_batches === 'yes'" (change)="set('track_batches', form().track_batches === 'yes' ? 'no' : 'yes')" /> {{ t('products.trackBatches') }}</label>
+            <p class="ws-help">{{ t('products.trackBatchesHelp') }}</p>
+          </div>
           <div class="ws-row">
             <button type="submit" class="ws-btn ws-btn--primary" [disabled]="busy() || !form().name || !form().selling_price">{{ busy() ? t('common.loading') : t('products.save') }}</button>
             <button type="button" class="ws-btn ws-btn--ghost" (click)="editing.set(null)">{{ t('common.cancel') }}</button>
@@ -122,7 +127,7 @@ interface ProductForm {
           <thead>
             <tr>
               <th scope="col">{{ t('products.item') }}</th>
-              <th scope="col" class="hide-sm">{{ t('products.sku') }}</th>
+              <th scope="col" class="hide-md">{{ t('products.sku') }}</th>
               <th scope="col" class="hide-sm">{{ t('products.barcode') }}</th>
               <th scope="col">{{ t('products.unit') }}</th>
               <th scope="col" class="hide-sm">{{ t('products.taxClass') }}</th>
@@ -137,8 +142,9 @@ interface ProductForm {
                 <td>
                   <strong>{{ primaryName(p) }}</strong>
                   @if (secondaryName(p); as s) { <div class="ws-help">{{ s }}</div> }
+                  @if (p.trackBatches) { <div class="ws-help by-batch">{{ t('products.byBatch') }}</div> }
                 </td>
-                <td class="num hide-sm">{{ p.variant.sku }}</td>
+                <td class="num hide-md">{{ p.variant.sku }}</td>
                 <td class="num hide-sm">{{ p.barcodes[0] ?? '—' }}</td>
                 <td>{{ unitName(p.unit) }}@if (p.isLoose) { <span class="ws-pill ws-pill--brand loose-pill">⚖</span> }</td>
                 <td class="hide-sm">{{ taxName(p.taxClass) }}</td>
@@ -159,6 +165,8 @@ interface ProductForm {
   styles: `
     .loose { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 32px; }
     .loose-pill { margin-left: var(--space-2); padding: 0 8px; }
+    /* A line of text, not a pill: it may wrap, so it never makes the item column wider than the names do. */
+    .by-batch { color: var(--brand-800); font-weight: 600; }
     .empty { text-align: center; color: var(--ink-subtle); padding: var(--space-8) var(--space-4); }
   `,
 })
@@ -256,6 +264,7 @@ export class ProductsPage implements OnInit {
       barcode: p.barcodes[0] ?? '',
       sku: p.variant.sku,
       is_loose: p.isLoose ? 'yes' : 'no',
+      track_batches: p.trackBatches ? 'yes' : 'no',
     });
     this.editing.set(p.id);
   }
@@ -287,7 +296,7 @@ export class ProductsPage implements OnInit {
   }
 
   private blank(): ProductForm {
-    return { name: '', name_ta: '', unit: 'PCS', tax_class: 'GST5', hsn: '', category: '', mrp: '', selling_price: '', cost_price: '', barcode: '', sku: '', is_loose: 'no' };
+    return { name: '', name_ta: '', unit: 'PCS', tax_class: 'GST5', hsn: '', category: '', mrp: '', selling_price: '', cost_price: '', barcode: '', sku: '', is_loose: 'no', track_batches: 'no' };
   }
 
   private messageFor(error: unknown): string {

@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, DOCUMENT, OnInit, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { formatInr } from '@webshopify-one/i18n';
-import { ApiError, ApiService } from '../../core/api.service';
+import { ApiError, ApiService, type ApiFieldError } from '../../core/api.service';
 import { I18nService } from '../../core/i18n.service';
 import type { ProductView } from '../products/catalogue.types';
 import { todayInIndia, type Bill, type Branch, type Supplier } from './purchase.types';
@@ -357,7 +357,7 @@ export class PurchaseNewPage implements OnInit {
     } catch (error) {
       if (run !== this.previewRun) return;
       this.sent = ready.map((l) => l.key);
-      if (error instanceof ApiError && error.errors.length) this.errors.set(Object.fromEntries(error.errors.map((e) => [e.field, e.message])));
+      if (error instanceof ApiError && error.errors.length) this.errors.set(Object.fromEntries(error.errors.map((e) => [e.field, this.said(e)])));
     }
   }
 
@@ -375,7 +375,7 @@ export class PurchaseNewPage implements OnInit {
     } catch (error) {
       this.sent = all.map((l) => l.key);
       if (error instanceof ApiError && error.errors.length) {
-        this.errors.set(Object.fromEntries(error.errors.map((e) => [e.field, e.message])));
+        this.errors.set(Object.fromEntries(error.errors.map((e) => [e.field, this.said(e)])));
         this.notice.set(this.t('purchases.error.fix'));
       } else {
         this.notice.set(this.messageFor(error));
@@ -383,6 +383,11 @@ export class PurchaseNewPage implements OnInit {
     } finally {
       this.busy.set(false);
     }
+  }
+
+  /** What a field error says to this reader: our own words for the ones we know, the API's otherwise. */
+  private said(e: ApiFieldError): string {
+    return e.code === 'BATCH_REQUIRED' ? this.t('purchases.error.batchRequired') : e.message;
   }
 
   private messageFor(error: unknown): string {

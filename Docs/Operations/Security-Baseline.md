@@ -28,9 +28,10 @@ The checks that sign in (`smoke.mjs --sign-in`, `browser-check.mjs` without `--p
 | SB-01 | Every table that holds a shop's data enforces row-level security in the database, for the table's owner too. A new table is covered by rule: nobody has to remember to list it | `baseline --database` |
 | SB-02 | The tables that belong to no single shop are a short named list, each with its reason (below). The application can only read the plans, prices and roles, and cannot touch the list of migrations | `baseline --database` |
 | SB-03 | The application's database role is an ordinary one: it cannot bypass row-level security, create roles or databases, owns no table and can empty none; no table is open to every role | `baseline --database` |
-| SB-04 | History cannot be rewritten by the application: it can add to the audit log, the stock ledger and the purchase documents and never change or delete them; on a purchase bill it can write the cancellation and nothing else (ADR-015) | `baseline --database` |
+| SB-04 | History cannot be rewritten by the application: it can add to the audit log, the stock ledger and the purchase documents and never change or delete them; on a purchase bill it can write the cancellation and nothing else (ADR-015). A supplier, a batch and a batch's stock figure can be changed and never deleted | `baseline --database` |
 | SB-05 | No request reads or writes another shop's rows through the API | The isolation suite (`libs/domain/core/src/lib/db/rls.spec.ts`) and the "another shop" steps of the API suite, in CI's test step |
 | SB-06 | A role can do what its permissions say and no more; an owner-only action is refused to a manager | `apps/api/src/app/auth/permissions.spec.ts` and the API suite, in CI's test step |
+| SB-39 | A row that names a batch names its own shop and item with it: the database refuses a batch of another item, or of another shop's item, whatever the application does. A foreign key is checked without row-level security, so the reference has to carry the shop itself (migration 0010, ADR-017) | `baseline --database`, and the "another shop" steps of the batch test in the API suite |
 
 Tables that belong to no single shop (SB-02):
 
@@ -139,6 +140,7 @@ Known gaps, each with where it is tracked. None of them is hidden by a passing c
 | The browser does not report a blocked script to us | A broken or attacked page is seen only when someone looks | With error tracking (WSO-037, OD-021) |
 | Images are not scanned, and no list of their packages is published | `Security-Architecture.md` §7 asks for both | ISS-044 |
 | PostgreSQL's container has a writable file system | The stock image; its data is on a volume | ISS-044 |
+| References between a shop's tables other than to a batch (an item, a supplier, a bill) do not carry the shop: the database would accept a row that points at another shop's row if the application ever wrote one | The application looks every such row up inside the shop first, and row-level security hides the other shop's row from any query, so nothing can be read through it. It is a second fence that is missing, not an open door | ISS-048 |
 | Trusted Types are not required by the policy | A second fence against markup built from strings; SB-18 covers the same ground by reading the source | ADR-016, Limits |
 
 ## History
@@ -147,3 +149,4 @@ Known gaps, each with where it is tracked. None of them is hidden by a passing c
 | --- | --- |
 | 2026-12-30 | First version (WSO-034). With it: the content policy without `'unsafe-inline'` (ADR-016), row-level security on the two device tables (migration 0009), a hardened gateway container, the unused build package removed from the runtime list and the development server updated past a critical advisory. Writing down what proves SB-07 showed that the limit on sign-in attempts had never applied; it does now (ISS-045) |
 | 2026-12-30 | Released to the live site as version `2026.12.30-004d3d9`. The gap "the live site has not run under the new content policy yet" is closed: Cloudflare's own script carries the page's nonce and a real browser blocks nothing (ISS-047, TEST_LOG) |
+| 2026-12-30 | SB-39 added with stock by batch (WSO-039): a reference to a batch carries the shop and the item. SB-04 now also covers a batch's stock figure. New known gap: the same is not yet true of other references between a shop's tables (ISS-048) |

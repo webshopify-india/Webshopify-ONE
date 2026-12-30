@@ -37,6 +37,7 @@ export const appRoutes: Route[] = [
       { path: 'products', title: 'nav.products', loadComponent: () => import('./pages/products/products.page').then((m) => m.ProductsPage) },
       { path: 'products/import', title: 'products.import', canActivate: [roleGuard(['owner', 'manager'])], loadComponent: () => import('./pages/products/import.page').then((m) => m.ImportPage) },
       { path: 'stock', title: 'nav.stock', loadComponent: () => import('./pages/stock/stock.page').then((m) => m.StockPage) },
+      { path: 'expiry', title: 'nav.expiry', loadComponent: () => import('./pages/stock/expiry.page').then((m) => m.ExpiryPage) },
       { path: 'purchases', title: 'nav.purchases', canActivate: [roleGuard(['owner', 'manager', 'accountant'])], loadComponent: () => import('./pages/purchases/purchases.page').then((m) => m.PurchasesPage) },
       { path: 'purchases/new', title: 'purchases.new', canActivate: [roleGuard(['owner', 'manager'])], loadComponent: () => import('./pages/purchases/purchase-new.page').then((m) => m.PurchaseNewPage) },
       { path: 'purchases/:id', title: 'nav.purchases', canActivate: [roleGuard(['owner', 'manager', 'accountant'])], loadComponent: () => import('./pages/purchases/purchase-detail.page').then((m) => m.PurchaseDetailPage) },

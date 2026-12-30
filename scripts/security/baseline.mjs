@@ -206,7 +206,7 @@ if (flag('database')) {
         'purchase.supplier_payment',
         'purchase.supplier_ledger_entry',
       ];
-      const NEVER_DELETED = ['purchase.supplier', 'inventory.batch'];
+      const NEVER_DELETED = ['purchase.supplier', 'inventory.batch', 'inventory.batch_stock'];
 
       const tables = (
         await client.query(
@@ -255,7 +255,7 @@ if (flag('database')) {
       });
       check('SB-04', `the application can add to history and never change or delete it (${HISTORY.length} tables: audit log, stock ledger, purchase documents)`, rewritable.length === 0, rewritable.join(', '));
       const deletable = NEVER_DELETED.filter((name) => byName.get(name)?.can_delete !== false);
-      check('SB-04', 'a supplier and a batch can be changed and never deleted', deletable.length === 0, deletable.join(', '));
+      check('SB-04', 'a supplier, a batch and a batch\'s stock figure can be changed and never deleted', deletable.length === 0, deletable.join(', '));
       const billColumns = (
         await client.query(
           `SELECT a.attname AS name FROM pg_attribute a WHERE a.attrelid = 'purchase.purchase_bill'::regclass AND a.attnum > 0 AND NOT a.attisdropped
@@ -264,6 +264,17 @@ if (flag('database')) {
         )
       ).rows.map((r) => r.name);
       check('SB-04', 'on a purchase bill the application can write the cancellation and nothing else', billColumns.join(',') === 'cancel_reason,cancelled_at,cancelled_by', `updatable: ${billColumns.join(', ')}`);
+
+      // SB-39: a foreign key is checked without row-level security, so a reference to a batch carries the shop and the item itself.
+      const batchRefs = (
+        await client.query(
+          `SELECT c.conrelid::regclass::text AS tbl, c.conname::text AS name,
+                  (SELECT array_agg(a.attname::text) FROM unnest(c.conkey) k JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k) AS cols
+             FROM pg_constraint c WHERE c.contype = 'f' AND c.confrelid = 'inventory.batch'::regclass ORDER BY 1`,
+        )
+      ).rows;
+      const loose = batchRefs.filter((r) => !(r.cols.includes('org_id') && r.cols.includes('variant_id')));
+      check('SB-39', `a row that names a batch names its shop and its item with it (${batchRefs.length} tables refer to a batch)`, batchRefs.length >= 4 && loose.length === 0, loose.map((r) => `${r.tbl} (${r.name})`).join(', '));
     } finally {
       await client.end();
     }
