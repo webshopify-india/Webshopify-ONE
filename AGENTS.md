@@ -41,7 +41,7 @@ Plain English for business readers first, engineers second. Keep Tamil business 
 
 ## Work records (Docs/Project/)
 
-Every significant piece of work has a task ID `WSO-NNN` in `Docs/Project/TASKS.md`. Allowed statuses: `BACKLOG`, `READY`, `IN PROGRESS`, `BLOCKED`, `REVIEW`, `COMPLETED`, `REOPENED`, `CANCELLED`.
+Every significant piece of work has a task ID `WSO-NNN` in `Docs/Project/TASKS.md`. Allowed statuses: `BACKLOG`, `READY`, `IN PROGRESS`, `BLOCKED`, `REVIEW`, `COMPLETED`, `REOPENED`, `CANCELLED`. After changing a status run `node scripts/github/sync-tasks.mjs`, so that the project board shows it.
 
 Before significant work: read the task, the relevant milestone in `milestones.json`, the applicable ADRs and the acceptance criteria; set the task to `IN PROGRESS`.
 

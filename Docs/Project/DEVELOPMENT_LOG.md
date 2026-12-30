@@ -4,6 +4,11 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-30 — The tasks are on the project board
+
+- **The owner asked why nothing on the board is done.** It held the 22 milestones and 14 gates only; the tasks lived in `TASKS.md` and were never put there. `node scripts/github/sync-tasks.mjs` now puts every task on the board with its status and is run whenever `TASKS.md` changes. Milestones M02 and M03 stood in Backlog although their first documents are written; they are In progress.
+- **Why no task is "Done".** Finished tasks stand in `REVIEW` until the owner confirms them.
+
 ## 2026-12-30 — No price above the MRP, also where the import file does not say one (WSO-048)
 
 - **The finding behind the task was wrong.** ISS-071 and the report to the owner said that the catalogue takes a selling price above the MRP. It never did for a price that stands beside its MRP. The search that "found" it was cut after twelve lines, and the line with the check came later. The first thing done here was a test on the unchanged code: typed, changed and imported prices were refused, as they should be.
