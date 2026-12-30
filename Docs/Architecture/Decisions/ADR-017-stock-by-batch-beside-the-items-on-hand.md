@@ -64,6 +64,7 @@ Why: with sales put down to the batch that expires first, a batch's figure is th
 | A count | Sets the figure of the part it names: that batch, the stock without a batch, or (no batch named) the whole item |
 | A batch first heard of in the entry | Has to be coming in or being counted (opening stock, a count, an adjustment upwards). Nothing can be thrown away from a batch the records never had |
 | A batch number that exists with other dates | Refused (`BATCH_MISMATCH`): a batch keeps its dates, as with purchases (ADR-015) |
+| An entry decided on a figure that has since changed | The entry may say which figure it was decided on (`expectedOnHand`: of the batch, of the stock without a batch, or of the item, whichever it is about). If the records have moved on, it is refused (`STOCK_CHANGED`) and nothing is written. The write-off on the Expiry page always says so: two people writing off the same batch at the same moment do it once |
 
 "Kept by batch" is a switch on the product (the form, the API, and a column `track_batches` in the import file). It can be turned on at any time; stock already there is then stock without a batch until it is counted by batch.
 

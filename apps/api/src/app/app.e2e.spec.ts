@@ -1163,6 +1163,7 @@ describe.skipIf(!hasDb)('API end to end', () => {
     };
     const adjust = (body: Json, headers = auth) => call('POST', '/inventory/adjustments', { branchId, ...body }, headers);
     const expiry = async (extra = '', headers = auth) => call('GET', `/inventory/expiry?branchId=${branchId}${extra}`, undefined, headers);
+    const curdBatchIdOf = (batchNo: string, view: { json: Json }) => ((view.json['batches'] as Json[]).find((b) => b['batchNo'] === batchNo) as Json)['batchId'] as string;
 
     // ---- a purchase brings the batches; an item kept by batch cannot arrive without one ----
     const supplier = await call('POST', '/purchases/suppliers', { name: 'Aavin Agency', gstin: '33AAAGA1234H1Z5' }, auth);
@@ -1320,6 +1321,19 @@ describe.skipIf(!hasDb)('API end to end', () => {
     const both = await Promise.all([3, 4].map((quantity) => adjust({ variantId: curdVariant, reason: 'opening', quantity, batch: { batchNo: 'C-1', expiryDate: day(2) } })));
     expect(both.map((r) => r.status)).toEqual([201, 201]);
     expect(await split(curdVariant)).toEqual({ onHand: 7, withoutBatch: 0, batches: [['C-1', 7, 'expiring']] });
+    // Two people write off the same batch from the same list at the same moment: it is done once. Each says what
+    // the list showed them, and the second is told the stock has changed instead of taking it down again.
+    expect((await adjust({ variantId: curdVariant, reason: 'opening', quantity: 5, batch: { batchNo: 'C-2', expiryDate: day(-1) } })).status).toBe(201);
+    const c2 = (((await batches(curdVariant)).json['batches'] as Json[]).find((b) => b['batchNo'] === 'C-2') as Json)['batchId'] as string;
+    const seen = await Promise.all([1, 2].map(() => adjust({ variantId: curdVariant, reason: 'wastage', quantity: 5, batchId: c2, expectedOnHand: 5 })));
+    expect(seen.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(seen.find((r) => r.status === 409)?.json).toMatchObject({ code: 'STOCK_CHANGED', onHand: 0, onHandText: '0' });
+    expect(await split(curdVariant)).toEqual({ onHand: 7, withoutBatch: 0, batches: [['C-1', 7, 'expiring']] });
+    // The figure meant is that of the part the entry names: the batch, the stock without one, or the item.
+    expect((await adjust({ variantId: curdVariant, reason: 'wastage', quantity: 1, batchId: curdBatchIdOf('C-1', await batches(curdVariant)), expectedOnHand: 6 })).json).toMatchObject({ code: 'STOCK_CHANGED', onHand: 7 });
+    expect((await adjust({ variantId: dalVariant, reason: 'wastage', quantity: 0.5, expectedOnHand: 19 })).json).toMatchObject({ code: 'STOCK_CHANGED', onHand: 19.5 });
+    expect((await adjust({ variantId: dalVariant, reason: 'wastage', quantity: 0.5, batchId: 'none', expectedOnHand: 14.5 })).json).toMatchObject({ delta: -0.5, onHand: 19 });
+    expect(((await adjust({ variantId: dalVariant, reason: 'wastage', quantity: 0.5, expectedOnHand: 'many' })).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['expectedOnHand']);
     // With negative stock blocked, the same seven cannot be thrown away twice.
     expect((await call('PUT', '/settings/inventory.negative_stock', { value: 'block' }, auth)).status).toBe(200);
     const curdBatchId = (((await batches(curdVariant)).json['batches'] as Json[])[0] as Json)['batchId'] as string;
@@ -1361,7 +1375,7 @@ describe.skipIf(!hasDb)('API end to end', () => {
       );
       expect(itemDrift.rows).toEqual([]);
       const figures = await inOrg((tx) => tx.execute(sql`SELECT count(*)::int AS rows, sum(qty_on_hand)::float AS total FROM inventory.batch_stock`));
-      expect(figures.rows[0]).toEqual({ rows: 8, total: 37 }); // milk 32 in six batches (two of them at zero), dal 5 in one, curd at zero in one
+      expect(figures.rows[0]).toEqual({ rows: 9, total: 37 }); // milk 32 in six batches (two of them at zero), dal 5 in one, curd at zero in two
 
       // The application can raise and lower a figure, never remove one.
       await expect(inOrg((tx) => tx.execute(sql`DELETE FROM inventory.batch_stock WHERE variant_id = ${milkVariant}`))).rejects.toThrow();

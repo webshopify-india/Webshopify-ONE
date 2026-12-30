@@ -473,6 +473,12 @@ export class InventoryService {
    * and a count sets the batch's own figure. `batchId: "none"` means the stock
    * that belongs to no batch. An item the shop keeps by batch needs one of the
    * three on every entry, and a real batch for opening stock.
+   *
+   * `expectedOnHand` is the figure the person was looking at when they decided
+   * (of the batch, of the stock without a batch, or of the item, whichever the
+   * entry is about). When the records have moved on since, the entry is refused
+   * (`STOCK_CHANGED`) instead of being applied to a figure nobody saw: two
+   * people writing off the same expired batch at once do it once.
    */
   async adjust(ctx: TenantContext, body: Record<string, unknown>) {
     await this.permissions.require(ctx, 'inventory.stock.adjust');
@@ -485,6 +491,7 @@ export class InventoryService {
     const costPrice = empty(body['costPrice']) ? null : Number(body['costPrice']);
     const batchIdRaw = empty(body['batchId']) ? null : body['batchId'];
     const arriving = empty(body['batch']) ? null : body['batch'];
+    const expected = empty(body['expectedOnHand']) ? null : Number(body['expectedOnHand']);
     const errors: Array<{ field: string; message: string }> = [];
     if (!UUID.test(branchId)) errors.push({ field: 'branchId', message: 'Branch id (UUID) is required' });
     if (!UUID.test(variantId)) errors.push({ field: 'variantId', message: 'Variant id (UUID) is required' });
@@ -493,6 +500,7 @@ export class InventoryService {
     if (costPrice !== null && (!Number.isFinite(costPrice) || costPrice < 0)) errors.push({ field: 'costPrice', message: 'Rupees, zero or more' });
     if (batchIdRaw !== null && batchIdRaw !== NO_BATCH && !(typeof batchIdRaw === 'string' && UUID.test(batchIdRaw))) errors.push({ field: 'batchId', message: 'A batch id (UUID), or "none" for stock without a batch' });
     if (batchIdRaw !== null && arriving !== null) errors.push({ field: 'batch', message: 'Either batchId or batch, not both' });
+    if (expected !== null && !Number.isFinite(expected)) errors.push({ field: 'expectedOnHand', message: 'A number: the on-hand figure the entry was decided on' });
     const details = arriving === null ? null : this.batchDetails(arriving, costPrice, errors);
     // A batch that is first heard of in this entry has to be coming in or being counted.
     if (details && !(reason === 'opening' || reason === 'count' || (reason === 'adjustment' && quantity > 0))) {
@@ -547,6 +555,10 @@ export class InventoryService {
                 figures.map((f) => Number(f.qty)),
               )
             : onHand;
+
+      if (expected !== null && Number(expected.toFixed(3)) !== Number(partOnHand.toFixed(3))) {
+        throw new ConflictException({ message: 'The stock has changed since this entry was decided on', code: 'STOCK_CHANGED', onHand: partOnHand, onHandText: formatQty(partOnHand, item.decimals) });
+      }
 
       const plan = planAdjustment({ reason: reason as ManualReason, quantity, onHand: partOnHand, decimals: item.decimals });
       if ('error' in plan) {

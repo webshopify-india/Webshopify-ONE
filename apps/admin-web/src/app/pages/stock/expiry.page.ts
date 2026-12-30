@@ -265,12 +265,19 @@ export class ExpiryPage implements OnInit {
         reason: 'wastage',
         quantity: r.onHand,
         batchId: r.batchId,
+        // What this row showed: if someone else has written the batch off meanwhile, it is not done twice.
+        expectedOnHand: r.onHand,
         note: this.note() || undefined,
       });
       this.asking.set(null);
       await this.refresh();
       this.notice.set({ kind: 'success', text: this.t('expiry.writtenOff', { batch: r.batchNo, qty: `${r.onHandText} ${this.unitName(r)}` }) });
     } catch (error) {
+      if (error instanceof ApiError && error.code === 'STOCK_CHANGED') {
+        // The list was out of date: show what is true now, and say why nothing was written.
+        this.asking.set(null);
+        await this.refresh();
+      }
       this.notice.set({ kind: 'error', text: this.messageFor(error) });
     } finally {
       this.busy.set(false);
@@ -281,6 +288,7 @@ export class ExpiryPage implements OnInit {
     if (error instanceof ApiError) {
       if (error.code === 'ACCOUNT_READ_ONLY') return this.t('account.readOnlyAction');
       if (error.code === 'NEGATIVE_STOCK') return this.t('stock.error.negative');
+      if (error.code === 'STOCK_CHANGED') return this.t('expiry.changed');
       if (error.code === 'INVALID_SETTING') return this.t('expiry.alertInvalid');
       if (error.status === 0) return this.t('errors.network');
       if (error.status === 403) return this.t('errors.forbidden');
