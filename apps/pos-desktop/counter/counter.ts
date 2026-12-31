@@ -6,6 +6,7 @@ import type { CounterHello } from '@webshopify-one/contracts';
 import { BillRefused, CounterStore, pullItems, push, PAPER, billTypeFor, isPlain, isWords, oneLine, seal, printPicture, printText, receiptRows, taxAsked, testRows, type BillLineInput, type CounterProduct, type Paper, type Payment, type TaxMode, type Terminal } from '@webshopify-one/pos';
 import { TEST_SHOP, product } from '@webshopify-one/pos/testing';
 import { readAccount, writeAccount, type Account, type Vault } from './account';
+import { Clock } from './clock';
 import { SecondCopy } from './copy';
 import { CloudRefused, cloudAt, isServer, register } from './cloud';
 import type { AccountState, Buyer, JoinResult, CounterBridge, CounterState, Item, Line, ReceiptJob, PrinterChoice, SaveResult, Setup } from './contract';
@@ -69,7 +70,9 @@ const buyerOf = (value: unknown): Buyer | null => {
 const draftOf = (kept: unknown): { lines: Line[]; buyer: Buyer | null } => (Array.isArray(kept) ? { lines: kept as Line[], buyer: null } : ((kept ?? { lines: [], buyer: null }) as { lines: Line[]; buyer: Buyer | null }));
 const textOf = (value: unknown) => (typeof value === 'string' ? value.slice(0, 200) : '');
 const langOf = (value: unknown): Lang => (isLang(value as string) ? (value as Lang) : 'en');
-const todayInIndia = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+/** The PC's clock; `--clock=<milliseconds>` sets it wrong, for tests. */
+const now = () => Date.now() + Number(given('clock') ?? 0);
+const todayInIndia = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(now());
 
 export type Answers = Record<keyof CounterBridge, (...args: unknown[]) => unknown>;
 
@@ -84,14 +87,21 @@ export function openCounter(folder: string, vault: Vault | null = null, askFolde
     const hello = account?.hello ?? null;
     if (account && canOpen(hello)) {
       terminal = terminalOf(hello);
-      return new CounterStore(path.join(folder, `counter-${account.terminalId}.db`), terminal);
+      return new CounterStore(path.join(folder, `counter-${account.terminalId}.db`), terminal, todayInIndia);
     }
     terminal = TRIAL;
-    const trial = new CounterStore(path.join(folder, 'counter.db'), TRIAL);
+    const trial = new CounterStore(path.join(folder, 'counter.db'), TRIAL, todayInIndia);
     if (demo > 0 && trial.productCount() === 0) trial.putProducts((function* () { for (let i = 0; i < demo; i++) yield product(i); })());
     return trial;
   };
   let store = open();
+
+  // ---- the clock ----
+
+  /** The latest moment that has passed: the last bill's, the cloud's when it was last heard, or this one, if a person says that the date is right. */
+  const passes = (moment: number) => store.saveSetting('passed', moment);
+  const clock = new Clock(now, () => Number(store.setting('passed') ?? 0));
+  const wrongDay = () => ['wrong', 'behind'].includes(clock.fault()?.kind ?? '');
 
   // ---- the second copy ----
 
@@ -141,8 +151,11 @@ export function openCounter(folder: string, vault: Vault | null = null, askFolde
       // Until the shop's details have come once, the open store is the trial's: its bills are nobody's and never leave.
       const own = canOpen(account.hello);
       const last = own ? store.lastDone() : null;
+      const asked = now();
       const hello = await cloud.hello(last);
       if (closed) return;
+      clock.heard(hello.now, asked);
+      if (Number.isFinite(Date.parse(hello.now))) passes(Date.parse(hello.now));
       if (last && hello.hasLast === false) store.sendAgain();
       // Bills first: they wait for nothing, and nothing the cashier does is in their way.
       const sent = !own ? { online: true } : await push(store, (events) => cloud.send(events.map(({ key, type, body }) => ({ key, type, body }))), AT_ONCE.bills, AT_ONCE.letters);
@@ -167,7 +180,7 @@ export function openCounter(folder: string, vault: Vault | null = null, askFolde
         terminal.shop = terminalOf(hello).shop;
         store.setRates(hello.rates);
         if (!(await pullItems(store, cloud, quiet))) return;
-        store.saveSetting('upToDate', new Date().toISOString());
+        store.saveSetting('upToDate', new Date(now()).toISOString());
       }
       line = 'ok';
     } catch (error) {
@@ -276,11 +289,16 @@ export function openCounter(folder: string, vault: Vault | null = null, askFolde
   const answers: Answers = {
     join,
     copyTo,
+    dateIsRight: (): void => {
+      // Against the cloud's word a person's does not count.
+      if (clock.fault()?.kind === 'behind') passes(now());
+    },
     refresh: () => syncOnce(),
     state: (): CounterState => {
       const draft = draftOf(store.draft());
       return {
       account: accountState(),
+      clock: clock.fault(),
       counter: `${terminal.branch}${terminal.counter}`,
       roundToRupee: terminal.roundToRupee,
       state: terminal.shop.state,
@@ -306,6 +324,7 @@ export function openCounter(folder: string, vault: Vault | null = null, askFolde
     save: (sentLines, sentPayments, sentBuyer): SaveResult => {
       const buyer = buyerOf(sentBuyer);
       if (account?.removed) return { ok: false, problems: ['REMOVED'] };
+      if (wrongDay()) return { ok: false, problems: ['CLOCK'] };
       // Bills of a shop without address or number would be none.
       if (account && (!canOpen(account.hello) || account.hello.gaps.length > 0)) return { ok: false, problems: ['SHOP_GAPS'] };
       const { state, stateCode } = terminal.shop;
@@ -318,7 +337,8 @@ export function openCounter(folder: string, vault: Vault | null = null, askFolde
         lines.push({ variantId, name: p.name, nameTa: p.nameTa, unit: p.unit, hsnCode: p.hsnCode, qtyMilli, pricePaise: p.pricePaise, mrpPaise: p.mrpPaise, discountPaise: 0, ratePercent, cessPercent });
       }
       try {
-        const saved = store.commit({ type: billTypeFor(terminal.shop.taxMode, lines), billDate: todayInIndia(), lines, payments, recipient: buyer && { ...buyer, state, stateCode } });
+        const saved = store.commit({ type: billTypeFor(terminal.shop.taxMode, lines), billDate: todayInIndia(), lines, payments, recipient: buyer && { ...buyer, state, stateCode } }, new Date(now()));
+        passes(now());
         const message = copy && store.message(saved.id);
         if (message) void copy?.add(message);
         soon();
@@ -344,7 +364,7 @@ export function openCounter(folder: string, vault: Vault | null = null, askFolde
         // The drawer opens for the bill's first receipt, and only when there is cash to put in it.
         const options = { paper: choice.paper, openDrawer: bill.printed === 0 && bill.payments.some((p) => p.mode === 'cash') };
         await to.send(picture instanceof Uint8Array ? printPicture(picture, options) : printText(receiptRows(bill, langOf(lang)), options));
-        store.receiptPrinted(bill.id);
+        store.receiptPrinted(bill.id, new Date(now()));
       });
     },
     setup: async (): Promise<Setup> => ({

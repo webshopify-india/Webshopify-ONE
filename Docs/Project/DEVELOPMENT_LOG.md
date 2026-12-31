@@ -4,6 +4,14 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — No bill with a wrong date (WSO-052, part 5)
+
+- **The clock.** The counter compares its PC with the cloud: minutes to hours off are mentioned, more than a day stops billing until the date is put right. Without a line it knows by its last bill that a PC with an empty battery has gone back in time (ADR-029).
+- **Said before the money is taken:** a wrong date, a removed counter, missing details of the shop.
+- **A counter's secret** lasts a year from its last use (closes ISS-079).
+- **An older fault found on the way:** a purchase bill with goods going back was too wide in Tamil with large amounts. Its scenario had measured too early to see it. Both repaired.
+- WSO-052 is in review: a counter joins its shop, bills its items, and every bill reaches the cloud, the stock and the owner.
+
 ## 2026-12-31 — A counter's PC can be replaced (WSO-052, part 4)
 
 - **Replace PC** on the counters' page: the new PC is a counter of its own (K2 after K1). The old one works until the new one has joined, then it is removed by itself.

@@ -93,6 +93,8 @@ Built since 2026-12-31 for items, prices and rates (WSO-052, ADR-026): instead o
 
 ## 7. Clock rules
 
+Built since 2026-12-31 (WSO-052, ADR-029), and without a line as well: a PC whose date is before its own last bill makes none. Until the counter has PINs, whoever stands there confirms.
+
 - The terminal compares its clock with the server at every sync. Skew under 5 minutes is corrected silently in display only (bill timestamps keep local time; the cloud records `received_at`). Skew between 5 minutes and 24 hours shows a warning to the manager. Skew above 24 hours blocks new bills until a manager confirms the date, because the financial year and GST period depend on it.
 - Each bill stores `bill_date`, `local_created_at`, `terminal_tz_offset` and, after sync, `server_received_at`.
 

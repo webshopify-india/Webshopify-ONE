@@ -1,6 +1,12 @@
 <main>
   <form class="card" (submit)="$event.preventDefault(); joins() ? join() : refresh()" [attr.aria-busy]="busy()">
     <h1>{{ t('shop.title') }}</h1>
+    @if (clock(); as c) {
+      <div class="ws-banner" [class.ws-banner--error]="c.kind !== 'off'" [class.ws-banner--warn]="c.kind === 'off'" data-testid="clock-page">
+        {{ t('clock.' + c.kind, { pc: when(c.pc), known: when(c.known) }) }}
+        @if (c.kind === 'behind') { <p><button type="button" class="ws-btn ws-btn--secondary" [disabled]="busy()" (click)="dateIsRight()">{{ t('clock.right', { pc: when(c.pc) }) }}</button></p> }
+      </div>
+    }
     @if (account(); as a) {
       <dl class="facts" data-testid="account">
         <dt>{{ t('shop.shop') }}</dt><dd><strong>{{ a.shop }}</strong></dd>

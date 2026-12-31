@@ -49,7 +49,7 @@ import { todayInIndia, type Bill, type BillLine } from './purchase.types';
                 <th scope="col">{{ t('products.item') }}</th>
                 <th scope="col" class="is-numeric">{{ t('purchases.qty') }}</th>
                 <th scope="col" class="is-numeric hide-sm">{{ t('purchases.rate') }}</th>
-                <th scope="col" class="is-numeric hide-sm">{{ t('purchases.taxable') }}</th>
+                @if (!returning()) { <th scope="col" class="is-numeric hide-sm">{{ t('purchases.taxable') }}</th> }
                 <th scope="col" class="is-numeric hide-sm">GST</th>
                 <th scope="col" class="is-numeric">{{ t('purchases.lineTotal') }}</th>
                 @if (returning()) { <th scope="col" class="is-numeric">{{ t('returns.qty') }}</th> }
@@ -70,7 +70,7 @@ import { todayInIndia, type Bill, type BillLine } from './purchase.types';
                     @if (l.returnedQty > 0) { <div class="ws-help">{{ t('purchases.returned') }} {{ l.returnedQty }}</div> }
                   </td>
                   <td class="is-numeric num hide-sm">{{ inr(l.unitCost) }}</td>
-                  <td class="is-numeric num hide-sm">{{ inr(l.taxableValue) }}</td>
+                  @if (!returning()) { <td class="is-numeric num hide-sm">{{ inr(l.taxableValue) }}</td> }
                   <td class="is-numeric num hide-sm">{{ l.taxRatePercent }}%</td>
                   <td class="is-numeric num">{{ inr(l.lineTotal) }}</td>
                   @if (returning()) {

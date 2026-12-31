@@ -1,4 +1,5 @@
 import type { CounterGap } from '@webshopify-one/contracts';
+import type { ClockFault } from './clock';
 import type { Lang } from '@webshopify-one/i18n';
 import type { ReceiptRow } from '@webshopify-one/pos/receipt-row';
 import type { BillProblem, Payment } from '@webshopify-one/pos/bill';
@@ -56,6 +57,8 @@ export type JoinResult = 'ok' | 'joined' | 'code' | 'offline' | 'bill' | 'here' 
 export interface CounterState {
   /** Null: no shop's counter, made-up goods. */
   account: AccountState | null;
+  /** What is wrong with the PC's clock; null: nothing worth saying. */
+  clock: ClockFault | null;
   counter: string;
   roundToRupee: boolean;
   /** The State of the shop, by name. */
@@ -69,7 +72,7 @@ export interface CounterState {
   buyer: Buyer | null;
 }
 
-export type SaveResult = { ok: true; id: string; number: string; grandPaise: number; waiting: number } | { ok: false; problems: Array<BillProblem | 'ITEM_GONE' | 'NOT_SAVED' | 'SHOP_GAPS' | 'REMOVED'> };
+export type SaveResult = { ok: true; id: string; number: string; grandPaise: number; waiting: number } | { ok: false; problems: Array<BillProblem | 'ITEM_GONE' | 'NOT_SAVED' | 'SHOP_GAPS' | 'REMOVED' | 'CLOCK'> };
 
 /** A saved bill's receipt. `rows` are there only when the printer cannot write them and the window has to draw them. */
 export interface ReceiptJob {
@@ -105,6 +108,8 @@ export interface CounterBridge {
   join(code: string): Promise<JoinResult>;
   /** Ask the cloud now and not at the next turn. */
   refresh(): Promise<void>;
+  /** A person says that the date of this PC is right although a bill bears a later one. */
+  dateIsRight(): Promise<void>;
   /** Let the person choose the folder for the second copy, in a window of the system. False: none was chosen, or it cannot be written to. */
   copyTo(): Promise<boolean>;
   setup(): Promise<Setup>;
@@ -121,4 +126,4 @@ declare global {
   }
 }
 
-export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save', 'receipt', 'print', 'setup', 'usePrinter', 'testPage', 'printTest', 'join', 'refresh', 'copyTo'] as const satisfies ReadonlyArray<keyof CounterBridge>;
+export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save', 'receipt', 'print', 'setup', 'usePrinter', 'testPage', 'printTest', 'join', 'refresh', 'copyTo', 'dateIsRight'] as const satisfies ReadonlyArray<keyof CounterBridge>;

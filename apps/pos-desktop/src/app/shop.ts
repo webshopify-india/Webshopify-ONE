@@ -1,7 +1,9 @@
 import { DOCUMENT } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, input, output, signal } from '@angular/core';
 import { posDictionaries, translate, type Lang } from '@webshopify-one/i18n';
+import type { ClockFault } from '../../counter/clock';
 import type { AccountState, CounterBridge, JoinResult } from '../../counter/contract';
+import { indianTime } from './time';
 
 /** The shop this counter belongs to: joined with a one-time code, then shown with how up to date it is. */
 @Component({
@@ -21,6 +23,7 @@ export class ShopSetup implements OnInit {
   protected readonly ready = signal(false);
   protected readonly account = signal<AccountState | null>(null);
   protected readonly waiting = signal(0);
+  protected readonly clock = signal<ClockFault | null>(null);
   /** Without a shop, or removed from it: Enter joins one. */
   protected readonly joins = computed(() => this.account()?.removed ?? true);
   protected readonly code = signal('');
@@ -28,7 +31,7 @@ export class ShopSetup implements OnInit {
   protected readonly told = signal<string | null>(null);
 
   protected t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, this.lang(), key, params);
-  protected when = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
+  protected when = indianTime;
 
   async ngOnInit(): Promise<void> {
     await this.look();
@@ -46,6 +49,7 @@ export class ShopSetup implements OnInit {
       const s = await this.counter.state();
       this.account.set(s.account);
       this.waiting.set(s.waiting);
+      this.clock.set(s.clock);
       this.ready.set(true);
     } catch {
       this.told.set('stopped');
@@ -72,6 +76,13 @@ export class ShopSetup implements OnInit {
       if (result !== 'ok') return this.told.set(`shop.join.${result}`);
       await this.look();
       this.focus();
+    });
+  }
+
+  protected dateIsRight(): Promise<void> {
+    return this.during(async () => {
+      await this.counter.dateIsRight();
+      await this.look();
     });
   }
 

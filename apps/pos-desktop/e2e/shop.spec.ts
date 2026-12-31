@@ -25,8 +25,8 @@ test.afterEach(async () => {
 });
 
 const paper = () => path.join(dir, 'paper.bin');
-async function start(lang: Lang, cloud: string): Promise<Page> {
-  app = await _electron.launch({ args: [path.join(root, 'dist/apps/pos-desktop/electron/main.cjs'), `--data=${path.join(dir, 'data')}`, '--demo=100', '--no-sandbox', `--cloud=${cloud}`, '--every=300', `--printer=file:${paper()}`, `--lang=${lang}-IN`], cwd: root });
+async function start(lang: Lang, cloud: string, ...more: string[]): Promise<Page> {
+  app = await _electron.launch({ args: [path.join(root, 'dist/apps/pos-desktop/electron/main.cjs'), `--data=${path.join(dir, 'data')}`, '--demo=100', '--no-sandbox', `--cloud=${cloud}`, '--every=300', `--printer=file:${paper()}`, ...more, `--lang=${lang}-IN`], cwd: root });
   const page = await app.firstWindow();
   await expect(page.getByTestId('test-build')).toBeVisible();
   if ((await page.evaluate(() => document.documentElement.lang)) !== lang) await page.getByRole('button', { name: lang === 'ta' ? 'தமிழ்' : 'English', exact: true }).click();
@@ -46,7 +46,9 @@ const pay = async (page: Page) => {
 
 async function standIn() {
   const cloud = {
-    code: 'ABCD2345', secret: 'the-secret-of-this-counter', up: true, known: true, removed: false, id: '00000000-0000-4000-8000-000000000001', letter: 'K1', key: generateKeyPairSync('x25519'), counterKey: '', gaps: [] as CounterGap[], clock: 1,
+    code: 'ABCD2345', secret: 'the-secret-of-this-counter', up: true, known: true, removed: false,
+    /** By how many milliseconds the cloud's clock is before the PC's; the PC's is the one that is wrong. */
+    ahead: 0, id: '00000000-0000-4000-8000-000000000001', letter: 'K1', key: generateKeyPairSync('x25519'), counterKey: '', gaps: [] as CounterGap[], clock: 1,
     items: new Map<string, { item: CounterItem; changed: number }>(), wrong: [] as string[],
     /** Bills by id, each with how often it came; the answer to the next so many batches is lost on the line. */
     bills: new Map<string, { number: string; times: number; shop: string }>(), lose: 0, refuse: '',
@@ -90,7 +92,7 @@ async function standIn() {
         return say(200, {
           rescueKey: spkiOf(cloud.key.publicKey),
           hasLast: !sent['lastBill'] || cloud.bills.has(sent['lastBill']),
-          terminalId: cloud.id, branchCode: 'KAN', counterCode: cloud.letter, counterName: 'Front', branchName: 'Karur', gaps: cloud.gaps, now: new Date().toISOString(),
+          terminalId: cloud.id, branchCode: 'KAN', counterCode: cloud.letter, counterName: 'Front', branchName: 'Karur', gaps: cloud.gaps, now: new Date(Date.now() + cloud.ahead).toISOString(),
           shop: { name: 'Kannan Stores', nameTa: 'கண்ணன் ஸ்டோர்ஸ்', address: '4, Car Street, Karur 639001', state: 'Tamil Nadu', stateCode: '33', taxMode: 'regular', gstin: '33AAAAA0000A1Z0', fssai: null },
           rates: [{ taxClassCode: 'GST5', ratePercent: 5, cessPercent: 0, effectiveFrom: '2017-07-01', effectiveTo: null }],
         });
@@ -152,8 +154,10 @@ for (const lang of ['ta', 'en'] as const) {
       await keys.press('Escape');
       await keys.type('771\n');
       await expect(page.getByTestId('line')).toHaveCount(1);
-      await pay(page);
+      // Said before the money is taken.
+      await keys.press('F10');
       await expect(page.getByTestId('notice')).toHaveText(t('problem.SHOP_GAPS'));
+      await expect(page.getByTestId('due')).toHaveCount(0);
       await expect(page.getByTestId('line')).toHaveCount(1);
       await keys.press('Delete');
       cloud.gaps = [];
@@ -214,6 +218,97 @@ for (const lang of ['ta', 'en'] as const) {
     }
   });
 }
+
+for (const lang of ['ta', 'en'] as const) {
+  test(`no bill is made with a wrong date: against the cloud's clock, and without a line against the last bill (${lang})`, async () => {
+    test.slow();
+    const t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, lang, key, params);
+    const DAY = 86_400_000;
+    const cloud = await standIn();
+    const day = (ms: number) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric' }).format(ms).replaceAll('/', '-');
+    try {
+      cloud.put(1);
+      let page = await start(lang, cloud.address);
+      const clock = () => page.getByTestId('clock');
+      const scan = async () => {
+        await expect(page.locator('#field')).toBeFocused();
+        await page.keyboard.type('771\n');
+        await expect(page.getByTestId('line')).toHaveCount(1);
+      };
+      const refused = async () => {
+        await page.keyboard.press('F10');
+        await expect(page.getByTestId('notice')).toHaveText(t('problem.CLOCK'));
+        await expect(page.getByTestId('due')).toHaveCount(0);
+      };
+      await page.keyboard.press('F11');
+      await page.locator('#code').fill('ABCD2345');
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('account')).toContainText('KANK1');
+      await page.keyboard.press('Escape');
+      await expect(clock()).toHaveCount(0);
+
+      // Three days ahead of the cloud: said with both dates, and no money is taken.
+      cloud.ahead = -3 * DAY;
+      await expect(clock()).toContainText(day(Date.now() - 3 * DAY), { timeout: 20_000 });
+      await expect(clock()).toContainText(day(Date.now()));
+      if (!process.env['CI']) await page.screenshot({ path: path.join(root, `dist/.playwright/pos-clock-${lang}.png`) });
+      expect(await pastTheEdge(page)).toEqual([]);
+      await scan();
+      await refused();
+      // The counter itself says no as well, whatever the window thinks.
+      expect(await page.evaluate(() => window.counter.save([{ variantId: 'v1', qtyMilli: 1000 }], [{ mode: 'cash', amountPaise: 10_000 }], null))).toEqual({ ok: false, problems: ['CLOCK'] });
+      // Twenty minutes are worth a word and stop nothing.
+      cloud.ahead = -20 * 60_000;
+      await expect(clock()).toHaveClass(/ws-banner--warn/, { timeout: 20_000 });
+      await page.keyboard.press('Escape');
+      await pay(page);
+      await expect(page.getByTestId('notice')).toContainText('000001');
+
+      // An empty battery: the PC wakes up more than a year ago, without a line.
+      await app.close();
+      cloud.up = false;
+      page = await start(lang, cloud.address, `--clock=${-400 * DAY}`);
+      await expect(clock()).toContainText(day(Date.now() - 400 * DAY));
+      await scan();
+      await refused();
+      await page.keyboard.press('Delete');
+      // A person may know better than the counter, but not better than the cloud.
+      await page.keyboard.press('F11');
+      await page.getByTestId('clock-page').getByRole('button').click();
+      await expect(page.getByTestId('clock-page')).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await scan();
+      await pay(page);
+      await expect(page.getByTestId('notice')).toContainText('IKANK1/');
+      cloud.ahead = 0;
+      cloud.up = true;
+      await expect(clock()).toContainText(day(Date.now()), { timeout: 40_000 });
+      await page.keyboard.press('F11');
+      await expect(page.getByTestId('clock-page')).toBeVisible();
+      await expect(page.getByTestId('clock-page').getByRole('button')).toHaveCount(0);
+      // Said all the same, it is not kept: without a line the PC is found out again.
+      await page.evaluate(() => window.counter.dateIsRight());
+      await app.close();
+      cloud.up = false;
+      page = await start(lang, cloud.address, `--clock=${-400 * DAY}`);
+      await expect(clock()).toContainText(day(Date.now() - 400 * DAY));
+    } finally {
+      await cloud.stop();
+    }
+  });
+}
+
+test('a counter that never had a line finds its PC out by its own last bill', async () => {
+  let page = await start('en', 'http://127.0.0.1:9');
+  await page.keyboard.type('8900000000013\n');
+  await expect(page.getByTestId('line')).toHaveCount(1);
+  await expect(page.getByTestId('clock')).toHaveCount(0);
+  await pay(page);
+  await expect(page.getByTestId('notice')).toContainText('ITST1/');
+  await app.close();
+  page = await start('en', 'http://127.0.0.1:9', `--clock=${-400 * 86_400_000}`);
+  await expect(page.getByTestId('clock')).toContainText('there are records up to');
+});
 
 /** The person picks this folder in the window of the system. */
 const pick = (folder: string) => app.evaluate(({ dialog }, f) => void (dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [f] })) as never), folder);
@@ -276,7 +371,7 @@ for (const lang of ['ta', 'en'] as const) {
       page = await start(lang, cloud.address);
       await expect(page.getByTestId('cut-off')).toBeVisible();
       await page.keyboard.type('771\n');
-      await pay(page);
+      await page.keyboard.press('F10');
       await expect(page.getByTestId('notice')).toHaveText(t('problem.REMOVED'));
       await page.keyboard.press('Delete');
       await expect(page.getByTestId('line')).toHaveCount(0);
