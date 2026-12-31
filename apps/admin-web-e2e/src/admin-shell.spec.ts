@@ -2545,6 +2545,103 @@ for (const lang of LANGS) {
         await expect(page.getByTestId('silent')).toContainText('B1 · Front');
         await expect(rows).toHaveCount(2);
 
+        // ---- the kadan book ----
+        await page.getByRole('link', { name: t('nav.customers'), exact: true }).click();
+        await expectPath(page, '/app/customers');
+        await expect(page).toHaveTitle(`${t('nav.customers')} · Webshopify One`);
+        await expect(page.getByText(t('customers.empty'), { exact: true })).toBeVisible();
+        const addCustomer = async (values: Record<string, string>, consents = false) => {
+          await page.goto('/app/customers');
+          await page.getByRole('button', { name: t('customers.add'), exact: true }).click();
+          for (const [key, value] of Object.entries(values)) await page.getByLabel(t(`customers.${key}`), { exact: true }).fill(value);
+          if (consents) await page.getByLabel(t('customers.consent'), { exact: true }).check();
+          await page.getByRole('button', { name: t('customers.save'), exact: true }).click();
+        };
+        const formError = page.getByTestId('customer-form').getByRole('alert');
+        await addCustomer({ name: 'Selvi', phone: '12345' });
+        await expect(page.getByLabel(t('customers.phone'), { exact: true })).toHaveAttribute('aria-invalid', 'true');
+        await expect(page.getByText(t('customers.error.PHONE'), { exact: true })).toBeVisible();
+        await page.getByLabel(t('customers.phone'), { exact: true }).fill('+91 98765 43210');
+        await page.getByLabel(t('customers.nameTa'), { exact: true }).fill('செல்வி');
+        await page.getByLabel(t('customers.limit'), { exact: true }).fill('1000');
+        await page.getByLabel(t('customers.opening'), { exact: true }).fill('1250.50');
+        await page.screenshot({ path: test.info().outputPath(`50a-customer-new-${lang}.png`), fullPage: true });
+        await page.getByRole('button', { name: t('customers.save'), exact: true }).click();
+        const balance = page.getByTestId('balance');
+        await expect(balance).toContainText('₹1,250.50');
+        await expect(balance).toContainText(t('customers.over'));
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText(lang === 'ta' ? 'செல்வி' : 'Selvi');
+        await expect(page.getByTestId('consent')).toHaveText(t('customers.noConsent'));
+        // The reminder is WhatsApp's own link, with the balance, in the customer's language. Nothing is sent from here.
+        const link = new URL((await page.getByTestId('remind').getAttribute('href')) as string);
+        expect([link.origin, link.pathname]).toEqual(['https://wa.me', '/919876543210']);
+        expect(link.searchParams.get('text')).toContain('₹1,250.50');
+        expect(link.searchParams.get('text')).toContain(lang === 'ta' ? 'செல்வி' : 'Selvi');
+        // A payment, and one that is more than what is owed.
+        const receive = async (amount: string) => {
+          await page.getByRole('button', { name: t('customers.receive'), exact: true }).click();
+          await expect(page.getByLabel(t('payment.amount'), { exact: true })).toBeFocused();
+          await page.keyboard.type(amount);
+        };
+        await receive('0');
+        await page.keyboard.press('Enter');
+        await expect(page.getByText(t('customers.error.AMOUNT'), { exact: true })).toBeVisible();
+        await page.getByLabel(t('payment.amount'), { exact: true }).fill('500');
+        await page.getByLabel(t('payment.mode'), { exact: true }).selectOption('upi');
+        await page.keyboard.press('Tab');
+        await page.getByRole('button', { name: t('customers.saveEntry'), exact: true }).dblclick();
+        await expect(balance).toContainText('₹750.50');
+        const entries = page.getByTestId('entry');
+        await expect(entries).toHaveCount(2);
+        await receive('800.50');
+        await expect(page.getByTestId('too-much')).toHaveText(t('customers.becomesAdvance', { amount: '₹50.00' }));
+        await page.getByRole('button', { name: t('common.cancel'), exact: true }).click();
+        await page.getByRole('button', { name: t('customers.adjust'), exact: true }).click();
+        await page.getByLabel(t('payment.amount'), { exact: true }).fill('0.50');
+        await page.getByRole('button', { name: t('customers.saveEntry'), exact: true }).click();
+        await expect(page.getByText(t('customers.error.WORDS'), { exact: true })).toBeVisible();
+        await page.getByLabel(t('customers.why'), { exact: true }).fill('Rounded off');
+        await page.getByRole('button', { name: t('customers.saveEntry'), exact: true }).click();
+        await expect(balance).toContainText('₹750.00');
+        await expect(entries).toHaveCount(3);
+        await expect(entries.nth(1)).toContainText(`${t('customers.type.receipt')} (UPI)`);
+        await expect(entries.nth(2)).toContainText('Rounded off');
+        await expect(page.getByTestId('after')).toHaveText('₹750.00');
+        await page.screenshot({ path: test.info().outputPath(`50b-customer-${lang}.png`), fullPage: true });
+        // On paper: the statement, without the buttons around it.
+        await page.emulateMedia({ media: 'print' });
+        await expect(page.getByRole('button', { name: t('customers.receive'), exact: true })).toBeHidden();
+        await expect(entries.nth(2)).toBeVisible();
+        await page.emulateMedia({ media: null });
+        // On a phone nothing stands past the edge.
+        const wide = page.viewportSize() as { width: number; height: number };
+        await page.setViewportSize({ width: 390, height: 844 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await page.screenshot({ path: test.info().outputPath(`50c-customer-phone-${lang}.png`), fullPage: true });
+        await page.setViewportSize(wide);
+        // The same number again leads to the one who has it. Another one settles, and is forgotten.
+        await addCustomer({ name: 'Somebody', phone: '9876543210' });
+        await expect(formError).toContainText(t('customers.error.taken'));
+        await formError.getByRole('link').click();
+        await expect(balance).toContainText('₹750.00');
+        await addCustomer({ name: 'Mani' }, true);
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText('Mani');
+        await expect(page.getByTestId('remind')).toHaveCount(0);
+        page.once('dialog', (d) => void d.accept());
+        await page.getByText(t('customers.erase'), { exact: true }).click();
+        await page.getByRole('button', { name: t('customers.eraseNow'), exact: true }).click();
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('customers.erased'));
+        await page.getByRole('link', { name: t('nav.customers'), exact: true }).click();
+        const people = page.getByTestId('customer');
+        await expect(people).toHaveCount(1);
+        await expect(page.getByTestId('owing')).toContainText('₹750.00');
+        await page.getByLabel(t('customers.find'), { exact: true }).fill(lang === 'ta' ? 'செ' : 'se');
+        await expect(people).toHaveCount(1);
+        await page.getByLabel(t('customers.find'), { exact: true }).fill('xy');
+        await expect(page.getByText(t('customers.noMatch'), { exact: true })).toBeVisible();
+        await page.getByRole('link', { name: t('nav.dashboard'), exact: true }).first().click();
+        await expect(page.getByTestId('kadan')).toHaveText('₹750.00');
+
         // ---- its PC breaks down: a new one takes its place ----
         await page.getByRole('link', { name: t('nav.terminals'), exact: true }).click();
         // How much a counter may take off is the owner's to say.

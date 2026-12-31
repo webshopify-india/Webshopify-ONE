@@ -120,6 +120,7 @@ As built by WSO-038 (migration `0008_purchases.sql`, ADR-015). Purchase document
 ### crm
 - `customer` (id, org_id, name, name_ta, phone, email, gstin, address jsonb, kadan_limit, consent jsonb, deleted_at, anonymised_at)
 - `kadan_entry` (id, org_id, customer_id, type `sale|receipt|adjustment`, amount, balance_after, ref_type, ref_id, terminal_id, created_at)
+- Built by WSO-058 (migration `0023_customers.sql`, ADR-035) with these differences: no `balance_after`, as a balance is the sum of the entries; the id of a customer and of an entry comes from whoever writes it; `kadan_limit` empty means that none was set; consent is the moment it was given; an erased customer keeps the row without details
 - `reminder` (id, org_id, customer_id, channel, sent_at, template_id, status)
 
 ### ledger

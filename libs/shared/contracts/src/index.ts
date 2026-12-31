@@ -1,3 +1,4 @@
 export * from './lib/account';
 export * from './lib/counter';
 export * from './lib/sales';
+export * from './lib/customers';

@@ -62,6 +62,7 @@ type NoticeTone = 'info' | 'warn' | 'stop';
           <a routerLink="/app" routerLinkActive="is-active" [routerLinkActiveOptions]="{ exact: true }">{{ t('nav.dashboard') }}</a>
           @if (seesBooks()) {
             <a routerLink="/app/bills" routerLinkActive="is-active">{{ t('nav.bills') }}</a>
+            <a routerLink="/app/customers" routerLinkActive="is-active">{{ t('nav.customers') }}</a>
           }
           @if (managesPeople()) {
             <a routerLink="/app/branches" routerLinkActive="is-active">{{ t('nav.branches') }}</a>
@@ -83,7 +84,6 @@ type NoticeTone = 'info' | 'warn' | 'stop';
             <a routerLink="/app/suppliers" routerLinkActive="is-active">{{ t('nav.suppliers') }}</a>
           }
           <a routerLink="/app/subscription" routerLinkActive="is-active">{{ t('nav.subscription') }}</a>
-          <span class="shell__nav-soon" aria-disabled="true">{{ t('nav.customers') }} <small>{{ t('nav.comingSoon') }}</small></span>
           <span class="shell__nav-soon" aria-disabled="true">{{ t('nav.reports') }} <small>{{ t('nav.comingSoon') }}</small></span>
         </nav>
         <main class="shell__main" id="main" tabindex="-1">

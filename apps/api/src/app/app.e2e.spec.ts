@@ -3133,6 +3133,102 @@ describe.skipIf(!hasDb)('API end to end', () => {
     }
   }, 60_000);
 
+  it('keeps the kadan book: what is owed is the sum of its entries, an entry is made once, and a person can be forgotten without the books losing a rupee (ADR-035, WSO-058, AC-CRM-002)', async () => {
+    const alt = String((Number(suffix) + 58) % 100_000_000).padStart(8, '0');
+    const auth = { authorization: `Bearer ${(await signIn(`9${alt}0`)).token}` };
+    const orgId = ((await call('POST', '/organisations', { legalName: 'Kadan Stores', tradeName: 'Kadan Stores', gstScheme: 'unregistered', ownerName: 'Devi' }, auth)).json['organisation'] as Json)['id'] as string;
+    const fields = (r: { json: Json }) => (r.json['errors'] as Json[]).map((e) => [e['field'], e['code']]);
+    const add = (body: Json, headers = auth) => call('POST', '/customers', { id: randomUUID(), ...body }, headers);
+
+    expect(fields(await add({ id: 'x', name: '123', phone: '12345', gstin: 'nope', limit: -1, language: 'fr', openingBalance: '1.005', marketingConsent: 'yes' }))).toEqual([['name', 'WORDS'], ['phone', 'PHONE'], ['gstin', 'GSTIN'], ['limit', 'AMOUNT'], ['language', 'LANGUAGE'], ['marketingConsent', 'CONSENT'], ['id', 'ID'], ['openingBalance', 'AMOUNT']]);
+    expect(fields(await add({}))).toEqual([['name', 'WORDS']]);
+    const selviId = randomUUID();
+    const selviBody = { id: selviId, name: '  Selvi   Raman ', nameTa: 'செல்வி', phone: '+91 98765 43210', address: '4, Car Street', limit: 2_000, openingBalance: 1_250.5, marketingConsent: true };
+    // Two clicks at the same moment are one customer with one opening balance.
+    const [once, twice] = await Promise.all([add(selviBody), add(selviBody)]);
+    expect([once.status, twice.status]).toEqual([201, 201]);
+    for (const r of [once, twice]) expect(r.json).toMatchObject({ id: selviId, name: 'Selvi Raman', phone: '9876543210', limit: 2_000, balance: 1_250.5, marketingConsentAt: expect.any(String), lastPaidOn: null });
+    const taken = await add({ name: 'Other', phone: '09876543210' });
+    expect([taken.status, taken.json['code'], taken.json['customer']]).toEqual([409, 'CUSTOMER_PHONE', { id: selviId, name: 'Selvi Raman' }]);
+    for (let i = 0; i < 40; i++) {
+      const same = { id: randomUUID(), name: 'Twice', phone: `80000000${String(i).padStart(2, '0')}`, openingBalance: 5 };
+      expect((await Promise.all(Array.from({ length: 8 }, () => add(same)))).map((r) => [r.status, r.json['balance']])).toEqual(Array(8).fill([201, 5]));
+    }
+    const mani = (await add({ name: 'Mani 100%' })).json['id'] as string;
+    const find = async (query: string) => ((await call('GET', `/customers?q=${encodeURIComponent(query)}`, undefined, auth)).json['customers'] as Json[]).map((c) => c['name']);
+    expect([await find('se'), await find('செ'), await find('98'), await find('+91 98765'), await find('%'), await find('_'), await find('zz')]).toEqual([['Selvi Raman'], ['Selvi Raman'], ['Selvi Raman'], ['Selvi Raman'], ['Mani 100%'], [], []]);
+
+    // Payments and corrections, two hundred of them in random order: the balance and each line of the statement are their sum.
+    const enter = (id: string, kind: 'receipts' | 'adjustments', body: Json, headers = auth) => call('POST', `/customers/${id}/${kind}`, { id: randomUUID(), ...body }, headers);
+    for (const [body, bad] of [[{ amount: 0 }, 'amount'], [{ amount: -5 }, 'amount'], [{ amount: 1.005 }, 'amount'], [{ amount: 5, date: addDays(todayInIndia(), 1) }, 'date'], [{ amount: 5, mode: 'kadan' }, 'mode'], [{ amount: 5, id: 'x' }, 'id']] as Array<[Json, string]>) expect(fields(await enter(selviId, 'receipts', body)).map(([f]) => f), JSON.stringify(body)).toEqual([bad]);
+    expect(fields(await enter(selviId, 'adjustments', { amount: 5, note: '12' }))).toEqual([['note', 'WORDS']]);
+    let sum = 125_050;
+    const byDay = new Map<string, number>();
+    const all = Array.from({ length: 200 }, (_, i) => ({ paise: 1 + ((i * 7_919) % 30_000), kind: i % 3 === 0 ? ('adjustments' as const) : ('receipts' as const), up: i % 6 === 0, date: addDays(todayInIndia(), -(i % 40)) }));
+    for (let i = 0; i < all.length; i += 10)
+      await Promise.all(all.slice(i, i + 10).map(async (e) => {
+        const signed = e.kind === 'receipts' || !e.up ? -e.paise : e.paise;
+        sum += signed;
+        byDay.set(e.date, (byDay.get(e.date) ?? 0) + signed);
+        const done = await enter(selviId, e.kind, { amount: (e.kind === 'receipts' ? e.paise : signed) / 100, date: e.date, ...(e.kind === 'adjustments' ? { note: 'Written wrongly' } : { mode: 'upi' }) });
+        expect(done.status, JSON.stringify(done.json)).toBe(201);
+      }));
+    expect((await call('GET', `/customers/${selviId}`, undefined, auth)).json['balance']).toBe(sum / 100);
+    const whole = (await call('GET', `/customers/${selviId}/statement`, undefined, auth)).json as unknown as { before: number; after: number; entries: Array<{ amount: number; balance: number; date: string }> };
+    expect([whole.before, whole.after, whole.entries.length]).toEqual([0, sum / 100, 201]);
+    let run = 0;
+    for (const e of whole.entries) expect(Math.round(e.balance * 100)).toBe((run += Math.round(e.amount * 100)));
+    const from = addDays(todayInIndia(), -10);
+    const part = (await call('GET', `/customers/${selviId}/statement?from=${from}&to=${addDays(todayInIndia(), -5)}`, undefined, auth)).json as unknown as typeof whole;
+    const upTo = (day: string) => [...byDay].filter(([d]) => d < day).reduce((n, [, p]) => n + p, 0) / 100;
+    expect([part.before, part.after]).toEqual([upTo(from), upTo(addDays(todayInIndia(), -4))]);
+    for (const wrong of ['?from=x', `?from=${todayInIndia()}&to=${from}`]) expect((await call('GET', `/customers/${selviId}/statement${wrong}`, undefined, auth)).status, wrong).toBe(400);
+
+    // The same payment five times at once is one; its id with another amount is refused and not taken for it.
+    const paid = { id: randomUUID(), amount: 100, mode: 'cash' };
+    expect((await Promise.all(Array.from({ length: 5 }, () => enter(selviId, 'receipts', paid)))).map((r) => [r.status, r.json['balance']])).toEqual(Array(5).fill([201, sum / 100 - 100]));
+    expect((await enter(selviId, 'receipts', { ...paid, amount: 90 })).json['code']).toBe('ENTRY_EXISTS');
+    expect((await enter(mani, 'receipts', paid)).json['code']).toBe('ENTRY_EXISTS');
+    expect((await enter(randomUUID(), 'receipts', { amount: 5 })).status).toBe(404);
+
+    // Who may do what: the manager all but corrections and forgetting, the accountant reads, the cashier and a counter nothing; another shop sees nobody.
+    const person = async (role: string, n: number) => {
+      expect((await call('POST', '/users', { name: role, phone: `9${alt}${n}`, role }, auth)).status).toBe(201);
+      return { authorization: `Bearer ${(await signIn(`9${alt}${n}`)).token}`, 'x-org-id': orgId };
+    };
+    const [manager, accountant, cashier] = [await person('manager', 1), await person('accountant', 2), await person('cashier', 3)];
+    const tries = async (who: Record<string, string>) => [(await call('GET', '/customers', undefined, who)).status, (await add({ name: 'New' }, who)).status, (await enter(mani, 'receipts', { amount: 1 }, who)).status, (await enter(mani, 'adjustments', { amount: 1, note: 'Why not' }, who)).status, (await call('POST', `/customers/${mani}/erase`, {}, who)).status];
+    expect([await tries(manager), await tries(accountant), await tries(cashier)]).toEqual([[200, 201, 201, 403, 403], [200, 403, 403, 403, 403], [403, 403, 403, 403, 403]]);
+    const stranger = { authorization: `Bearer ${(await signIn(`9${alt}5`)).token}` };
+    await call('POST', '/organisations', { legalName: 'Other Kadan', tradeName: 'Other Kadan', gstScheme: 'unregistered', ownerName: 'X' }, stranger);
+    expect((await call('GET', '/customers', undefined, stranger)).json).toMatchObject({ customers: [], owing: { customers: 0, amount: 0 } });
+    for (const url of [`/customers/${selviId}`, `/customers/${selviId}/statement`]) expect((await call('GET', url, undefined, stranger)).status).toBe(404);
+    // The same number is another shop's customer as well.
+    expect((await add({ name: 'Selvi', phone: '9876543210', openingBalance: 5 }, stranger)).status).toBe(201);
+
+    // Consent is taken back as easily as it is given; what is not sent stays.
+    const changed = await call('PATCH', `/customers/${selviId}`, { marketingConsent: false, limit: '' }, auth);
+    expect(changed.json).toMatchObject({ marketingConsentAt: null, limit: null, name: 'Selvi Raman', phone: '9876543210' });
+    // Forgotten only when settled; then no detail is left, not in the log either, and the entries still add up.
+    expect((await call('POST', `/customers/${selviId}/erase`, {}, auth)).json['code']).toBe('NOT_SETTLED');
+    const now = (await call('GET', `/customers/${selviId}`, undefined, auth)).json['balance'] as number;
+    expect((await enter(selviId, 'adjustments', { amount: -now, note: 'Settled between us' })).json['balance']).toBe(0);
+    expect((await call('POST', `/customers/${selviId}/erase`, {}, auth)).json).toMatchObject({ erased: true, name: '', nameTa: null, phone: null, address: null, balance: 0 });
+    expect(await find('se')).toEqual([]);
+    expect([(await enter(selviId, 'receipts', { amount: 5 })).json['code'], (await call('PATCH', `/customers/${selviId}`, { name: 'Selvi' }, auth)).json['code']]).toEqual(['CUSTOMER_ERASED', 'CUSTOMER_ERASED']);
+    expect((await add({ name: 'Selvi again', phone: '9876543210' })).status).toBe(201);
+    const owner = new pg.Client({ connectionString: process.env['DATABASE_OWNER_URL'] });
+    await owner.connect();
+    try {
+      const { rows } = await owner.query(`SELECT string_agg(coalesce(before::text, '') || coalesce(after::text, '') || coalesce(reason, ''), ' ') AS log, count(*)::int AS n FROM core.audit_log WHERE org_id = $1 AND entity = 'customer' AND entity_id = $2`, [orgId, selviId]);
+      expect(rows[0].n).toBeGreaterThan(200);
+      expect(rows[0].log).not.toMatch(/Selvi|செல்வி|98765|Car Street/);
+      await expect(owner.query(`INSERT INTO crm.kadan_entry (org_id, id, customer_id, entry_date, type, amount, mode) VALUES ($1, gen_random_uuid(), $2, now(), 'receipt', 5, 'cash')`, [orgId, mani])).rejects.toThrow(/kadan_entry_sign_ck/);
+    } finally {
+      await owner.end();
+    }
+  }, 60_000);
+
   it('replaces the PC of a counter by a counter of its own, and takes the bills the old one could not send from its second copy, for whoever may bring them (ADR-028, ISS-078, ISS-081)', async () => {
     const alt = String((Number(suffix) + 11) % 100_000_000).padStart(8, '0');
     const shopOf = async (phone: string) => {

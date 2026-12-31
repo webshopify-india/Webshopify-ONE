@@ -87,8 +87,8 @@ IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in t
 
 | ID | Feature | Release | Priority | AC |
 | --- | --- | --- | --- | --- |
-| F-CRM-001 | Customers with phone, GSTIN, address, consent flags | R1 | P0 | AC-CRM-001 |
-| F-CRM-002 | Kadan ledger: entries from bills and receipts, balance, statements | R1 | P0 | AC-CRM-002 |
+| F-CRM-001 | Customers with phone, GSTIN, address, consent flags. Built in WSO-058 but for the counter (ADR-035) | R1 | P0 | AC-CRM-001 |
+| F-CRM-002 | Kadan ledger: entries from bills and receipts, balance, statements. Built in WSO-058 but for bills (ADR-035) | R1 | P0 | AC-CRM-002 |
 | F-CRM-003 | Reminder links and messages (click-to-chat in R1; automated in R4) | R1 | P1 | AC-CRM-003 |
 | F-CRM-004 | Purchase history per customer | R1 | P1 | — |
 | F-CRM-005 | Credit limits with manager override, offline warning | R1 | P0 | AC-CRM-002 |
