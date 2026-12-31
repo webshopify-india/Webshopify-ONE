@@ -8,8 +8,8 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 | --- | --- |
 | Stage | M05 Platform Core and M06 Catalogue and stock are built but for what waits on a decision or hardware. **M07, the billing counter, is well under way** since 2026-12-30, ahead of plan, and M10 has begun with credit notes and the kadan book. M00 discovery continues as it becomes possible |
 | Product home | **Live at `https://one.webshopify.in` since 2026-12-30** (OD-022): introduction, sign-in and the application, as one tile on the company's server behind the main website's Cloudflare Tunnel (OD-008, ADR-013, WSO-030). A visitor starts a 5-day demo or a paid account (OD-023). The pages follow the look of `www.webshopify.in` (OD-027, WSO-031). Checked on the server and from the internet (TEST_LOG). Not open to the public yet: search engines are told not to list it; sign-in codes are passed on by a person until the SMS sender exists (OD-029, ADR-014); legal texts (OD-026) and the opening date (OD-025) are open. Design: `Docs/Architecture/System-Design.md`; operation: `Docs/Operations/Runbooks/Deployment.md` |
-| Live version | `2026.12.31-ec8fe9b` since 2026-12-31: up to returns and kadan (WSO-059). Built and not yet live: buyers with a GSTIN and IGST (WSO-060) and bills on A4 (WSO-061), with migrations 0025 and 0026 |
-| Counter for Windows | A test installer exists and is not published (ADR-030); it is unsigned, so Windows warns. The last one has returns and kadan, not IGST |
+| Live version | `2026.12.31-982524e` since 2026-12-31: up to IGST (WSO-060) and bills on A4 (WSO-061). Built and not yet live: the GST report (WSO-062), no migration |
+| Counter for Windows | A test installer exists and is not published (ADR-030); it is unsigned, so Windows warns. The last one (`982524e`) has everything up to bills on A4 |
 | Next release | 01012027 Foundation: documentation set (plus any M05 scaffold) on `main`, tagged `v01012027`; then 01062027 Retail Alpha |
 | Production development | Authorised early by OD-019 (2026-12-29); G10 recorded as passed; G01–G09 remain review checkpoints |
 | Repository | Public (OD-003) |
@@ -39,6 +39,7 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 | Returns with a credit note | Built, for bills of the same counter | WSO-057, ADR-034 |
 | Kadan at the counter, payments on accounts | Built | WSO-059, ADR-035 |
 | Buyers with a GSTIN, goods to another State (IGST) | Built; one question to the accountant | WSO-060, ADR-036 |
+| GST report: tables of GSTR-1, Excel file, sales register | Built; an accountant has not compared it; no JSON | WSO-062, ADR-038 |
 | Bills on A4, as a PDF and as a link | Built; no real A4 printer tried | WSO-061, ADR-037 |
 | UPI with confirmation from the bank, e-invoices, quick keys, updates by themselves, weighing scale | Not begun | ISS-083, `Docs/Plan/milestones.json` |
 | Seven days without internet, power cuts, speed on a small PC | Partly shown on a Linux PC; the reference PC is missing | WSO-006 |
@@ -63,12 +64,12 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 ## Next steps
 
-Tasks in `TASKS.md` on 2026-12-31: 61 in all; 24 completed (confirmed by the owner on 2026-12-30), 24 delivered and waiting for the owner's review, 1 in progress, 1 ready, 7 blocked on a decision or on hardware, 4 in the backlog.
+Tasks in `TASKS.md` on 2026-12-31: 62 in all; 24 completed (confirmed by the owner on 2026-12-30), 25 delivered and waiting for the owner's review, 1 in progress, 1 ready, 7 blocked on a decision or on hardware, 4 in the backlog.
 
 **For the owner, first of all**
 
 - **Try the counter** on a Windows PC with a receipt printer: it is the largest part that no person has used yet. The installer is handed over by file, not published.
-- **Confirm the tasks in review** (WSO-048 to WSO-061) and the decisions ADR-024 to ADR-037 behind them.
+- **Confirm the tasks in review** (WSO-048 to WSO-062) and the decisions ADR-024 to ADR-038 behind them.
 - **The accountant** (OD-014): questions 9 to 15 in `Docs/Research/Compliance-Requirements.md` §8 decide how receipts and credit notes look.
 - **A code-signing certificate**, so that Windows stops warning of the installer.
 

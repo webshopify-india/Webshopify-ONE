@@ -4,6 +4,14 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — The GST report (WSO-062)
+
+- **Reports** in the menu shows the sales of a month or a quarter in the tables of GSTR-1, and says first what is missing from them.
+- **An Excel file** with eleven sheets: the tables, the numbers used, and a register of every bill and credit note. Written by our own code, no new dependency.
+- **Counter**: the cursor no longer jumps back while the drawer is being counted (ISS-084).
+- Released on the way: `2026.12.31-982524e` with IGST (WSO-060) and bills on A4 (WSO-061), and a test installer of the same state.
+- ADR-038, RC-106, questions 16 to 18 to the accountant.
+
 ## 2026-12-31 — Bills on A4, and as a link (WSO-061)
 
 - **Ctrl + P at the counter** shows the last bill on A4, or another by its number: to a printer, or as a PDF, in Tamil or English, one copy or the three marked ones.

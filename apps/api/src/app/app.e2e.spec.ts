@@ -4,6 +4,7 @@
  * registration and device access, and cross-tenant refusal through the real
  * HTTP layer (Fastify inject). Skipped when no database is configured.
  */
+import { inflateRawSync } from 'node:zlib';
 import cookie from '@fastify/cookie';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
@@ -22,6 +23,18 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fastifyOptions, installRequestHooks } from './observability/fastify-setup';
 
 const hasDb = Boolean(process.env['DATABASE_URL']);
+
+/** The files of a zip, by its own list at the end. */
+function unzipped(file: Buffer): Record<string, string> {
+  const out: Record<string, string> = {}, end = file.length - 22;
+  let at = file.readUInt32LE(end + 16);
+  for (let n = file.readUInt16LE(end + 10); n > 0; n--) {
+    const size = file.readUInt32LE(at + 20), name = file.readUInt16LE(at + 28), local = file.readUInt32LE(at + 42), from = local + 30 + file.readUInt16LE(local + 26);
+    out[file.toString('utf8', at + 46, at + 46 + name)] = inflateRawSync(file.subarray(from, from + size)).toString('utf8');
+    at += 46 + name;
+  }
+  return out;
+}
 
 describe.skipIf(!hasDb)('API end to end', () => {
   let app: NestFastifyApplication;
@@ -3387,6 +3400,86 @@ describe.skipIf(!hasDb)('API end to end', () => {
       expect((await call('POST', `/sales/bills/${idOf(1)}/unshare`, {}, auth)).json).toEqual({ ended: 2 });
       expect((await open(token)).status).toBe(404);
       expect(logLines.join('\n')).not.toContain(token);
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it('gives a month in the tables of GSTR-1, on the page and in an Excel file, without test bills, and says what has not arrived (ADR-038, WSO-062, AC-FIN-002)', async () => {
+    const alt = String((Number(suffix) + 73) % 100_000_000).padStart(8, '0');
+    const auth = { authorization: `Bearer ${(await signIn(`9${alt}0`)).token}` };
+    expect((await call('POST', '/organisations', { legalName: 'Return Stores', tradeName: 'Return Stores', gstScheme: 'regular', gstin: '33AAAAA0000A1Z0', ownerName: 'Devi' }, auth)).status).toBe(201);
+    const branch = (((await call('GET', '/branches', undefined, auth)).json['branches'] as Json[])[0]) as { id: string; invoicePrefix: string };
+    const created = await call('POST', '/terminals', { branchId: branch.id, code: 'K1', name: 'Front' }, auth);
+    const device = { authorization: `Device ${(await call('POST', '/terminals/register', { code: created.json['registrationCode'], devicePublicKey: 'ed25519:test' })).json['deviceToken']}` };
+    const item = async (name: string, tax_class: string, hsn_code: string) => (((await call('POST', '/catalogue/products', { name, selling_price: 118, tax_class, hsn_code }, auth)).json['variant'] as Json)['id'] as string);
+    const oil = await item('Oil', 'GST18', '1512'), rice = await item('Rice', 'NIL', '1006'), milk = await item('Milk', 'EXEMPT', '0401');
+    const room = resolve(__dirname, '../../../../tmp');
+    mkdirSync(room, { recursive: true });
+    const dir = mkdtempSync(join(room, 'api-gst-'));
+    const shop = { name: 'Return Stores', nameTa: null, address: 'x', state: 'Tamil Nadu', stateCode: '33', phone: null, taxMode: 'regular' as const, gstin: '33AAAAA0000A1Z0', fssai: null, hsnDigits: 4 as const };
+    const store = new CounterStore(join(dir, 'counter.db'), { branch: branch.invoicePrefix, counter: 'K1', roundToRupee: true, shop });
+    try {
+      const kerala = { state: 'Kerala', stateCode: '32' };
+      const firm = { name: 'Kochi Traders', address: 'Kochi', ...kerala, gstin: '32AAAFA1234A1ZN' };
+      const line = (variantId: string, hsnCode: string | null, ratePercent: number, qtyMilli: number, unit = 'PCS') => ({ variantId, name: 'x', nameTa: null, unit, hsnCode, qtyMilli, pricePaise: 11_800, mrpPaise: null, discountPaise: 0, ratePercent, cessPercent: 0 });
+      const sell = (lines: ReturnType<typeof line>[], amountPaise: number, over: object = {}) => store.commit({ type: lines.every((l) => l.ratePercent > 0) ? 'I' : lines.some((l) => l.ratePercent > 0) ? 'M' : 'B', billDate: todayInIndia(), lines, payments: [{ mode: 'cash', amountPaise }], recipient: null, ...over });
+      sell([line(oil, '1512', 18, 3_000)], 35_400, { recipient: firm, place: kerala });
+      const mixed = sell([line(oil, '1512', 18, 2_000), line(rice, '1006', 0, 1_500, 'KG'), line(milk, null, 0, 1_000, 'L')], 53_100);
+      sell([line(oil, '1512', 18, 900_000)], 1_06_200_00, { recipient: { name: 'Big Buyer', address: 'Kochi', ...kerala }, place: kerala });
+      store.takeBack({ billId: mixed.id, lines: [{ lineNo: 1, qtyMilli: 1_000 }], mode: 'cash', reason: 'Leaked', restock: false, recipient: { name: 'Mani', address: 'Karur', state: 'Tamil Nadu', stateCode: '33' } }, todayInIndia());
+      sell([line(oil, '1512', 18, 1_000)], 11_800);
+      const waiting = store.waiting();
+      const send = async (messages: unknown[]) => ((await call('POST', '/counter/messages', { messages }, device)).json['answers'] as Array<{ status: string }>).map((a) => a.status);
+      // The second plain invoice of the counter stays behind for now: its number is known to be missing only once a later one is here.
+      const last = waiting[waiting.length - 1];
+      const next = JSON.parse(JSON.stringify(last)) as { key: string; body: Json & { shop: Json } };
+      const id = ulid();
+      expect(await send([...waiting.slice(0, -1), { ...next, key: `${id}:BillCreated:1`, body: { ...next.body, id, number: String(next.body['number']).replace('000003', '000004'), shop: { ...next.body.shop, test: true } } }])).toEqual(['applied', 'applied', 'applied', 'applied', 'applied']);
+
+      const month = todayInIndia().slice(0, 7);
+      const read = async (query = `month=${month}`, headers: Record<string, string> = auth) => call('GET', `/reports/gst?${query}`, undefined, headers);
+      const rows = (r: Json) => Object.fromEntries((r['tables'] as Json[]).map((x) => [x['table'], [x['count'], x['taxableValue'], x['igst'], x['cgst'], x['sgst']]]));
+      const first = (await read()).json;
+      expect(first).toMatchObject({ from: `${month}-01`, gstin: '33AAAAA0000A1Z0', gstins: ['33AAAAA0000A1Z0'], partial: false, outside: 0, files: true, test: { documents: 1, included: false }, bills: { count: 3, amount: 107085 }, notes: { count: 1, amount: 118 }, nil: { nilRated: 177, exempt: 118 }, withoutHsn: 118, refused: 0 });
+      expect(rows(first)).toEqual({ b2b: [1, 300, 54, 0, 0], b2cl: [1, 90000, 16200, 0, 0], b2cs: [1, 100, 0, 9, 9], cdnr: [0, 0, 0, 0, 0], cdnur: [0, 0, 0, 0, 0] });
+      expect((first['hsn'] as Json[]).map((h) => [h['registered'], h['hsnCode'], h['uqc'], h['ratePercent'], h['qty'], h['value'], h['taxableValue']])).toEqual([[true, '1512', 'PCS', 18, 3, 354, 300], [false, null, 'LTR', 0, 1, 118, 118], [false, '1006', 'KGS', 0, 1.5, 177, 177], [false, '1512', 'PCS', 18, 901, 106318, 90100]]);
+      const missing = (r: Json) => (r['series'] as Json[]).reduce((n, s) => n + (s['missing'] as number), 0);
+      expect(missing(first)).toBe(1);
+      // It arrives late, and is in the figures; with the test bill they are others again.
+      expect(await send([last])).toEqual(['applied']);
+      const second = (await read()).json;
+      expect([missing(second), rows(second)['b2cs']]).toEqual([0, [1, 200, 0, 18, 18]]);
+      const withTest = (await read(`month=${month}&test=1`)).json;
+      expect([withTest['test'], rows(withTest)['b2cs']]).toEqual([{ documents: 1, included: true }, [1, 300, 0, 27, 27]]);
+
+      // The Excel file: the same figures, and a line for every document.
+      const excel = await call('POST', `/reports/gst/excel?month=${month}`, {}, auth);
+      expect([excel.status, excel.json['name']]).toEqual([200, `GST-sales-33AAAAA0000A1Z0-${month}.xlsx`]);
+      const parts = unzipped(Buffer.from(String(excel.json['base64']), 'base64'));
+      const cells = (n: number) => [...parts[`xl/worksheets/sheet${n}.xml`].matchAll(/<row [^>]*>(.*?)<\/row>/g)].map((r) => [...r[1].matchAll(/<c [^>]*>(?:<is><t[^>]*>(.*?)<\/t><\/is>|<v>(.*?)<\/v>)<\/c>/g)].map((c) => c[1] ?? c[2]));
+      const names = [...parts['xl/workbook.xml'].matchAll(/<sheet name="([^"]+)"/g)].map((m) => m[1]);
+      expect(names).toEqual(['Summary', 'b2b', 'b2cl', 'b2cs', 'cdnr', 'cdnur', 'exemp', 'hsn(b2b)', 'hsn(b2c)', 'docs', 'Sales register']);
+      expect(cells(2)[2]).toEqual(['32AAAFA1234A1ZN', 'Kochi Traders', expect.stringMatching(/000001$/), todayInIndia().split('-').reverse().join('-'), '354.00', '32-Kerala', 'N', '18', '300.00', '54.00', '0.00', '0.00', '0.00']);
+      const register = cells(11).slice(2);
+      expect(register).toHaveLength(5);
+      expect(register.reduce((n, r) => n + Math.round(Number(r[r.length - 1]) * 100), 0)).toBe(Math.round((second['bills'] as Json)['amount'] as number * 100) - 11_800);
+
+      // Nonsense is refused, a month to come too; who may see it, and who may take it away.
+      for (const wrong of ['month=2026-13', 'month=2999-01', 'month=2026-11&months=3', `month=${month}&months=2`, `month=${month}&gstin=29AAAAA0000A1Z0`]) expect((await read(wrong)).status, wrong).toBe(400);
+      expect((await read('month=2026-10&months=3')).json).toMatchObject({ from: '2026-10-01', to: '2026-12-31' });
+      const { orgId } = (await call('GET', '/organisations/current', undefined, auth)).json['organisation'] ? { orgId: ((await call('GET', '/organisations/current', undefined, auth)).json['organisation'] as Json)['id'] as string } : { orgId: '' };
+      const may: Record<string, number[]> = { manager: [200, 403], accountant: [200, 200], cashier: [403, 403] };
+      for (const [i, role] of Object.keys(may).entries()) {
+        expect((await call('POST', '/users', { name: role, phone: `9${alt}${i + 1}`, role }, auth)).status).toBe(201);
+        const theirs = { authorization: `Bearer ${(await signIn(`9${alt}${i + 1}`)).token}`, 'x-org-id': orgId };
+        expect([(await read(undefined, theirs)).status, (await call('POST', `/reports/gst/excel?month=${month}`, {}, theirs)).status], role).toEqual(may[role]);
+      }
+      const stranger = { authorization: `Bearer ${(await signIn(`9${alt}5`)).token}` };
+      await call('POST', '/organisations', { legalName: 'Other', tradeName: 'Other', gstScheme: 'unregistered', ownerName: 'X' }, stranger);
+      expect((await read(undefined, stranger)).json).toMatchObject({ files: false, gstin: null, bills: { count: 0, amount: 0 }, series: [] });
+      expect([(await call('GET', '/reports/gst')).status, (await read(undefined, device)).status]).toEqual([401, 403]);
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });

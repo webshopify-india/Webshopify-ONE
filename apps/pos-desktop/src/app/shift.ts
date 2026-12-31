@@ -53,7 +53,13 @@ export class ShiftPage implements OnInit {
   }
 
   private focus(selector: string): void {
-    setTimeout(() => this.page.querySelector<HTMLInputElement>(selector)?.focus());
+    const from = this.page.activeElement;
+    setTimeout(() => {
+      // Whoever has gone on to another field meanwhile stays there: Enter belongs to the form they are in.
+      const at = this.page.activeElement;
+      if (at !== from && at?.matches('ws-shift input')) return;
+      this.page.querySelector<HTMLInputElement>(selector)?.focus();
+    });
   }
 
   private async ask(question: () => Promise<ShiftResult>, done: string): Promise<ShiftResult | null> {
