@@ -3307,6 +3307,53 @@ describe.skipIf(!hasDb)('API end to end', () => {
     }
   }, 60_000);
 
+  it('keeps a bill to a business of another State with its GSTIN and IGST, its return too, and refuses one that asks for both taxes (ADR-036, WSO-060, ISS-076, ISS-077)', async () => {
+    const alt = String((Number(suffix) + 60) % 100_000_000).padStart(8, '0');
+    const auth = { authorization: `Bearer ${(await signIn(`9${alt}0`)).token}` };
+    const made = await call('POST', '/organisations', { legalName: 'Border Stores', tradeName: 'Border Stores', gstScheme: 'regular', gstin: '33AAAAA0000A1Z0', ownerName: 'Devi' }, auth);
+    expect(made.status, JSON.stringify(made.json)).toBe(201);
+    const branch = (((await call('GET', '/branches', undefined, auth)).json['branches'] as Json[])[0]) as { id: string; invoicePrefix: string };
+    const created = await call('POST', '/terminals', { branchId: branch.id, code: 'K1', name: 'Front' }, auth);
+    const device = { authorization: `Device ${(await call('POST', '/terminals/register', { code: created.json['registrationCode'], devicePublicKey: 'ed25519:test' })).json['deviceToken']}` };
+    const oil = (((await call('POST', '/catalogue/products', { name: 'Oil', selling_price: 118, tax_class: 'GST18', hsn_code: '1512' }, auth)).json['variant'] as Json)['id'] as string);
+    const send = async (...messages: unknown[]) => ((await call('POST', '/counter/messages', { messages }, device)).json['answers'] as Array<{ status: string; reason?: string }>).map((a) => (a.reason ? `${a.status} ${a.reason}` : a.status));
+    const room = resolve(__dirname, '../../../../tmp');
+    mkdirSync(room, { recursive: true });
+    const dir = mkdtempSync(join(room, 'api-igst-'));
+    const shop = { name: 'Border Stores', nameTa: null, address: 'x', state: 'Tamil Nadu', stateCode: '33', phone: null, taxMode: 'regular' as const, gstin: '33AAAAA0000A1Z0', fssai: null, hsnDigits: 4 as const, test: true };
+    const store = new CounterStore(join(dir, 'counter.db'), { branch: branch.invoicePrefix, counter: 'K1', roundToRupee: true, shop });
+    try {
+      const kerala = { state: 'Kerala', stateCode: '32' };
+      const firm = { name: 'Kochi Traders', address: 'Kochi', ...kerala, gstin: '32AAAFA1234A1ZN' };
+      const lines = [{ variantId: oil, name: 'Oil', nameTa: null, unit: 'PCS', hsnCode: '1512', qtyMilli: 3_000, pricePaise: 11_800, mrpPaise: null, discountPaise: 0, ratePercent: 18, cessPercent: 0 }];
+      const sale = { type: 'I' as const, billDate: todayInIndia(), lines, payments: [{ mode: 'cash' as const, amountPaise: 35_400 }], recipient: firm };
+      const away = store.commit({ ...sale, place: kerala });
+      store.commit(sale);
+      store.takeBack({ billId: away.id, lines: [{ lineNo: 1, qtyMilli: 1_000 }], mode: 'cash', reason: 'Leaked', restock: false, recipient: firm }, todayInIndia());
+      const [first, here, note] = store.waiting();
+      // What asks for both, for IGST within the State, or for a State there is not, is no bill; nor is a GSTIN that is none.
+      const lie = (over: Json, line: Json = {}) => { const id = ulid(); return { key: `${id}:BillCreated:1`, type: 'BillCreated', body: { ...first.body, id, ...over, lines: [{ ...(first.body as { lines: object[] }).lines[0], ...line }] } }; };
+      expect(await send(lie({ cgstPaise: 2_700, sgstPaise: 2_700, igstPaise: 0 }, { cgstPaise: 2_700, sgstPaise: 2_700, igstPaise: 0 }), lie({ place: null }), lie({ place: { state: 'Tamil Nadu', stateCode: '33' } }), lie({ place: { state: 'X', stateCode: '99' } }), lie({ recipient: { ...firm, gstin: 'x' } }))).toEqual(['refused SUM', 'refused SUM', 'refused SUM', 'refused SHAPE', 'refused SHAPE']);
+      expect(await send(first, here, { ...note, key: `${ulid()}:x`, body: note.body }, note)).toEqual(['applied', 'applied', 'refused SHAPE', 'applied']);
+      // A counter of before IGST says nothing of it.
+      const old = JSON.parse(JSON.stringify(here)) as { key: string; body: Json & { lines: Json[] } };
+      const oldId = ulid();
+      for (const x of [old.body, ...old.body.lines]) delete x['igstPaise'];
+      delete old.body['place'];
+      expect(await send({ ...old, key: `${oldId}:BillCreated:1`, body: { ...old.body, id: oldId, number: String(old.body['number']).replace('000002', '000003') } })).toEqual(['applied']);
+
+      const day = (await call('GET', '/sales/bills', undefined, auth)).json as Json & { bills: Json[] };
+      expect(day['totals']).toMatchObject({ bills: 3, taxableValue: 900, tax: 162, returned: { notes: 1, amount: 118, taxableValue: 100, tax: 18 } });
+      const read = async (n: number) => (await call('GET', `/sales/bills/${day.bills.find((b) => String(b['number']).endsWith(`00000${n}`))?.['id']}`, undefined, auth)).json;
+      expect(await read(1)).toMatchObject({ cgst: 0, sgst: 0, igst: 54, placeOfSupply: kerala, recipient: { gstin: '32AAAFA1234A1ZN', stateCode: '32' }, returns: [{ amount: 118 }] });
+      expect(await read(2)).toMatchObject({ cgst: 27, sgst: 27, igst: 0, placeOfSupply: null, recipient: { gstin: '32AAAFA1234A1ZN' } });
+      expect(await read(3)).toMatchObject({ cgst: 27, sgst: 27, igst: 0, placeOfSupply: null });
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
   it('replaces the PC of a counter by a counter of its own, and takes the bills the old one could not send from its second copy, for whoever may bring them (ADR-028, ISS-078, ISS-081)', async () => {
     const alt = String((Number(suffix) + 11) % 100_000_000).padStart(8, '0');
     const shopOf = async (phone: string) => {

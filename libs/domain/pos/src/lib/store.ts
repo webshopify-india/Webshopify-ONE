@@ -1,7 +1,7 @@
 import type { CounterItem, CounterRate } from '@webshopify-one/contracts';
 import { rateOn } from '@webshopify-one/tax';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
-import { billNumber, billProblems, billTotals, documentProblems, financialYear, type BillLine, type BillLineInput, type BillProblem, type BillTotals, type BillType, type Payment, type Recipient, type Shop } from './bill';
+import { billNumber, billProblems, billTotals, documentProblems, financialYear, type BillLine, type BillLineInput, type BillProblem, type BillTotals, type BillType, type Payment, type Place, type Recipient, type Shop } from './bill';
 import { creditOf, returnProblem, type CreditNote, type RefundMode, type ReturnProblem, type ReturnedLine } from './credit';
 import type { BillCustomer, KadanReceipt, NewCustomer } from './kadan';
 import { expectedPaise, type CashMove, type OpenShift, type Person, type ShiftReport } from './shift';
@@ -34,6 +34,8 @@ export interface NewBill {
   lines: BillLineInput[];
   payments: Payment[];
   recipient?: Recipient | null;
+  /** The other State the goods are supplied in: the tax is IGST. */
+  place?: Place | null;
 }
 
 export interface SavedBill extends BillTotals {
@@ -44,6 +46,8 @@ export interface SavedBill extends BillTotals {
   createdAt: string;
   payments: Payment[];
   recipient: Recipient | null;
+  /** Null: supplied in the shop's own State. */
+  place: Place | null;
 }
 
 /** A bill with the shop as it was that day: all a receipt needs, today or in a year. */
@@ -118,9 +122,11 @@ CREATE TABLE IF NOT EXISTS series (type TEXT NOT NULL, fy TEXT NOT NULL, last IN
 CREATE TABLE IF NOT EXISTS shop (id INTEGER PRIMARY KEY, body TEXT NOT NULL UNIQUE) STRICT;
 CREATE TABLE IF NOT EXISTS bill (
   id TEXT PRIMARY KEY, shop_id INTEGER NOT NULL REFERENCES shop (id), recipient TEXT, number TEXT NOT NULL UNIQUE, type TEXT NOT NULL, fy TEXT NOT NULL, sequence INTEGER NOT NULL, bill_date TEXT NOT NULL,
-  created_at TEXT NOT NULL, taxable INTEGER NOT NULL, cgst INTEGER NOT NULL, sgst INTEGER NOT NULL, cess INTEGER NOT NULL, round_off INTEGER NOT NULL, grand INTEGER NOT NULL, shift_id TEXT, customer TEXT,
+  created_at TEXT NOT NULL, taxable INTEGER NOT NULL, cgst INTEGER NOT NULL, sgst INTEGER NOT NULL, cess INTEGER NOT NULL, round_off INTEGER NOT NULL, grand INTEGER NOT NULL, shift_id TEXT, customer TEXT, place TEXT,
   UNIQUE (type, fy, sequence), CHECK (taxable + cgst + sgst + cess + round_off = grand)
 ) STRICT;
+-- Where the bill has a place, its goods went to another State, and the figures in cgst are IGST, those in sgst nothing: a
+-- store made before there was IGST needs no other tables for it.
 CREATE TABLE IF NOT EXISTS bill_line (
   bill_id TEXT NOT NULL REFERENCES bill (id), line_no INTEGER NOT NULL, variant_id TEXT NOT NULL, name TEXT NOT NULL, name_ta TEXT, unit TEXT NOT NULL, hsn TEXT, qty_milli INTEGER NOT NULL, price INTEGER NOT NULL,
   mrp INTEGER, discount INTEGER NOT NULL, rate REAL NOT NULL, cess_rate REAL NOT NULL, taxable INTEGER NOT NULL, cgst INTEGER NOT NULL, sgst INTEGER NOT NULL, cess INTEGER NOT NULL, total INTEGER NOT NULL,
@@ -197,6 +203,7 @@ export class CounterStore {
       if (!(this.db.prepare('PRAGMA table_info(product)').all() as Array<{ name: string }>).some((c) => c.name === 'tax_class')) this.db.exec('ALTER TABLE product ADD COLUMN tax_class TEXT');
       if (!(this.db.prepare('PRAGMA table_info(bill)').all() as Array<{ name: string }>).some((c) => c.name === 'shift_id')) this.db.exec('ALTER TABLE bill ADD COLUMN shift_id TEXT');
       if (!(this.db.prepare('PRAGMA table_info(bill)').all() as Array<{ name: string }>).some((c) => c.name === 'customer')) this.db.exec('ALTER TABLE bill ADD COLUMN customer TEXT');
+      if (!(this.db.prepare('PRAGMA table_info(bill)').all() as Array<{ name: string }>).some((c) => c.name === 'place')) this.db.exec('ALTER TABLE bill ADD COLUMN place TEXT');
       this.db.exec('CREATE INDEX IF NOT EXISTS bill_shift ON bill (shift_id) WHERE shift_id IS NOT NULL');
       return this.shopRow(terminal.shop);
     });
@@ -379,25 +386,26 @@ export class CounterStore {
     const kadan = bill.payments.reduce((n, p) => n + (p.mode === 'kadan' ? p.amountPaise : 0), 0);
     if (kadan > 0 && !customer) throw new Error('kadan is somebody\'s');
     const recipient = bill.recipient ?? null;
-    const problems = [...billProblems(bill.lines, bill.payments, this.terminal.roundToRupee, bill.billDate), ...documentProblems(bill.type, bill.lines, recipient, this.terminal.shop.stateCode)];
+    const place = bill.place ?? null;
+    const problems = [...billProblems(bill.lines, bill.payments, this.terminal.roundToRupee, bill.billDate), ...documentProblems(bill.type, bill.lines, recipient, this.terminal.shop, place)];
     if (problems.length > 0) throw new BillRefused(problems);
-    const totals = billTotals(bill.lines, this.terminal.roundToRupee);
+    const totals = billTotals(bill.lines, this.terminal.roundToRupee, place !== null);
     const fy = financialYear(bill.billDate);
     return this.transaction(() => {
       const { last } = this.sql('INSERT INTO series VALUES (?, ?, 1) ON CONFLICT (type, fy) DO UPDATE SET last = last + 1 RETURNING last').get(bill.type, fy) as { last: number };
       const id = ulid(now.getTime());
       const shiftId = this.openShiftId();
       const number = billNumber(bill.type, this.terminal.branch, this.terminal.counter, fy, last);
-      this.sql('INSERT INTO bill (id, shop_id, recipient, number, type, fy, sequence, bill_date, created_at, taxable, cgst, sgst, cess, round_off, grand, shift_id, customer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
-        id, this.shopId, recipient && JSON.stringify(recipient), number, bill.type, fy, last, bill.billDate, now.toISOString(), totals.taxablePaise, totals.cgstPaise, totals.sgstPaise, totals.cessPaise, totals.roundOffPaise, totals.grandPaise, shiftId, customer && JSON.stringify(customer),
+      this.sql('INSERT INTO bill (id, shop_id, recipient, number, type, fy, sequence, bill_date, created_at, taxable, cgst, sgst, cess, round_off, grand, shift_id, customer, place) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+        id, this.shopId, recipient && JSON.stringify(recipient), number, bill.type, fy, last, bill.billDate, now.toISOString(), totals.taxablePaise, totals.cgstPaise + totals.igstPaise, totals.sgstPaise, totals.cessPaise, totals.roundOffPaise, totals.grandPaise, shiftId, customer && JSON.stringify(customer), place && JSON.stringify(place),
       );
       totals.lines.forEach((l, i) =>
         this.sql('INSERT INTO bill_line VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
-          id, i + 1, l.variantId, l.name, l.nameTa, l.unit, l.hsnCode, l.qtyMilli, l.pricePaise, l.mrpPaise, l.discountPaise, l.ratePercent, l.cessPercent, l.taxablePaise, l.cgstPaise, l.sgstPaise, l.cessPaise, l.totalPaise,
+          id, i + 1, l.variantId, l.name, l.nameTa, l.unit, l.hsnCode, l.qtyMilli, l.pricePaise, l.mrpPaise, l.discountPaise, l.ratePercent, l.cessPercent, l.taxablePaise, l.cgstPaise + l.igstPaise, l.sgstPaise, l.cessPaise, l.totalPaise,
         ),
       );
       bill.payments.forEach((p, i) => this.sql('INSERT INTO bill_payment VALUES (?, ?, ?, ?, ?, ?)').run(id, i + 1, p.mode, p.amountPaise, p.tenderedPaise ?? null, p.unverified ? 1 : 0));
-      const saved: SavedBill = { id, number, type: bill.type, billDate: bill.billDate, createdAt: now.toISOString(), payments: bill.payments, recipient, ...totals };
+      const saved: SavedBill = { id, number, type: bill.type, billDate: bill.billDate, createdAt: now.toISOString(), payments: bill.payments, recipient, place, ...totals };
       this.sql("INSERT INTO outbox (key, type, body) VALUES (?, 'BillCreated', ?)").run(`${id}:BillCreated:1`, JSON.stringify({ ...saved, shop: this.terminal.shop, ...people, ...(shiftId ? { shiftId } : {}), ...(customer ? { customer } : {}) }));
       if (customer && kadan > 0) this.onAccount(`${id}:BillCreated:1`, customer.id, kadan);
       this.sql('DELETE FROM draft').run();
@@ -409,9 +417,10 @@ export class CounterStore {
   bill(id?: string): KeptBill | null {
     const b = (id === undefined ? this.sql('SELECT * FROM bill ORDER BY rowid DESC LIMIT 1').get() : this.sql('SELECT * FROM bill WHERE id = ?').get(id)) as BillRow | undefined;
     if (!b) return null;
+    const inter = b.place !== null;
     const lines = (this.sql('SELECT * FROM bill_line WHERE bill_id = ? ORDER BY line_no').all(b.id) as unknown as LineRow[]).map((l): BillLine => ({
       variantId: l.variant_id, name: l.name, nameTa: l.name_ta, unit: l.unit, hsnCode: l.hsn, qtyMilli: l.qty_milli, pricePaise: l.price, mrpPaise: l.mrp, discountPaise: l.discount,
-      ratePercent: l.rate, cessPercent: l.cess_rate, taxablePaise: l.taxable, cgstPaise: l.cgst, sgstPaise: l.sgst, cessPaise: l.cess, totalPaise: l.total,
+      ratePercent: l.rate, cessPercent: l.cess_rate, taxablePaise: l.taxable, cgstPaise: inter ? 0 : l.cgst, sgstPaise: l.sgst, igstPaise: inter ? l.cgst : 0, cessPaise: l.cess, totalPaise: l.total,
     }));
     const payments = (this.sql('SELECT * FROM bill_payment WHERE bill_id = ? ORDER BY line_no').all(b.id) as unknown as PaymentRow[]).map((p): Payment => ({
       mode: p.mode, amountPaise: p.amount, ...(p.tendered === null ? {} : { tenderedPaise: p.tendered }), ...(p.unverified ? { unverified: true } : {}),
@@ -419,8 +428,8 @@ export class CounterStore {
     const { body } = this.sql('SELECT body FROM shop WHERE id = ?').get(b.shop_id) as { body: string };
     const { n } = this.sql('SELECT count(*) AS n FROM receipt_print WHERE bill_id = ?').get(b.id) as { n: number };
     return {
-      id: b.id, number: b.number, type: b.type, billDate: b.bill_date, createdAt: b.created_at, recipient: b.recipient === null ? null : (JSON.parse(b.recipient) as Recipient), lines, payments,
-      taxablePaise: b.taxable, cgstPaise: b.cgst, sgstPaise: b.sgst, cessPaise: b.cess, roundOffPaise: b.round_off, grandPaise: b.grand, shop: JSON.parse(body) as Shop, printed: n, customer: b.customer === null ? null : (JSON.parse(b.customer) as BillCustomer),
+      id: b.id, number: b.number, type: b.type, billDate: b.bill_date, createdAt: b.created_at, recipient: b.recipient === null ? null : (JSON.parse(b.recipient) as Recipient), place: b.place === null ? null : (JSON.parse(b.place) as Place), lines, payments,
+      taxablePaise: b.taxable, cgstPaise: inter ? 0 : b.cgst, sgstPaise: b.sgst, igstPaise: inter ? b.cgst : 0, cessPaise: b.cess, roundOffPaise: b.round_off, grandPaise: b.grand, shop: JSON.parse(body) as Shop, printed: n, customer: b.customer === null ? null : (JSON.parse(b.customer) as BillCustomer),
     };
   }
 
@@ -464,7 +473,7 @@ export class CounterStore {
       const shiftId = this.openShiftId();
       const note: CreditNote = {
         id, number: billNumber('C', this.terminal.branch, this.terminal.counter, fy, last), type: 'C', billDate: date, createdAt: now.toISOString(), against: { id: bill.id, number: bill.number, billDate: bill.billDate },
-        mode: r.mode, reason: r.reason, restock: r.restock, recipient: r.recipient, ...totals,
+        mode: r.mode, reason: r.reason, restock: r.restock, recipient: r.recipient, place: bill.place, ...totals,
       };
       this.sql('INSERT INTO credit_note VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, bill.id, this.shopId, note.number, fy, last, note.grandPaise, note.mode, shiftId, JSON.stringify(note));
       for (const l of note.lines) this.sql('INSERT INTO credit_line VALUES (?, ?, ?)').run(id, l.lineNo, l.qtyMilli);
@@ -687,7 +696,7 @@ interface MessageRow {
 const messageOf = (r: MessageRow) => ({ ...r, body: JSON.parse(r.body) as unknown }) as OutboxEvent;
 interface BillRow {
   id: string; shop_id: number; recipient: string | null; number: string; type: BillType; bill_date: string; created_at: string;
-  taxable: number; cgst: number; sgst: number; cess: number; round_off: number; grand: number; customer: string | null;
+  taxable: number; cgst: number; sgst: number; cess: number; round_off: number; grand: number; customer: string | null; place: string | null;
 }
 interface LineRow {
   variant_id: string; name: string; name_ta: string | null; unit: string; hsn: string | null; qty_milli: number; price: number; mrp: number | null; discount: number; rate: number; cess_rate: number;

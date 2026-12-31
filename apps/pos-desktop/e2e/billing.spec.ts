@@ -387,24 +387,28 @@ for (const lang of ['ta', 'en'] as const) {
     await expect(page.getByTestId('line')).toContainText('500');
     // F7, not F10: the way to pay that was asked for is the one that comes after the buyer.
     await page.keyboard.press('F7');
-    await expect(label()).toHaveText(t('buyer.name'));
+    await expect(label()).toHaveText(t('buyer.who'));
     await expect(notice()).toHaveText(t('problem.RECIPIENT'));
     await expect(page.getByTestId('due')).toHaveCount(0);
     // Out again: nothing is taken and nothing saved. Then a barcode, which is nobody's name.
     await page.keyboard.press('Escape');
     await expect(label()).toContainText(t('findShort'));
     await page.keyboard.press('F7');
-    await expect(label()).toHaveText(t('buyer.name'));
+    await expect(label()).toHaveText(t('buyer.who'));
     await send(code(15));
     await expect(notice()).toHaveText(t('buyer.wrong'));
     await page.locator('#field').fill('');
     const [name, address] = lang === 'ta' ? ['முருகன்', '12, காந்தி தெரு, மதுரை'] : ['K. Murugan', '12, Gandhi Street, Madurai'];
     await send(name);
-    await expect(label()).toHaveText(t('buyer.address', { state: 'Tamil Nadu' }));
+    await expect(label()).toHaveText(t('buyer.address'));
+    await send(address);
+    // The State of the address is the shop's own unless another is typed.
+    await expect(label()).toHaveText(t('buyer.state'));
+    await expect(page.locator('#field')).toHaveValue('Tamil Nadu');
     await expect(page.getByTestId('buyer-hint')).toContainText('IGST');
     await capture(page, `buyer-${lang}`);
     expect(await pastTheEdge(page)).toEqual([]);
-    await send(address);
+    await page.keyboard.press('Enter');
     await expect(page.getByTestId('due')).toBeVisible();
     await expect(page.getByRole('button', { name: 'UPI' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('buyer')).toContainText(`${name} ${address}, Tamil Nadu`);
@@ -420,6 +424,8 @@ for (const lang of ['ta', 'en'] as const) {
     await page.keyboard.press('Enter');
     await expect(page.locator('#field')).toHaveValue(address);
     await page.locator('#field').fill(`${address} 625001`);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#field')).toHaveValue('Tamil Nadu');
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('buyer')).toContainText('625001');
     await page.keyboard.press('F10');
@@ -525,8 +531,11 @@ for (const lang of ['ta', 'en'] as const) {
     await expect(lines()).toHaveCount(2);
     await page.keyboard.press('F4');
     await page.keyboard.type('Selvi\n');
-    await expect(page.locator('label[for=field]')).toHaveText(t('buyer.address', { state: 'Tamil Nadu' }));
+    await expect(page.locator('label[for=field]')).toHaveText(t('buyer.address'));
     await page.keyboard.type('Karur\n');
+    await expect(page.locator('label[for=field]')).toHaveText(t('buyer.state'));
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('buyer')).toContainText('Selvi');
     await page.keyboard.press('Shift+F3');
     await page.keyboard.type('5%\n');
     await expect(page.getByTestId('off-all')).toBeVisible();
@@ -584,10 +593,12 @@ test('a small bill may name its buyer too, who can be taken off and does not sta
     await page.keyboard.type(`${code(13)}\n`);
     await expect(page.getByTestId('line')).toHaveCount(1);
     await page.keyboard.press('F4');
-    await expect(page.locator('label[for=field]')).toHaveText("Buyer's name");
+    await expect(page.locator('label[for=field]')).toHaveText("Buyer's GSTIN or name");
     await page.keyboard.type('Selvi\n');
-    await expect(page.locator('label[for=field]')).toHaveText('Address in Tamil Nadu');
+    await expect(page.locator('label[for=field]')).toHaveText("Buyer's address");
     await page.keyboard.type('Karur\n');
+    await expect(page.locator('label[for=field]')).toHaveText('Which State is this address in?');
+    await page.keyboard.press('Enter');
     await expect(buyer).toContainText('Selvi Karur, Tamil Nadu');
   };
   await name();
@@ -607,6 +618,72 @@ test('a small bill may name its buyer too, who can be taken off and does not sta
   await expect(page.getByTestId('line')).toHaveCount(1);
   await expect(buyer).toHaveCount(0);
 });
+
+for (const lang of ['ta', 'en'] as const) {
+  test(`a business of another State: GSTIN, IGST, the State the goods go to; and one that takes them along here (${lang})`, async () => {
+    const t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, lang, key, params);
+    const paper = path.join(dir, 'paper.bin');
+    const page = await start(lang, `--printer=file:${paper}`);
+    const keys = page.keyboard;
+    const label = page.locator('label[for=field]');
+    const notice = page.getByTestId('notice');
+    const tax = page.getByTestId('tax');
+    await keys.type(`${code(2)}\n`);
+    await expect(label).toContainText(t('unit.KG')).catch(() => undefined);
+    if (await page.getByTestId('line').count() === 0) await keys.type('1\n');
+    await expect(page.getByTestId('line')).toHaveCount(1);
+    await expect(tax).toContainText('CGST + SGST');
+    const total = await page.getByTestId('total').textContent();
+    await keys.press('F4');
+    await expect(label).toHaveText(t('buyer.who'));
+    // One sign short; then two signs that changed places, which is asked again and could be taken; then the right one, in small letters.
+    await keys.type('32AAAFA1234A1Z\n');
+    await expect(notice).toHaveText(t('buyer.gstinWrong'));
+    await page.locator('#field').fill('32AAAFA1243A1ZN');
+    await keys.press('Enter');
+    await expect(notice).toHaveText(t('buyer.gstinDoubt'));
+    await page.locator('#field').fill(KERALA_FIRM.toLowerCase());
+    await keys.press('Enter');
+    await expect(label).toHaveText(t('buyer.name'));
+    await keys.type('Kochi Traders\n');
+    await expect(label).toHaveText(t('buyer.address'));
+    await keys.type('1, Market Road, Kochi\n');
+    await expect(label).toHaveText(t('buyer.goes'));
+    await expect(page.locator('#field')).toHaveValue('Kerala');
+    await page.locator('#field').fill('ma');
+    await keys.press('Enter');
+    await expect(notice).toHaveText(t('buyer.stateWrong'));
+    await page.locator('#field').fill('ker');
+    await expect(page.getByTestId('buyer-hint')).toContainText('Kerala (32)');
+    await keys.press('Enter');
+    await expect(page.getByTestId('buyer')).toContainText(`GSTIN ${KERALA_FIRM}`);
+    await expect(tax).toContainText('IGST');
+    await expect(tax).not.toContainText('CGST');
+    await expect(page.getByTestId('total')).toHaveText(total as string);
+    await capture(page, `igst-${lang}`);
+    expect(await pastTheEdge(page)).toEqual([]);
+    await keys.press('F10');
+    await expect(page.getByTestId('due')).toBeVisible();
+    await keys.press('F10');
+    await expect(notice).toContainText('/000001');
+    if (lang === 'en') await expect.poll(() => readPrinter(receipts(paper), 48).lines.map((l) => l.text).join(' ').replace(/\s+/g, ' ')).toMatch(/Buyer: Kochi Traders.*GSTIN: 32AAAFA1234A1ZN.*Place of supply: Kerala \(32\).*IGST 18%/);
+    // The next bill is within the State again; and the same business taking its goods along here pays CGST and SGST.
+    await keys.type(`${code(2)}\n`);
+    if (await page.getByTestId('line').count() === 0) await keys.type('1\n');
+    await expect(page.getByTestId('line')).toHaveCount(1);
+    await expect(tax).toContainText('CGST + SGST');
+    const saved = await page.evaluate(async (gstin) => {
+      const line = [{ variantId: 'V0000002', qtyMilli: 1000 }];
+      const grand = (await window.counter.held().then(() => window.counter.state())).draft[0].item.pricePaise;
+      const buyer = { name: 'Kochi Traders', address: 'Kochi', gstin };
+      const pay = [{ mode: 'cash' as const, amountPaise: Math.round(grand / 100) * 100 }];
+      return [await window.counter.save(line, pay, buyer, null).then((x) => x.ok), await window.counter.save(line, pay, { ...buyer, gstin: 'x' }, null).catch(() => 'refused'), await window.counter.save(line, pay, { ...buyer, stateCode: '99' }, null).catch(() => 'refused')];
+    }, KERALA_FIRM);
+    expect(saved).toEqual([true, 'refused', 'refused']);
+  });
+}
+/** The form and last sign of a GSTIN, of nobody known. */
+const KERALA_FIRM = '32AAAFA1234A1ZN';
 
 /** A stand-in for a printer on the network: each receipt it was sent. */
 async function networkPrinter() {

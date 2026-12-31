@@ -4,6 +4,14 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — Businesses and other States (WSO-060)
+
+- **F4 takes a GSTIN or a name**, then the address and the State. A GSTIN with a slip in it is asked again.
+- **Goods to another State bear IGST** in place of CGST and SGST, on the bill, the receipt, a return and the owner's pages. The price stays the same.
+- **Only shops that may**: under composition and without registration the counter does not sell to another State.
+- **HSN codes** are needed for every taxed item when the buyer has a GSTIN; the counter names the item that has none.
+- Union territories print UTGST. Migration 0025. Law: RC-104, RC-105; ADR-036. Open: e-invoices (ISS-083), and a question to the accountant (15).
+
 ## 2026-12-31 — Kadan at the counter (WSO-059)
 
 - **Shift + F8** puts a bill, whole or in part, on a customer's account; on an empty screen it takes a payment, with a numbered receipt. Both work without internet.

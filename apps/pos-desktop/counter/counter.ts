@@ -1,9 +1,10 @@
 import { createPrivateKey, generateKeyPairSync, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
+import { isGstin, stateName } from '@webshopify-one/tax';
 import { isLang, type Lang } from '@webshopify-one/i18n';
 import type { CounterCustomers, CounterHello, CounterPerson } from '@webshopify-one/contracts';
-import { BillRefused, CounterStore, ReturnRefused, billTotals, discounted, pullItems, push, tooMuchOff, overLimit, type KadanCustomer, PAPER, billTypeFor, isPlain, isWords, oneLine, seal, printPicture, printText, receiptRows, taxAsked, testRows, type BillLineInput, type Off, type CounterProduct, type Paper, type Payment, type TaxMode, type Terminal } from '@webshopify-one/pos';
+import { BillRefused, CounterStore, ReturnRefused, billTotals, discounted, pullItems, push, tooMuchOff, overLimit, type KadanCustomer, PAPER, billTypeFor, isPlain, isWords, oneLine, seal, printPicture, printText, receiptRows, taxAsked, testRows, type BillLineInput, type Off, type CounterProduct, type Paper, type Payment, type Place, type Recipient, type TaxMode, type Terminal } from '@webshopify-one/pos';
 import { TEST_SHOP, product } from '@webshopify-one/pos/testing';
 import { readAccount, writeAccount, type Account, type Vault } from './account';
 import { Clock } from './clock';
@@ -71,9 +72,11 @@ const paymentsOf = (value: unknown): Payment[] => {
 };
 const buyerOf = (value: unknown): Buyer | null => {
   if (value === null || value === undefined) return null;
-  const { name, address } = value as Partial<Buyer>;
+  const { name, address, gstin, stateCode } = value as Partial<Buyer>;
   if (typeof name !== 'string' || typeof address !== 'string') throw new Error('not a buyer');
-  const buyer = { name: oneLine(name), address: oneLine(address) };
+  if (gstin && !isGstin(gstin)) throw new Error('not a GSTIN');
+  if (stateCode && stateName(stateCode) === null) throw new Error('not a State');
+  const buyer: Buyer = { name: oneLine(name), address: oneLine(address), ...(gstin ? { gstin } : {}), ...(stateCode ? { stateCode } : {}) };
   if (!isWords(buyer.name) || !isWords(buyer.address)) throw new Error('not a buyer');
   return buyer;
 };
@@ -408,6 +411,15 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
     if (account && (!canOpen(account.hello) || account.hello.gaps.length > 0)) return 'SHOP_GAPS' as const;
     return account?.hello?.shiftRequired && !store.shift() ? ('NO_SHIFT' as const) : null;
   };
+  /** Who is on the bill, and the other State the goods go to, if they do. */
+  const supplyTo = (buyer: Buyer | null): { recipient: Recipient | null; place: Place | null } => {
+    if (!buyer) return { recipient: null, place: null };
+    const { shop } = terminal;
+    const to = buyer.stateCode ?? shop.stateCode;
+    const lives = buyer.gstin ? buyer.gstin.slice(0, 2) : to;
+    const named = (code: string) => ({ state: code === shop.stateCode ? shop.state : (stateName(code) ?? ''), stateCode: code });
+    return { recipient: { name: buyer.name, address: buyer.address, ...named(lives), ...(buyer.gstin ? { gstin: buyer.gstin } : {}) }, place: to === shop.stateCode ? null : named(to) };
+  };
   const by = () => who && { id: who.id, name: who.name };
   /** What keeps a bill from being made keeps the drawer's book from being written as well. */
   const shiftStands = (): ShiftResult | null => (locked() ? { ok: false, problem: 'LOCKED' } : wrongDay() ? { ok: false, problem: 'CLOCK' } : null);
@@ -497,10 +509,12 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
         if (locked()) return { ok: false, problem: 'LOCKED' };
         approvedBy = { id: person.id, name: person.name };
       }
+      // The buyer as the bill has them, registration and State included; only name and address may be written anew.
       const { state, stateCode } = terminal.shop;
+      const named = store.bill(r.billId)?.recipient ?? { state, stateCode };
       const maker = by();
       try {
-        const note = store.takeBack({ ...r, recipient: r.buyer && { ...r.buyer, state, stateCode } }, todayInIndia(), new Date(now()), { ...(maker ? { by: maker } : {}), ...(approvedBy ? { approvedBy } : {}) });
+        const note = store.takeBack({ ...r, recipient: r.buyer && { ...named, name: r.buyer.name, address: r.buyer.address } }, todayInIndia(), new Date(now()), { ...(maker ? { by: maker } : {}), ...(approvedBy ? { approvedBy } : {}) });
         passes(now());
         const message = copy && store.message(note.id, 'CreditNoteCreated');
         if (message) void copy?.add(message);
@@ -572,6 +586,8 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
       counter: `${terminal.branch}${terminal.counter}`,
       roundToRupee: terminal.roundToRupee,
       state: terminal.shop.state,
+      stateCode: terminal.shop.stateCode,
+      taxMode: terminal.shop.taxMode,
       discountPercent: discountPercent(),
       held: store.heldCount(),
       allowedPercent: draft.allowed?.percent ?? 0,
@@ -623,7 +639,7 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
       const buyer = buyerOf(sentBuyer);
       const stands = billStands();
       if (stands) return { ok: false, problems: [stands] };
-      const { state, stateCode } = terminal.shop;
+      const { recipient, place } = supplyTo(buyer);
       const whole = wholeOf(sentWhole);
       const payments = paymentsOf(sentPayments);
       const priced = pricesOf(linesOf(sentLines));
@@ -641,7 +657,7 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
       const kadanBy = beyondLimit && kadanAllowed?.customerId === customer?.id && (kadanAllowed?.owedPaise ?? 0) >= owedPaise ? kadanAllowed?.by : undefined;
       if (beyondLimit && !kadanBy && (people.some(mayApprove) || over !== true)) return { ok: false, problems: ['KADAN_LIMIT'] };
       try {
-        const saved = store.commit({ type: billTypeFor(terminal.shop.taxMode, lines), billDate: todayInIndia(), lines, payments, recipient: buyer && { ...buyer, state, stateCode } }, new Date(now()), { ...(who ? { by: { id: who.id, name: who.name } } : {}), ...(allowed ? { approvedBy: allowed.by } : kadanBy ? { approvedBy: kadanBy } : {}) }, customer && kadan > 0 ? { id: customer.id, name: customer.name, nameTa: customer.nameTa, owedPaise } : null);
+        const saved = store.commit({ type: billTypeFor(terminal.shop.taxMode, lines), billDate: todayInIndia(), lines, payments, recipient, place }, new Date(now()), { ...(who ? { by: { id: who.id, name: who.name } } : {}), ...(allowed ? { approvedBy: allowed.by } : kadanBy ? { approvedBy: kadanBy } : {}) }, customer && kadan > 0 ? { id: customer.id, name: customer.name, nameTa: customer.nameTa, owedPaise } : null);
         kadanAllowed = null;
         passes(now());
         const message = copy && store.message(saved.id);

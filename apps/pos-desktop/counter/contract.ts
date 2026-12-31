@@ -2,7 +2,7 @@ import type { CounterGap, CounterPerson } from '@webshopify-one/contracts';
 import type { ClockFault } from './clock';
 import type { Lang } from '@webshopify-one/i18n';
 import type { ReceiptRow } from '@webshopify-one/pos/receipt-row';
-import type { BillLine, BillProblem, Off, Payment } from '@webshopify-one/pos/bill';
+import type { BillLine, BillProblem, Off, Payment, TaxMode } from '@webshopify-one/pos/bill';
 import type { KadanCustomer, KadanProblem, KadanReceipt } from '@webshopify-one/pos/kadan';
 import type { RefundMode, ReturnProblem, ReturnedLine } from '@webshopify-one/pos/credit';
 import type { OpenShift, ShiftReport } from '@webshopify-one/pos/shift';
@@ -50,10 +50,14 @@ export interface PinResult {
   until: string | null;
 }
 
-/** Who buys, where the bill says so. The State is the shop's own: the counter bills no other yet. */
+/** Who buys, where the bill says so. */
 export interface Buyer {
   name: string;
   address: string;
+  /** Of a buyer registered under GST. */
+  gstin?: string | null;
+  /** The State the goods go to, by code; none: the shop's own. Without a GSTIN it is the State of the address. */
+  stateCode?: string | null;
 }
 
 /** The shop this counter belongs to. */
@@ -86,8 +90,11 @@ export interface CounterState {
   clock: ClockFault | null;
   counter: string;
   roundToRupee: boolean;
-  /** The State of the shop, by name. */
+  /** The State of the shop, by name and code. */
   state: string;
+  stateCode: string;
+  /** Only a regular taxpayer may supply another State. */
+  taxMode: TaxMode;
   /** Is there a printer to send receipts to? */
   printer: boolean;
   /** Bills saved here and not yet in the cloud. */

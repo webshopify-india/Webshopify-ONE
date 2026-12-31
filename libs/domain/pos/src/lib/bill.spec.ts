@@ -3,6 +3,8 @@ import { billNumber, billProblems, billTotals, billTypeFor, discounted, tooMuchO
 
 const line = (over: Partial<BillLineInput> = {}): BillLineInput => ({ variantId: 'V1', name: 'Soap', nameTa: null, unit: 'PCS', hsnCode: '3401', qtyMilli: 1000, pricePaise: 10_500, mrpPaise: 10_500, discountPaise: 0, ratePercent: 5, cessPercent: 0, ...over });
 
+const HOME = { stateCode: '33', taxMode: 'regular' } as const;
+
 describe('a line from its tax-inclusive price', () => {
   it('gives the tax inside the price', () => {
     // 105.00 at 5%: 100.00 and twice 2.50.
@@ -62,22 +64,48 @@ describe('the document the law asks for', () => {
   });
   it('asks for no tax where none may be collected, and refuses such a document that shows it', () => {
     expect([taxAsked('composition', line()).ratePercent, taxAsked('unregistered', line({ cessPercent: 5 })).cessPercent, taxAsked('regular', line()).ratePercent]).toEqual([0, 0, 5]);
-    expect((['I', 'M', 'B', 'S'] as const).map((type) => documentProblems(type, [line()], null, '33'))).toEqual([[], [], ['TAX'], ['TAX']]);
+    expect((['I', 'M', 'B', 'S'] as const).map((type) => documentProblems(type, [line()], null, HOME))).toEqual([[], [], ['TAX'], ['TAX']]);
   });
   it('names the buyer from fifty thousand rupees of taxable value on, not counting goods without tax', () => {
     const costing = (pricePaise: number) => line({ pricePaise, mrpPaise: null });
     const buyer = { name: 'A', address: 'B', state: 'Tamil Nadu', stateCode: '33' };
     // 52,500.00 at 5% is a value of 50,000.00.
-    expect(documentProblems('I', [costing(5_250_000)], null, '33')).toEqual(['RECIPIENT']);
-    expect(documentProblems('I', [costing(5_249_998)], null, '33')).toEqual([]);
-    expect(documentProblems('I', [costing(5_250_000)], buyer, '33')).toEqual([]);
-    expect(documentProblems('I', [costing(5_250_000)], { ...buyer, address: ' ' }, '33')).toEqual(['RECIPIENT']);
-    expect(documentProblems('M', [costing(5_249_998), { ...free, pricePaise: 9_000_000, mrpPaise: null }], null, '33')).toEqual([]);
+    expect(documentProblems('I', [costing(5_250_000)], null, HOME)).toEqual(['RECIPIENT']);
+    expect(documentProblems('I', [costing(5_249_998)], null, HOME)).toEqual([]);
+    expect(documentProblems('I', [costing(5_250_000)], buyer, HOME)).toEqual([]);
+    expect(documentProblems('I', [costing(5_250_000)], { ...buyer, address: ' ' }, HOME)).toEqual(['RECIPIENT']);
+    expect(documentProblems('M', [costing(5_249_998), { ...free, pricePaise: 9_000_000, mrpPaise: null }], null, HOME)).toEqual([]);
   });
-  it('bills no buyer of another State: the tax would be IGST (IGST Act, section 10(1)(ca)), however small the bill', () => {
+  it('asks IGST for goods to another State: the same price, one tax and not two, and the parts add up', () => {
+    expect(priceBillLine(line({ pricePaise: 11_800, mrpPaise: null, ratePercent: 18, cessPercent: 0 }), true)).toMatchObject({ taxablePaise: 10_000, cgstPaise: 0, sgstPaise: 0, igstPaise: 1_800, totalPaise: 11_800 });
+    const random = seeded(60);
+    for (let i = 0; i < 2_000; i++) {
+      const lines = bill(random, 1 + (i % 6)).lines.map((l) => ({ ...l, cessPercent: i % 5 === 0 ? 12 : 0 }));
+      const [home, away] = [billTotals(lines, true), billTotals(lines, true, true)];
+      expect([away.grandPaise, away.cgstPaise, away.sgstPaise, home.igstPaise]).toEqual([home.grandPaise, 0, 0, 0]);
+      expect(away.taxablePaise + away.igstPaise + away.cessPaise + away.roundOffPaise).toBe(away.grandPaise);
+      for (const l of away.lines) expect(Math.abs(l.igstPaise - (l.totalPaise * l.ratePercent) / (100 + l.ratePercent + l.cessPercent))).toBeLessThanOrEqual(0.5000001);
+    }
+  });
+  it('supplies a buyer without registration in the State of their address, and a registered one where the goods go', () => {
+    const [kerala, tamilNadu] = [{ state: 'Kerala', stateCode: '32' }, { state: 'Tamil Nadu', stateCode: '33' }];
+    const problems = (recipient: object | null, place: typeof kerala | null, shop: Parameters<typeof documentProblems>[3] = HOME, lines = [line()]) => documentProblems('I', lines, recipient as never, shop, place);
+    const plain = { name: 'A', address: 'B' };
+    const firm = { ...plain, ...kerala, gstin: '32AAAFA1234A1ZN' };
+    // Without registration: address and place are one.
+    expect([problems({ ...plain, ...kerala }, kerala), problems({ ...plain, ...kerala }, null), problems({ ...plain, ...tamilNadu }, kerala), problems(null, kerala)]).toEqual([[], ['OTHER_STATE'], ['OTHER_STATE'], ['OTHER_STATE']]);
+    // Registered in Kerala: the goods go there, or stay here; the shop's own State is no other one.
+    expect([problems(firm, kerala), problems(firm, null), problems(firm, tamilNadu)]).toEqual([[], [], ['OTHER_STATE']]);
+    // Only a regular taxpayer supplies another State.
+    for (const taxMode of ['composition', 'unregistered'] as const) expect(documentProblems('B', [line({ ratePercent: 0 })], firm, { ...HOME, taxMode }, kerala)).toEqual(['OTHER_STATE']);
+    expect([problems({ ...firm, gstin: '32AAAFA1234A1Z' }, kerala), problems({ ...firm, gstin: '29AAAFA1234A1ZN' }, kerala), problems({ ...firm, address: '' }, kerala)]).toEqual([['GSTIN'], ['GSTIN'], ['RECIPIENT']]);
+    // A business claims its credit by HSN; goods without tax need none.
+    expect([problems(firm, kerala, HOME, [line({ hsnCode: null })]), problems(firm, kerala, HOME, [line({ hsnCode: null, ratePercent: 0 }), line()]), problems({ ...plain, ...tamilNadu }, null, HOME, [line({ hsnCode: null })])]).toEqual([['HSN'], [], []]);
+  });
+  it('bills no buyer of another State as one of its own, however small the bill', () => {
     const buyer = { name: 'A', address: 'B', state: 'Kerala', stateCode: '32' };
-    expect(documentProblems('I', [line()], buyer, '33')).toEqual(['OTHER_STATE']);
-    expect(documentProblems('I', [line()], buyer, '32')).toEqual([]);
+    expect(documentProblems('I', [line()], buyer, HOME)).toEqual(['OTHER_STATE']);
+    expect(documentProblems('I', [line()], buyer, { ...HOME, stateCode: '32' })).toEqual([]);
   });
   it('knows words from a barcode, and keeps them on one line', () => {
     expect([' K.  Buyer\n', 'a\u001b@b'].map(oneLine)).toEqual(['K. Buyer', 'a @b']);
