@@ -2519,7 +2519,7 @@ for (const lang of LANGS) {
         for (const text of [note.number, messages[1].body.number, '−₹105.00', 'Packet torn', t('credits.spoilt'), buyer.name, t('credits.by', { name: 'Anbu' })]) await expect(credit).toContainText(text);
         await expect(page.getByTestId('returned')).toHaveText(t('credits.returned', { amount: '₹105.00', left: '₹210.00' }));
         await page.screenshot({ path: test.info().outputPath(`49c-returns-${lang}.png`), fullPage: true });
-        await credit.getByRole('link').click();
+        await credit.getByRole('link', { name: messages[1].body.number, exact: true }).click();
         await expect(page.getByRole('heading', { level: 1 })).toHaveText(messages[1].body.number);
         await expect(credit).toContainText(note.number);
         await expect(page.getByTestId('sums')).toContainText('₹210.00');
@@ -2654,6 +2654,42 @@ for (const lang of LANGS) {
         await expect(page.getByTestId('sums')).toHaveText(/₹100\.00.*IGST\s*₹5\.00.*₹105\.00/);
         await expect(page.getByTestId('sums')).not.toContainText('CGST');
         await page.screenshot({ path: test.info().outputPath(`50d-igst-${lang}.png`), fullPage: true });
+        // On A4, for paper or a PDF; and as a link for someone who never signs in.
+        await page.getByRole('link', { name: t('sheet.title'), exact: true }).click();
+        const sheet = page.getByTestId('sheet');
+        await expect(sheet).toHaveCount(1);
+        for (const text of ['TAX INVOICE', 'GSTIN: 32AAAFA1234A1ZN', 'IGST', '₹105.00', 'ORIGINAL FOR RECIPIENT']) await expect(sheet).toContainText(text);
+        await page.getByLabel(t('sheet.copies'), { exact: true }).selectOption('3');
+        await expect(sheet).toHaveCount(3);
+        const pdf = await page.pdf({ preferCSSPageSize: true });
+        expect(pdf.toString('latin1').match(/\/Type\s*\/Page\b(?!s)/g)).toHaveLength(3);
+        await page.getByRole('button', { name: t('sheet.share'), exact: true }).click();
+        const address = await page.getByTestId('link').locator('input').inputValue();
+        expect(address).toMatch(/\/b#[\w-]{54}$/);
+        const message = new URL((await page.getByTestId('whatsapp').getAttribute('href')) as string);
+        expect([message.origin, message.searchParams.get('text')?.includes(address)]).toEqual(['https://wa.me', true]);
+        await page.screenshot({ path: test.info().outputPath(`50e-sheet-${lang}.png`), fullPage: true });
+        const visitor = await page.context().browser()?.newContext({ viewport: { width: 390, height: 844 }, locale: `${lang}-IN` });
+        const phone = await visitor?.newPage();
+        if (!visitor || !phone) throw new Error('no second browser');
+        const asked: string[] = [];
+        phone.on('request', (r) => asked.push(r.url()));
+        const opened = await phone.goto(address);
+        expect(opened?.headers()['x-robots-tag']).toContain('noindex');
+        await expect(phone.getByTestId('sheet')).toContainText('Kochi Traders');
+        await expectNoSidewaysScroll(phone);
+        await phone.screenshot({ path: test.info().outputPath(`50f-shared-${lang}.png`), fullPage: true });
+        // The secret is in no address that was asked for.
+        expect(asked.some((u) => u.includes(address.split('#')[1]))).toBe(false);
+        // Nor does the owner's page run past the edge of a phone.
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expectNoSidewaysScroll(page);
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await page.getByRole('button', { name: t('sheet.end'), exact: true }).click();
+        await expect(page.getByText(t('sheet.ended'), { exact: true })).toBeVisible();
+        await phone.reload();
+        await expect(phone.getByText(t('shared.gone'), { exact: true })).toBeVisible();
+        await visitor.close();
 
         // ---- its PC breaks down: a new one takes its place ----
         await page.getByRole('link', { name: t('nav.terminals'), exact: true }).click();

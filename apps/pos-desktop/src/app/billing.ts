@@ -12,6 +12,7 @@ import { PinPage } from './pin';
 import { PrinterSetup } from './setup';
 import { ReturnsPage } from './returns';
 import { ShiftPage } from './shift';
+import { SheetPage } from './sheet-page';
 import { ShopSetup } from './shop';
 import { indianTime } from './time';
 import { amountPaise, discountText, discountTyped, qtyMilli, qtyText, soldInParts } from './typed';
@@ -30,7 +31,7 @@ const MODES: ReadonlyArray<{ mode: Mode; key: string }> = [{ mode: 'cash', key: 
  */
 @Component({
   selector: 'ws-billing',
-  imports: [AccountsPage, PinPage, PrinterSetup, ReturnsPage, ShiftPage, ShopSetup],
+  imports: [AccountsPage, PinPage, PrinterSetup, ReturnsPage, SheetPage, ShiftPage, ShopSetup],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:keydown)': 'key($event)', '(document:pointerdown)': 'touch()' },
   templateUrl: './billing.html',
@@ -48,7 +49,7 @@ export class BillingScreen implements OnInit {
   private readonly roundToRupee = signal(true);
   protected readonly printer = signal(false);
   /** The printer's or the shop's page is open; the bill waits behind it. */
-  protected readonly settingUp = signal<'printer' | 'shop' | 'shift' | 'returns' | null>(null);
+  protected readonly settingUp = signal<'printer' | 'shop' | 'shift' | 'returns' | 'sheet' | null>(null);
   protected readonly account = signal<AccountState | null>(null);
   protected readonly clock = signal<ClockFault | null>(null);
   /** Saved bills whose receipt did not come, the oldest first. They stay until printed or put aside with Esc. */
@@ -387,6 +388,10 @@ export class BillingScreen implements OnInit {
       event.preventDefault();
       return this.afterScans(() => this.lock());
     }
+    if (event.ctrlKey && event.key.toLowerCase() === 'p') {
+      event.preventDefault();
+      return this.afterScans(() => this.openSetup('sheet'));
+    }
     const act = this.actionFor(event);
     if (!act) return;
     event.preventDefault();
@@ -478,7 +483,7 @@ export class BillingScreen implements OnInit {
 
   // ---- the printer's page and the shop's ----
 
-  protected openSetup(what: 'printer' | 'shop' | 'shift' | 'returns'): void {
+  protected openSetup(what: 'printer' | 'shop' | 'shift' | 'returns' | 'sheet'): void {
     if (this.special() || this.paying() || this.busy()) return;
     this.clearField();
     this.settingUp.set(what);
@@ -549,7 +554,13 @@ export class BillingScreen implements OnInit {
             this.doubted = code;
             return wrong('buyer.gstinDoubt');
           }
-          return next({ ...naming, step: 'name', gstin: code }, naming.name);
+          const known = { ...naming, step: 'name' as const, gstin: code };
+          next(known, naming.name);
+          // A business that bought here before, or is among the customers, need not be written again.
+          void this.counter.business(code).then((b) => {
+            if (b && this.naming() === known && !naming.name && !this.typed()) next({ ...known, address: b.address }, b.name);
+          }, () => undefined);
+          return;
         }
         if (!isWords(value)) return wrong('buyer.wrong');
         return next({ ...naming, step: 'address', name: value }, naming.address);

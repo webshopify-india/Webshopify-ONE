@@ -15,6 +15,7 @@ import { I18nService } from '../../core/i18n.service';
       @for (c of credits(); track c.id) {
         <article data-testid="credit">
           <p class="head"><span><strong class="num">{{ c.number }}</strong> · <span class="num">{{ when(c.madeAt) }}</span>@if (withBill()) { · {{ t('credits.for') }} <a class="num" [routerLink]="['/app/bills', c.billId]">{{ c.billNumber }}</a> }</span><strong class="num">−{{ inr(c.amount) }}</strong></p>
+          <p><a [routerLink]="['/app/bills', c.id, 'sheet']">{{ t('sheet.title') }}</a></p>
           <p>@for (l of c.lines; track $index) { @if ($index > 0) { , }{{ i18n.lang() === 'ta' && l.nameTa ? l.nameTa : l.name }} × {{ l.qty }} }</p>
           <p class="ws-help">{{ t('credits.reason') }}: {{ c.reason }} · {{ t('bills.mode.' + c.mode) }}@if (!c.restocked) { · {{ t('credits.spoilt') }} }@if (c.buyer) { · {{ c.buyer }} }@if (c.by) { · {{ t('credits.by', { name: c.by }) }} }@if (c.approvedBy) { · {{ t('credits.approvedBy', { name: c.approvedBy }) }} }</p>
         </article>

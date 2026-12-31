@@ -1,4 +1,4 @@
-<header class="top">
+<header class="top no-print">
   <strong class="brand">Webshopify One</strong>
   <button type="button" class="ws-btn ws-btn--ghost counter" [disabled]="away() || special() || !!paying() || busy()" (click)="openSetup('shop')">{{ t('counter', { name: name() }) }} <kbd>F11</kbd></button>
   <span class="test" data-testid="test-build">{{ t('test') }}</span>
@@ -20,6 +20,8 @@
 <ws-shop-setup [lang]="lang()" (closed)="closeSetup()" />
 } @else if (settingUp() === 'shift') {
 <ws-shift [lang]="lang()" [billWaits]="lines().length > 0" (closed)="closeSetup()" />
+} @else if (settingUp() === 'sheet') {
+<ws-sheet-page [lang]="lang()" (closed)="closeSetup()" />
 } @else if (settingUp() === 'returns') {
 <ws-returns [lang]="lang()" [approvers]="approvers()" (closed)="closeSetup()" (given)="gaveBack($event)" />
 } @else if (settingUp()) {
@@ -108,6 +110,7 @@
       <button type="button" class="ws-btn ws-btn--secondary" [disabled]="!lines().length || special() || !!paying()" (click)="askOff(false)">{{ t('key.off') }} <kbd>F3</kbd></button>
       <button type="button" class="ws-btn ws-btn--secondary" [disabled]="special() || !!paying() || busy() || (!lines().length && !held())" (click)="holdKey()">{{ lines().length ? t('key.hold') : t('key.held', { count: held() }) }} <kbd>F5</kbd></button>
       @if (printer()) { <button type="button" class="ws-btn ws-btn--secondary" (click)="printAgain()">{{ t('key.print') }} <kbd>F9</kbd></button> }
+      <button type="button" class="ws-btn ws-btn--secondary" [disabled]="special() || !!paying() || busy()" (click)="openSetup('sheet')">{{ t('sheet.key') }} <kbd>Ctrl P</kbd></button>
       <span class="count">{{ t('items', { count: lines().length }) }}</span>
     </div>
   </section>

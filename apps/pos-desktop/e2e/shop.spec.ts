@@ -766,8 +766,8 @@ for (const lang of ['ta', 'en'] as const) {
     const picture = (page: Page, name: string) => (process.env['CI'] ? Promise.resolve() : page.screenshot({ path: path.join(root, `dist/.playwright/pos-${name}-${lang}.png`) }).then(() => undefined));
     try {
       cloud.put(1);
-      cloud.customers.set('s1', { id: 's1', name: 'Selvi Raman', nameTa: 'செல்வி', phone: '9876543210', address: null, limitPaise: 30_000, balancePaise: 20_000, changed: 1 });
-      cloud.customers.set('m1', { id: 'm1', name: 'Mani', nameTa: null, phone: null, address: null, limitPaise: null, balancePaise: 0, changed: 1 });
+      cloud.customers.set('s1', { id: 's1', name: 'Selvi Raman', nameTa: 'செல்வி', phone: '9876543210', address: null, gstin: null, limitPaise: 30_000, balancePaise: 20_000, changed: 1 });
+      cloud.customers.set('m1', { id: 'm1', name: 'Mani', nameTa: null, phone: null, address: null, gstin: null, limitPaise: null, balancePaise: 0, changed: 1 });
       let page = await start(lang, cloud.address);
       let keys = page.keyboard;
       await keys.press('F11');

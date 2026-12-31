@@ -14,7 +14,7 @@ export async function standIn() {
     ahead: 0, discountPercent: 0, people: [] as CounterPerson[], lockMinutes: 10, shiftRequired: false, shifts: [] as Array<Record<string, unknown>>, credits: [] as Array<Record<string, unknown>>, receipts: [] as Array<Record<string, unknown>>, customers: new Map<string, CounterCustomer & { changed: number }>(),
     /** Entries on accounts, as the real cloud adds them up. */
     owe(id: string, paise: number, name = 'Unknown') {
-      const c = cloud.customers.get(id) ?? { id, name, nameTa: null, phone: null, address: null, limitPaise: null, balancePaise: 0, changed: 0 };
+      const c = cloud.customers.get(id) ?? { id, name, nameTa: null, phone: null, address: null, gstin: null, limitPaise: null, balancePaise: 0, changed: 0 };
       cloud.customers.set(id, { ...c, balancePaise: c.balancePaise + paise, changed: ++cloud.clock });
     }, id: '00000000-0000-4000-8000-000000000001', letter: 'K1', key: generateKeyPairSync('x25519'), counterKey: '', gaps: [] as CounterGap[], clock: 1,
     items: new Map<string, { item: CounterItem; changed: number }>(), wrong: [] as string[], versions: [] as string[],
@@ -62,7 +62,7 @@ export async function standIn() {
             } else {
               cloud.receipts.push(b);
               if (key.endsWith(':KadanReceived:1')) cloud.owe(sent.customer.id, -sent.amountPaise, sent.customer.name);
-              else cloud.customers.set(sent.customer.id, { ...sent.customer, nameTa: null, address: null, balancePaise: 0, changed: ++cloud.clock });
+              else cloud.customers.set(sent.customer.id, { ...sent.customer, nameTa: null, address: null, gstin: null, balancePaise: 0, changed: ++cloud.clock });
             }
             return { key, status: had ? 'duplicate' : 'applied' };
           }

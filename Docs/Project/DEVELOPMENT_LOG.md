@@ -4,6 +4,13 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — Bills on A4, and as a link (WSO-061)
+
+- **Ctrl + P at the counter** shows the last bill on A4, or another by its number: to a printer, or as a PDF, in Tamil or English, one copy or the three marked ones.
+- **On the owner's page** every bill and credit note has its A4 sheet, and a bill a link to send, on WhatsApp or otherwise. It works for 30 days and can be ended.
+- **A business is known by its GSTIN** after its first bill.
+- Migration 0026, setting `bills.share_days`, ADR-037.
+
 ## 2026-12-31 — Businesses and other States (WSO-060)
 
 - **F4 takes a GSTIN or a name**, then the address and the State. A GSTIN with a slip in it is asked again.

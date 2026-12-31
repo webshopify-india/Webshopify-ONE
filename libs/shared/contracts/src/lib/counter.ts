@@ -98,6 +98,7 @@ export interface CounterCustomer {
   nameTa: string | null;
   phone: string | null;
   address: string | null;
+  gstin: string | null;
   /** The most they may owe; null: no limit was set. */
   limitPaise: number | null;
   /** What they owe by all the cloud has. */

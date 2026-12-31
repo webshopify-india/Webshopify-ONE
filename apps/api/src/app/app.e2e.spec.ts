@@ -12,9 +12,9 @@ import { addDays, todayInIndia } from '@webshopify-one/inventory';
 import { eq, sql } from 'drizzle-orm';
 import pg from 'pg';
 import { billNumber, billTotals, financialYear, type BillLineInput, type BillType } from '@webshopify-one/pos/bill';
-import { CounterStore, ulid } from '@webshopify-one/pos';
+import { CounterStore, sheetOf, ulid, type KeptBill, type KeptCredit } from '@webshopify-one/pos';
 import { publicKeyFrom, readLine, seal, spkiOf } from '@webshopify-one/pos/rescue';
-import { generateKeyPairSync, randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Writable } from 'node:stream';
@@ -3348,6 +3348,45 @@ describe.skipIf(!hasDb)('API end to end', () => {
       expect(await read(1)).toMatchObject({ cgst: 0, sgst: 0, igst: 54, placeOfSupply: kerala, recipient: { gstin: '32AAAFA1234A1ZN', stateCode: '32' }, returns: [{ amount: 118 }] });
       expect(await read(2)).toMatchObject({ cgst: 27, sgst: 27, igst: 0, placeOfSupply: null, recipient: { gstin: '32AAAFA1234A1ZN' } });
       expect(await read(3)).toMatchObject({ cgst: 27, sgst: 27, igst: 0, placeOfSupply: null });
+
+      // On A4: from the cloud's copy the same sheet as from the counter's own (ADR-037).
+      const idOf = (n: number) => String(day.bills.find((b) => String(b['number']).endsWith(`00000${n}`))?.['id']);
+      const noteId = String((day['returns'] as Json[])[0]['id']);
+      for (const lang of ['ta', 'en'] as const) {
+        expect((await call('GET', `/sales/sheets/${idOf(1)}?lang=${lang}`, undefined, auth)).json).toEqual(JSON.parse(JSON.stringify(sheetOf(store.bill(away.id) as KeptBill, lang))));
+        expect((await call('GET', `/sales/sheets/${noteId}?lang=${lang}`, undefined, auth)).json).toEqual(JSON.parse(JSON.stringify(sheetOf(store.document() as KeptCredit, lang))));
+      }
+      // A link: without signing in, for this bill only, until it is ended or its time is over. Its secret is kept nowhere.
+      const open = async (token: unknown) => call('POST', '/shared/bill', { token, lang: 'en' });
+      const link = await call('POST', `/sales/bills/${idOf(1)}/share`, {}, auth);
+      expect([link.status, link.json['path']]).toEqual([201, expect.stringMatching(/^\/b#[\w-]{54}$/)]);
+      const token = String(link.json['path']).slice(3);
+      expect(Math.round((Date.parse(String(link.json['expiresAt'])) - Date.now()) / 86_400_000)).toBe(30);
+      expect((await open(token)).json).toMatchObject({ number: away.number, buyer: { name: 'Kochi Traders' } });
+      for (const wrong of [undefined, '', 'x', token.slice(0, -1), `${token.slice(0, -1)}${token.endsWith('A') ? 'B' : 'A'}`, randomBytes(40).toString('base64url')]) expect([(await open(wrong)).status, (await open(wrong)).json['code']], String(wrong)).toEqual([404, 'LINK_GONE']);
+      expect((await call('POST', `/sales/bills/${noteId}/share`, {}, auth)).status).toBe(404);
+      expect((await call('PUT', '/settings/bills.share_days', { value: 0 }, auth)).status).toBe(400);
+      expect((await call('PUT', '/settings/bills.share_days', { value: 7 }, auth)).status).toBe(200);
+      const week = await call('POST', `/sales/bills/${idOf(1)}/share`, {}, auth);
+      expect(Math.round((Date.parse(String(week.json['expiresAt'])) - Date.now()) / 86_400_000)).toBe(7);
+      const other = await call('POST', `/sales/bills/${idOf(2)}/share`, {}, auth);
+      const stranger = { authorization: `Bearer ${(await signIn(`9${alt}5`)).token}` };
+      await call('POST', '/organisations', { legalName: 'Other', tradeName: 'Other', gstScheme: 'unregistered', ownerName: 'X' }, stranger);
+      for (const url of [`/sales/sheets/${idOf(1)}`]) expect((await call('GET', url, undefined, stranger)).status).toBe(404);
+      for (const what of ['share', 'unshare']) expect([(await call('POST', `/sales/bills/${idOf(1)}/${what}`, {}, stranger)).status, (await call('POST', `/sales/bills/${idOf(1)}/${what}`, {})).status, (await call('POST', `/sales/bills/${idOf(1)}/${what}`, {}, device)).status]).toEqual([404, 401, 403]);
+      const db = new pg.Client({ connectionString: process.env['DATABASE_OWNER_URL'] });
+      await db.connect();
+      try {
+        const { rows } = await db.query('SELECT * FROM sales.bill_share WHERE bill_id = $1', [idOf(1)]);
+        expect([rows.length, JSON.stringify(rows).includes(token)]).toEqual([2, false]);
+        await db.query("UPDATE sales.bill_share SET created_at = now() - interval '8 days', expires_at = now() - interval '1 second' WHERE bill_id = $1", [idOf(2)]);
+      } finally {
+        await db.end();
+      }
+      expect((await open(String(other.json['path']).slice(3))).status).toBe(404);
+      expect((await call('POST', `/sales/bills/${idOf(1)}/unshare`, {}, auth)).json).toEqual({ ended: 2 });
+      expect((await open(token)).status).toBe(404);
+      expect(logLines.join('\n')).not.toContain(token);
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });

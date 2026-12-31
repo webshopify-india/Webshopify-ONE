@@ -240,7 +240,7 @@ test('a bill that was being made is there again after the counter is cut off, an
   await expect(page.getByTestId('line')).toHaveCount(0);
 });
 
-test('the window reaches the counter by its thirty-two questions and nothing else', async () => {
+test('the window reaches the counter by its thirty-six questions and nothing else', async () => {
   const page = await start('en');
   const seen = await page.evaluate(async () => {
     const out: Record<string, unknown> = { bridge: Object.keys(window.counter).sort(), node: typeof (window as unknown as { require?: unknown }).require, process: typeof (window as unknown as { process?: unknown }).process };
@@ -259,7 +259,7 @@ test('the window reaches the counter by its thirty-two questions and nothing els
     return out;
   });
   expect(seen).toEqual({
-    bridge: ['addCustomer', 'allowKadan', 'approve', 'closeShift', 'copyTo', 'dateIsRight', 'draft', 'findBills', 'findCustomers', 'giveBack', 'held', 'hold', 'join', 'lock', 'moveCash', 'openShift', 'print', 'printTest', 'receipt', 'receive', 'refresh', 'resume', 'save', 'scan', 'search', 'setup', 'shift', 'soldBill', 'state', 'testPage', 'unlock', 'usePrinter'], file: false, printer: null, node: 'undefined', process: 'undefined', web: 'refused',
+    bridge: ['addCustomer', 'allowKadan', 'approve', 'business', 'closeShift', 'copyTo', 'dateIsRight', 'draft', 'findBills', 'findCustomers', 'giveBack', 'held', 'hold', 'join', 'lock', 'moveCash', 'openShift', 'print', 'printPage', 'printTest', 'receipt', 'receive', 'refresh', 'resume', 'save', 'savePdf', 'scan', 'search', 'setup', 'sheet', 'shift', 'soldBill', 'state', 'testPage', 'unlock', 'usePrinter'], file: false, printer: null, node: 'undefined', process: 'undefined', web: 'refused',
     price: { ok: false, problems: ['PAYMENT_TOTAL'] }, lines: 'refused', mode: 'refused', buyer: 'refused', gone: { ok: false, problems: ['ITEM_GONE'] }, outside: 'refused', bills: 0,
   });
 });
@@ -667,6 +667,55 @@ for (const lang of ['ta', 'en'] as const) {
     await keys.press('F10');
     await expect(notice).toContainText('/000001');
     if (lang === 'en') await expect.poll(() => readPrinter(receipts(paper), 48).lines.map((l) => l.text).join(' ').replace(/\s+/g, ' ')).toMatch(/Buyer: Kochi Traders.*GSTIN: 32AAAFA1234A1ZN.*Place of supply: Kerala \(32\).*IGST 18%/);
+    // The same on A4: total and tax as on the bill, on one sheet or three; into a file, and to a printer.
+    await expect(page.locator('#field')).toBeFocused();
+    await keys.press('Control+p');
+    const sheet = page.getByTestId('sheet');
+    await expect(sheet).toHaveCount(1);
+    for (const text of ['TAX INVOICE', 'Kochi Traders', `GSTIN: ${KERALA_FIRM}`, 'Kerala (32)', 'IGST', 'ORIGINAL FOR RECIPIENT', total as string]) await expect(sheet).toContainText(text);
+    await expect(sheet).not.toContainText('CGST');
+    await capture(page, `sheet-${lang}`);
+    expect(await pastTheEdge(page)).toEqual([]);
+    await page.getByRole('checkbox').check();
+    await expect(sheet).toHaveCount(3);
+    const pdf = path.join(dir, 'invoice.pdf');
+    await app.evaluate(({ dialog, BrowserWindow }, file) => {
+      const asked = globalThis as unknown as { names: string[]; printed: number };
+      Object.assign(asked, { names: [], printed: 0 });
+      dialog.showSaveDialog = (async (_: unknown, o: { defaultPath: string }) => (asked.names.push(o.defaultPath), asked.names.length === 1 ? { canceled: true, filePath: '' } : { canceled: false, filePath: file })) as never;
+      BrowserWindow.getAllWindows()[0].webContents.print = ((_: unknown, done: (went: boolean) => void) => (asked.printed++, done(true))) as never;
+    }, pdf);
+    // Called off once: nothing is said and nothing is written.
+    await keys.press('Control+s');
+    await page.waitForTimeout(300);
+    await expect(page.getByTestId('told')).toHaveCount(0);
+    expect(existsSync(pdf)).toBe(false);
+    await keys.press('Control+s');
+    await expect(page.getByTestId('told')).toHaveText(t('sheet.saved', { number: 'ITST1/27/000001' }));
+    const file = readFileSync(pdf);
+    if (!process.env['CI']) writeFileSync(path.join(root, `dist/.playwright/pos-sheet-${lang}.pdf`), file);
+    expect(file.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(file.toString('latin1').match(/\/Type\s*\/Page\b(?!s)/g)).toHaveLength(3);
+    await keys.press('Control+p');
+    await expect(page.getByTestId('told')).toHaveText(t('sheet.printed', { number: 'ITST1/27/000001' }));
+    expect(await app.evaluate(() => { const a = globalThis as unknown as { names: string[]; printed: number }; return [a.names.map((n) => n.split(/[\\/]/).pop()), a.printed]; })).toEqual([['ITST1-27-000001.pdf', 'ITST1-27-000001.pdf'], 1]);
+    await page.locator('#sheet-number').focus();
+    await keys.type('999\n');
+    await expect(page.getByTestId('told')).toHaveText(t('returns.notFound'));
+    await keys.press('Escape');
+    // Known by its GSTIN from now on.
+    await expect(page.locator('#field')).toBeFocused();
+    await keys.type(`${code(2)}\n`);
+    if (await page.getByTestId('line').count() === 0) await keys.type('1\n');
+    await expect(page.getByTestId('line')).toHaveCount(1);
+    await keys.press('F4');
+    await keys.type(`${KERALA_FIRM}\n`);
+    await expect(page.locator('#field')).toHaveValue('Kochi Traders');
+    await keys.press('Enter');
+    await expect(page.locator('#field')).toHaveValue('1, Market Road, Kochi');
+    await keys.press('Escape');
+    await keys.press('Delete');
+    await expect(page.getByTestId('line')).toHaveCount(0);
     // The next bill is within the State again; and the same business taking its goods along here pays CGST and SGST.
     await keys.type(`${code(2)}\n`);
     if (await page.getByTestId('line').count() === 0) await keys.type('1\n');
