@@ -4,6 +4,13 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — Quick keys (WSO-067)
+
+- **Up to twenty items with a key of their own** on the billing screen, by Alt and a figure or by touch; goods sold by weight ask for it at once.
+- **Ctrl + K** chooses them, at the counter and without a line.
+- ADR-043. Nothing changes in the cloud.
+- Released on the way: `2026.12.31-6f81820` with returns at any counter (WSO-066), and a test installer of the same state.
+
 ## 2026-12-31 — Goods come back at any counter (WSO-066)
 
 - **F9 on the returns page** looks for a bill among all counters of the shop, also of a PC that was replaced.

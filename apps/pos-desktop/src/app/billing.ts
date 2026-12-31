@@ -4,12 +4,13 @@ import { billTotals, discounted, isWords, needsRecipient, oneLine, tooMuchOff, t
 import { gstinFits, isGstin, stateName, stateTaxName, states } from '@webshopify-one/tax';
 import { formatInr, isLang, posDictionaries, translate, type Lang } from '@webshopify-one/i18n';
 import type { ClockFault } from '../../counter/clock';
-import type { AccountState, Buyer, CounterBridge, CounterState, Held, Item, Line, Person } from '../../counter/contract';
+import type { AccountState, Buyer, CounterBridge, CounterState, Held, Item, Line, Person, QuickKey } from '../../counter/contract';
 import { drawReceipt } from './draw';
 import { overLimit, type KadanCustomer } from '@webshopify-one/pos/kadan';
 import { AccountsPage } from './accounts';
 import { PinPage } from './pin';
 import { PrinterSetup } from './setup';
+import { QuickKeysPage } from './quick';
 import { ReturnsPage } from './returns';
 import { ShiftPage } from './shift';
 import { SheetPage } from './sheet-page';
@@ -31,7 +32,7 @@ const MODES: ReadonlyArray<{ mode: Mode; key: string }> = [{ mode: 'cash', key: 
  */
 @Component({
   selector: 'ws-billing',
-  imports: [AccountsPage, PinPage, PrinterSetup, ReturnsPage, SheetPage, ShiftPage, ShopSetup],
+  imports: [AccountsPage, PinPage, PrinterSetup, QuickKeysPage, ReturnsPage, SheetPage, ShiftPage, ShopSetup],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:keydown)': 'key($event)', '(document:pointerdown)': 'touch()' },
   templateUrl: './billing.html',
@@ -49,7 +50,7 @@ export class BillingScreen implements OnInit {
   private readonly roundToRupee = signal(true);
   protected readonly printer = signal(false);
   /** The printer's or the shop's page is open; the bill waits behind it. */
-  protected readonly settingUp = signal<'printer' | 'shop' | 'shift' | 'returns' | 'sheet' | null>(null);
+  protected readonly settingUp = signal<'printer' | 'shop' | 'shift' | 'returns' | 'sheet' | 'quick' | null>(null);
   protected readonly account = signal<AccountState | null>(null);
   protected readonly clock = signal<ClockFault | null>(null);
   /** Saved bills whose receipt did not come, the oldest first. They stay until printed or put aside with Esc. */
@@ -57,6 +58,10 @@ export class BillingScreen implements OnInit {
   protected readonly waiting = signal(0);
   protected readonly lines = signal<ShownLine[]>([]);
   protected readonly at = signal(0);
+  /** Items on keys of their own, and which ten of them are shown. */
+  protected readonly quick = signal<QuickKey[]>([]);
+  protected readonly quickRow = signal(0);
+  protected readonly quickShown = computed(() => this.quick().slice(this.quickRow() * 10, this.quickRow() * 10 + 10));
   protected readonly found = signal<Item[]>([]);
   protected readonly foundAt = signal(0);
   /** An item whose quantity is being asked: a new one, or the line at that place. */
@@ -153,7 +158,7 @@ export class BillingScreen implements OnInit {
     });
     // The field is always ready: whatever was clicked, the next scan lands in it.
     effect(() => {
-      for (const changed of [this.lines, this.paying, this.asking, this.naming, this.cutting, this.aside, this.notice, this.lang, this.busy, this.away, this.field]) changed();
+      for (const changed of [this.lines, this.paying, this.asking, this.naming, this.cutting, this.aside, this.notice, this.lang, this.busy, this.away, this.quickRow, this.field]) changed();
       untracked(() => queueMicrotask(() => this.focus()));
     });
   }
@@ -168,6 +173,7 @@ export class BillingScreen implements OnInit {
       this.discountPercent.set(s.discountPercent);
       this.usePeople(s);
       this.lockIfLeft();
+      void this.lookAtKeys();
       // Its shop's details came only now: from here on it numbers its bills as that shop's counter.
       if (s.counter !== this.name() && this.lines().length === 0 && !this.busy()) void this.look();
     }, () => undefined), 5_000);
@@ -189,7 +195,13 @@ export class BillingScreen implements OnInit {
     this.clock.set(s.clock);
     this.discountPercent.set(s.discountPercent);
     this.usePeople(s);
+    await this.lookAtKeys();
     if (this.show(s)) this.notice.set({ kind: 'info', text: this.t('recovered') });
+  }
+
+  private async lookAtKeys(): Promise<void> {
+    this.quick.set(await this.counter.quickKeys().catch(() => []));
+    if (this.quick().length <= 10) this.quickRow.set(0);
   }
 
   /** The bill the counter has: kept while the program was off, or taken back. */
@@ -340,6 +352,22 @@ export class BillingScreen implements OnInit {
     this.add(item);
   }
 
+  /** A key of its own: one of the item, or the question how much of it. In its turn, like a scan. */
+  protected press(i: number): void {
+    if (this.special() || this.paying() || this.busy() || !this.quick()[i]) return;
+    this.clearField();
+    this.queue = this.queue.then(async () => {
+      if (this.special() || this.paying()) return;
+      // Asked anew: a price may have changed since the keys were drawn.
+      const keys = await this.counter.quickKeys();
+      this.quick.set(keys);
+      const item = keys[i]?.item;
+      if (!item) return this.notice.set({ kind: 'error', text: this.t('quick.gone') });
+      this.add(item);
+      if (this.asking()) await new Promise<void>((done) => (this.answered = done));
+    }).catch(() => this.stopped());
+  }
+
   /** Never touches the field: when a scan is answered, the first digits of the next one are already in it. */
   private add(item: Item): void {
     this.notice.set(null);
@@ -387,6 +415,16 @@ export class BillingScreen implements OnInit {
     if (event.ctrlKey && event.key.toLowerCase() === 'l') {
       event.preventDefault();
       return this.afterScans(() => this.lock());
+    }
+    if (event.ctrlKey && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      return this.afterScans(() => this.openSetup('quick'));
+    }
+    // By the place of the key: with Shift the figure is another sign. AltGr writes letters and comes with Ctrl.
+    const figure = event.altKey && !event.ctrlKey ? /^Digit(\d)$/.exec(event.code)?.[1] : undefined;
+    if (figure !== undefined) {
+      event.preventDefault();
+      return event.repeat ? undefined : this.press((Number(figure) + 9) % 10 + (event.shiftKey ? 10 : 0));
     }
     if (event.ctrlKey && event.key.toLowerCase() === 'p') {
       event.preventDefault();
@@ -483,7 +521,7 @@ export class BillingScreen implements OnInit {
 
   // ---- the printer's page and the shop's ----
 
-  protected openSetup(what: 'printer' | 'shop' | 'shift' | 'returns' | 'sheet'): void {
+  protected openSetup(what: 'printer' | 'shop' | 'shift' | 'returns' | 'sheet' | 'quick'): void {
     if (this.special() || this.paying() || this.busy()) return;
     this.clearField();
     this.settingUp.set(what);
@@ -504,6 +542,7 @@ export class BillingScreen implements OnInit {
   protected closeSetup(): void {
     const joined = (this.account()?.removed ?? true) && this.settingUp() === 'shop';
     this.settingUp.set(null);
+    void this.lookAtKeys();
     // A bill on the screen is the counter's own; only one that is empty is read again.
     if (joined && this.lines().length === 0) return void this.look();
     void this.counter.state().then((s) => {

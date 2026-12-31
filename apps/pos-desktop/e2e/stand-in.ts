@@ -25,7 +25,7 @@ export async function standIn() {
       cloud.items.set(variantId, { item: { variantId, name: `Tea ${n}`, nameTa: `தேயிலை ${n}`, hsnCode: '0902', unit: 'PCS', pricePaise: 10_000, mrpPaise: null, taxClass: 'GST5', barcodes: [`77${n}`], ...over }, changed: ++cloud.clock });
     },
     /** Bills of other counters, and what came back of this one's elsewhere. */
-    others: [] as CounterBill[], returnedElsewhere: [] as CounterReturn[],
+    others: [] as CounterBill[], gone: [] as string[], returnedElsewhere: [] as CounterReturn[],
     address: '',
     stop: () => Promise.resolve() as Promise<unknown>,
   };
@@ -88,7 +88,7 @@ export async function standIn() {
       if (url.pathname === '/api/v1/counter/bills') return say(200, { bills: cloud.others.filter((b) => b.number.includes(url.searchParams.get('number') ?? '')) });
       const from = Number(url.searchParams.get('since') ?? 0);
       if (url.pathname === '/api/v1/counter/customers') return say(200, { whole: from === 0, customers: [...cloud.customers.values()].filter((c) => c.changed >= from), gone: [], after: null, bookmark: String(cloud.clock + 1) });
-      return say(200, { whole: from === 0, items: [...cloud.items.values()].filter((i) => i.changed >= from).map((i) => i.item), gone: [], after: null, bookmark: String(cloud.clock + 1) });
+      return say(200, { whole: from === 0, items: [...cloud.items.values()].filter((i) => i.changed >= from).map((i) => i.item).filter((i) => !cloud.gone.includes(i.variantId)), gone: cloud.gone, after: null, bookmark: String(cloud.clock + 1) });
     })();
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
