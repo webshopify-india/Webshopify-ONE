@@ -1,4 +1,4 @@
-import type { CounterAnswer, CounterCustomers, CounterHello, CounterItems, CounterMessage } from '@webshopify-one/contracts';
+import type { CounterAnswer, CounterBills, CounterCustomers, CounterHello, CounterItems, CounterMessage } from '@webshopify-one/contracts';
 import type { CounterStore } from './store';
 
 /** What a counter asks of the cloud and tells it. All throw when the line is down. */
@@ -9,6 +9,8 @@ export interface Cloud {
   items(since: string | null, after: string | null): Promise<CounterItems>;
   /** Null: this cloud knows no customers yet. */
   customers(since: string | null, after: string | null): Promise<CounterCustomers | null>;
+  /** Bills of the whole shop with this in their number, the latest first. */
+  bills(number: string): Promise<CounterBills>;
 }
 
 /**

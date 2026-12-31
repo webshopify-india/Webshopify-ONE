@@ -17,6 +17,8 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 const open = (terminal = COUNTER) => new CounterStore(path.join(dir, 'counter.db'), terminal);
 const DAY = '2026-12-31';
+/** So much of one item for ₹100 each, without tax. */
+const plain = (qtyMilli: number) => ({ type: 'B' as const, billDate: DAY, lines: [{ ...lineOf(product(1), qtyMilli), pricePaise: 10_000, mrpPaise: null, discountPaise: 0, ratePercent: 0, cessPercent: 0 }], payments: [{ mode: 'cash' as const, amountPaise: qtyMilli * 10 }] });
 const selvi = { name: 'Selvi', address: '4, Car Street, Karur', state: 'Tamil Nadu', stateCode: '33' };
 const back = (billId: string, lines: ReturnedLine[], over: Partial<NewReturn> = {}): NewReturn => ({ billId, lines, mode: 'cash', reason: 'Wrong size', restock: true, recipient: selvi, ...over });
 
@@ -145,6 +147,60 @@ describe('goods that come back to a counter', () => {
     expect(store.waiting()[0].body).toMatchObject({ igstPaise: 5_400, place: kerala });
     expect(store.takeBack(back(saved.id, [{ lineNo: 1, qtyMilli: 1_000 }], { recipient }), DAY)).toMatchObject({ taxablePaise: 10_000, igstPaise: 1_800, cgstPaise: 0, grandPaise: 11_800, place: kerala });
     expect(store.faults()).toEqual([]);
+    store.close();
+  });
+
+  it('of a bill of another counter are taken with the bill as the cloud gave it, and never more than is left of it', () => {
+    const other = new CounterStore(path.join(dir, 'other.db'), { ...COUNTER, counter: 'K2' });
+    const here = open();
+    const made = other.commit(plain(3_000));
+    const kept = other.bill(made.id);
+    expect(() => here.takeBack(back(made.id, [{ lineNo: 1, qtyMilli: 1_000 }]), DAY)).toThrow('BILL_GONE');
+    const note = here.takeBack(back(made.id, [{ lineNo: 1, qtyMilli: 1_000 }]), DAY, new Date(), {}, kept);
+    expect(note).toMatchObject({ against: { id: made.id, number: made.number } });
+    expect([here.credit(note.id)?.number, here.document()?.number, here.returned(made.id)]).toEqual([note.number, note.number, [{ lineNo: 1, qtyMilli: 1_000 }]]);
+    // The cloud tells the first counter, more than once; it tells this one of its own note, too.
+    const told = [{ noteId: note.id, billId: made.id, lines: [{ lineNo: 1, qtyMilli: 1_000 }] }];
+    for (const store of [other, other, here]) store.heardOfReturns(told);
+    expect([other.returned(made.id), here.returned(made.id)]).toEqual([[{ lineNo: 1, qtyMilli: 1_000 }], [{ lineNo: 1, qtyMilli: 1_000 }]]);
+    expect(() => other.takeBack(back(made.id, [{ lineNo: 1, qtyMilli: 2_001 }]), DAY)).toThrow('QTY');
+    const rest = other.takeBack(back(made.id, [{ lineNo: 1, qtyMilli: 2_000 }]), DAY);
+    expect(note.grandPaise + rest.grandPaise).toBe(made.grandPaise);
+    expect([other.faults(), here.faults()]).toEqual([[], []]);
+    other.close();
+    here.close();
+  });
+
+  it('stay whole and guarded when a store of before is opened, and may then be of other counters', () => {
+    const file = path.join(dir, 'counter.db');
+    let store = open();
+    const made = store.commit(plain(2_000));
+    const note = store.takeBack(back(made.id, [{ lineNo: 1, qtyMilli: 1_000 }]), DAY);
+    store.receiptPrinted(note.id);
+    store.close();
+    // As the table was: tied to a bill of the same store.
+    const db = new DatabaseSync(file);
+    db.exec('PRAGMA foreign_keys = OFF; BEGIN;');
+    const { sql } = db.prepare("SELECT sql FROM sqlite_schema WHERE name = 'credit_note'").get() as { sql: string };
+    db.exec(sql.replace('credit_note', 'was').replace('bill_id TEXT NOT NULL', 'bill_id TEXT NOT NULL REFERENCES bill (id)'));
+    db.exec('INSERT INTO was SELECT * FROM credit_note; DROP TABLE credit_note; ALTER TABLE was RENAME TO credit_note; COMMIT;');
+    expect(db.prepare('PRAGMA foreign_key_list(credit_note)').all()).toHaveLength(2);
+    db.close();
+    for (let i = 0; i < 2; i++) {
+      store = open();
+      expect(store.credit(note.id)).toMatchObject({ number: note.number, printed: 1 });
+      expect([store.returned(made.id), store.faults(), store.waiting().length]).toEqual([[{ lineNo: 1, qtyMilli: 1_000 }], [], 2]);
+      store.close();
+    }
+    const now = new DatabaseSync(file);
+    now.exec('PRAGMA foreign_keys = ON');
+    expect(now.prepare('PRAGMA foreign_key_list(credit_note)').all()).toHaveLength(1);
+    expect(now.prepare('PRAGMA foreign_key_list(credit_line)').all()).toMatchObject([{ table: 'credit_note' }]);
+    expect(() => now.exec('DELETE FROM credit_note')).toThrow('final');
+    expect(() => now.exec("UPDATE credit_note SET grand = 1")).toThrow('final');
+    now.close();
+    store = open();
+    expect(store.takeBack(back(made.id, [{ lineNo: 1, qtyMilli: 1_000 }]), DAY).number).toMatch(/000002$/);
     store.close();
   });
 

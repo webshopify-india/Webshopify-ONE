@@ -9,6 +9,7 @@ import cookie from '@fastify/cookie';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { auditLog, createDb, withTenant, withoutTenant } from '@webshopify-one/core';
+import type { CounterBill, CounterReturn } from '@webshopify-one/contracts';
 import { addDays, todayInIndia } from '@webshopify-one/inventory';
 import { eq, sql } from 'drizzle-orm';
 import pg from 'pg';
@@ -3720,6 +3721,104 @@ describe.skipIf(!hasDb)('API end to end', () => {
       expect((await read(undefined, stranger)).json).toMatchObject({ now: { sales: 0, cost: 0, profit: 0 }, best: [], losing: [] });
     } finally {
       store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it('takes goods back at any counter of the shop: of a bill asked for by its number, once, into the stock of the branch they came to, and the counter that sold them hears of it (ADR-042, WSO-066, ISS-082)', async () => {
+    const alt = String((Number(suffix) + 97) % 100_000_000).padStart(8, '0');
+    const auth = { authorization: `Bearer ${(await signIn(`9${alt}0`)).token}` };
+    const orgId = ((await call('POST', '/organisations', { legalName: 'Two Doors', tradeName: 'Two Doors', gstScheme: 'unregistered', ownerName: 'Devi' }, auth)).json['organisation'] as Json)['id'] as string;
+    const owner = new pg.Client({ connectionString: process.env['DATABASE_OWNER_URL'] });
+    await owner.connect();
+    const room = resolve(__dirname, '../../../../tmp');
+    mkdirSync(room, { recursive: true });
+    const dir = mkdtempSync(join(room, 'api-doors-'));
+    const stores: CounterStore[] = [];
+    try {
+      // A demo has one counter at a branch; this shop bought room for more.
+      expect((await owner.query(`UPDATE core.entitlement SET limit_value = 3 WHERE org_id = $1 AND feature = 'terminals_per_branch'`, [orgId])).rowCount).toBe(1);
+      const first = (((await call('GET', '/branches', undefined, auth)).json['branches'] as Json[])[0]) as { id: string; invoicePrefix: string };
+      const made = await call('POST', '/branches', { name: 'East', code: 'EAST', invoicePrefix: 'EST', address: { line1: 'x', city: 'Karur' }, stateCode: '33' }, auth);
+      expect(made.status, JSON.stringify(made.json)).toBe(201);
+      const east = (((await call('GET', '/branches', undefined, auth)).json['branches'] as Json[]).find((b) => b['id'] !== first.id)) as { id: string; invoicePrefix: string };
+      const shop = { name: 'Two Doors', nameTa: null, address: 'x', state: 'Tamil Nadu', stateCode: '33', phone: null, taxMode: 'unregistered' as const, gstin: null, fssai: null, hsnDigits: 4 as const };
+      const counter = async (branch: { id: string; invoicePrefix: string }, code: string) => {
+        const created = await call('POST', '/terminals', { branchId: branch.id, code, name: code }, auth);
+        expect(created.status, JSON.stringify(created.json)).toBe(201);
+        const device = { authorization: `Device ${(await call('POST', '/terminals/register', { code: created.json['registrationCode'], devicePublicKey: 'ed25519:test' })).json['deviceToken']}` };
+        const store = new CounterStore(join(dir, `${code}.db`), { branch: branch.invoicePrefix, counter: code, roundToRupee: true, shop });
+        stores.push(store);
+        return {
+          device, store, id: (created.json['terminal'] as Json)['id'] as string,
+          send: async () => {
+            const answers = (await call('POST', '/counter/messages', { messages: store.waiting() }, device)).json['answers'] as Array<{ key: string; status: 'applied' | 'refused'; reason?: string }>;
+            store.settle(answers);
+            return answers.map((a) => (a.reason ? `${a.status} ${a.reason}` : a.status));
+          },
+          ask: async (number: string) => call('GET', `/counter/bills?number=${encodeURIComponent(number)}`, undefined, device),
+          hello: async () => (await call('POST', '/counter/hello', {}, device)).json['returnedElsewhere'] as CounterReturn[],
+        };
+      };
+      const [k1, k2, e1] = [await counter(first, 'K1'), await counter(first, 'K2'), await counter(east, 'E1')];
+      const rice = (((await call('POST', '/catalogue/products', { name: 'Rice', selling_price: 100, tax_class: 'NIL', cost_price: 60 }, auth)).json['variant'] as Json)['id'] as string);
+      const selvi = randomUUID();
+      await call('POST', '/customers', { id: selvi, name: 'Selvi', phone: '9876543210', limit: 5_000 }, auth);
+      const lines = [{ variantId: rice, name: 'Rice', nameTa: null, unit: 'PCS', hsnCode: null, qtyMilli: 5_000, pricePaise: 10_000, mrpPaise: null, discountPaise: 0, ratePercent: 0, cessPercent: 0 }];
+      const bill = k1.store.commit({ type: 'S', billDate: todayInIndia(), lines, payments: [{ mode: 'kadan', amountPaise: 30_000 }, { mode: 'cash', amountPaise: 20_000 }] }, new Date(), {}, { id: selvi, name: 'Selvi', nameTa: null, owedPaise: 30_000 });
+      // Not there before it has arrived.
+      expect((await k2.ask(bill.number)).json).toEqual({ bills: [] });
+      expect(await k1.send()).toEqual(['applied']);
+      await k1.hello();
+
+      // By a part of its number too; whole, with its customer. A counter just heard of is not said to be silent.
+      const found = (await e1.ask(bill.number.slice(-6).toLowerCase())).json['bills'] as unknown as CounterBill[];
+      expect(found).toHaveLength(1);
+      const kept = k1.store.bill(bill.id) as KeptBill;
+      expect(found[0]).toMatchObject({ id: bill.id, number: bill.number, billDate: bill.billDate, grandPaise: 50_000, counter: 'K1', silentSince: null, returns: [], customer: { id: selvi, name: 'Selvi' } });
+      expect(found[0].lines).toEqual(kept.lines);
+      const back = async (at: typeof k1, qtyMilli: number, mode: 'cash' | 'kadan' = 'cash') => {
+        const of = ((await at.ask(bill.number)).json['bills'] as unknown as CounterBill[])[0];
+        at.store.heardOfReturns(of.returns);
+        return at.store.takeBack({ billId: bill.id, lines: [{ lineNo: 1, qtyMilli }], mode, reason: 'Stones', restock: true, recipient: null }, todayInIndia(), new Date(), {}, { ...of, payments: [], printed: 0, customer: of.customer && { ...of.customer, owedPaise: 0 } } as KeptBill);
+      };
+      const onHand = async (branchId: string) => (await call('GET', `/inventory/batches?variantId=${rice}&branchId=${branchId}`, undefined, auth)).json['onHand'];
+      // Two in the other branch, off her account: into the stock there.
+      const one = await back(e1, 2_000, 'kadan');
+      expect(await e1.send()).toEqual(['applied']);
+      expect([await onHand(first.id), await onHand(east.id)]).toEqual([-5, 2]);
+      expect((await call('GET', `/customers/${selvi}`, undefined, auth)).json['balance']).toBe(100);
+      // The counter that sold them hears of it, and of nobody else's; it can then give back no more than is left, without a line too.
+      const told = await k1.hello();
+      expect(told).toEqual([{ noteId: one.id, billId: bill.id, lines: [{ lineNo: 1, qtyMilli: 2_000 }] }]);
+      expect([await k2.hello(), await e1.hello()]).toEqual([[], []]);
+      k1.store.heardOfReturns(told);
+      expect(() => k1.store.takeBack({ billId: bill.id, lines: [{ lineNo: 1, qtyMilli: 3_001 }], mode: 'cash', reason: 'Stones', restock: true, recipient: null }, todayInIndia())).toThrow('QTY');
+      // Asked at the same moment, both are told that three are left: the cloud takes one of them and says so of the other.
+      const [here, there] = [await back(k2, 3_000), await back(e1, 3_000)];
+      expect([here.grandPaise, there.grandPaise]).toEqual([30_000, 30_000]);
+      expect((await Promise.all([k2.send(), e1.send()])).flat().sort()).toEqual(['applied', 'refused RETURNED']);
+      expect(((await k2.ask(bill.number)).json['bills'] as unknown as CounterBill[])[0].returns.flatMap((r) => r.lines).reduce((n, l) => n + l.qtyMilli, 0)).toBe(5_000);
+
+      // A PC that is gone: its bills are found, and that it was silent is said.
+      await owner.query(`UPDATE core.terminal SET last_sync_at = now() - interval '2 hours' WHERE id = $1`, [k1.id]);
+      expect(Date.now() - Date.parse(((await k2.ask(bill.number)).json['bills'] as unknown as CounterBill[])[0].silentSince as string)).toBeGreaterThan(7_000_000);
+      for (const wrong of ['', '1', 'IK1', '%%%%', 'X'.repeat(17)]) expect((await k2.ask(wrong)).status, wrong).toBe(400);
+      expect([(await call('GET', '/counter/bills?number=000001')).status, (await call('GET', '/counter/bills?number=000001', undefined, auth)).status]).toEqual([401, 403]);
+      // Another shop's counter finds nothing of it, and cannot take it back.
+      const stranger = { authorization: `Bearer ${(await signIn(`9${alt}5`)).token}` };
+      await call('POST', '/organisations', { legalName: 'Other', tradeName: 'Other', gstScheme: 'unregistered', ownerName: 'X' }, stranger);
+      const theirs = (((await call('GET', '/branches', undefined, stranger)).json['branches'] as Json[])[0]) as { id: string; invoicePrefix: string };
+      const x1 = await call('POST', '/terminals', { branchId: theirs.id, code: 'X1', name: 'X' }, stranger);
+      const x = { authorization: `Device ${(await call('POST', '/terminals/register', { code: x1.json['registrationCode'], devicePublicKey: 'ed25519:test' })).json['deviceToken']}` };
+      expect((await call('GET', `/counter/bills?number=${encodeURIComponent(bill.number)}`, undefined, x)).json).toEqual({ bills: [] });
+      const xs = new CounterStore(join(dir, 'X1.db'), { branch: theirs.invoicePrefix, counter: 'X1', roundToRupee: true, shop });
+      stores.push(xs);
+      xs.takeBack({ billId: bill.id, lines: [{ lineNo: 1, qtyMilli: 1_000 }], mode: 'cash', reason: 'Mine', restock: true, recipient: null }, todayInIndia(), new Date(), {}, kept);
+      expect(((await call('POST', '/counter/messages', { messages: xs.waiting() }, x)).json['answers'] as Json[]).map((a) => a['reason'])).toEqual(['BILL']);
+    } finally {
+      for (const s of stores) s.close();
+      await owner.end();
       rmSync(dir, { recursive: true, force: true });
     }
   }, 60_000);

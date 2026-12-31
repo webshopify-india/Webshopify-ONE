@@ -759,6 +759,101 @@ for (const lang of ['ta', 'en'] as const) {
 }
 
 for (const lang of ['ta', 'en'] as const) {
+  test(`goods sold at another counter come back here: asked for with a line only, asked again when the money goes out, and what came back elsewhere is known here (${lang})`, async () => {
+    test.slow();
+    const t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, lang, key, params);
+    const cloud = await standIn();
+    try {
+      cloud.put(1, { pricePaise: 10_000 });
+      const page = await start(lang, cloud.address);
+      const keys = page.keyboard;
+      await keys.press('F11');
+      await expect(page.locator('#code')).toBeFocused();
+      await keys.type('ABCD2345\n');
+      await expect(page.getByTestId('account')).toContainText('Kannan Stores');
+      await keys.press('Escape');
+      await expect(page.locator('#field')).toBeFocused();
+      const tax = { taxablePaise: 28_572, cgstPaise: 714, sgstPaise: 714, igstPaise: 0, cessPaise: 0 };
+      const other = {
+        id: '01KXYZ00000000000000000001', number: 'IKANK2/27/000041', type: 'I' as const, billDate: '2026-12-30', createdAt: '2026-12-30T06:00:00.000Z', counter: 'K2', silentSince: '2026-12-30T08:00:00.000Z', returns: [],
+        shop: { name: 'Kannan Stores', nameTa: null, address: '4, Car Street, Karur 639001', state: 'Tamil Nadu', stateCode: '33', phone: null, taxMode: 'regular' as const, gstin: '33AAAAA0000A1Z0', fssai: null, hsnDigits: 4 as const, test: true },
+        recipient: { name: 'Mani', address: 'Karur', state: 'Tamil Nadu', stateCode: '33' }, place: null, customer: null, ...tax, roundOffPaise: 0, grandPaise: 30_000,
+        lines: [{ variantId: 'v1', name: 'Tea 1', nameTa: 'தேயிலை 1', unit: 'PCS', hsnCode: '0902', qtyMilli: 3_000, pricePaise: 10_000, mrpPaise: null, discountPaise: 0, ratePercent: 5, cessPercent: 0, ...tax, totalPaise: 30_000 }],
+      };
+      // A real shop's bill is no business of a test counter, and is not shown.
+      cloud.others = [other, { ...other, id: '01KXYZ00000000000000000002', number: 'IKANK3/27/000041', shop: { ...other.shop, test: false } }];
+
+      await keys.press('Shift+F9');
+      const [find, told, found] = [page.locator('#find-bill'), page.getByTestId('told'), page.getByTestId('found-bill')];
+      await expect(find).toBeFocused();
+      await keys.type('041');
+      await keys.press('F9');
+      await expect(told).toHaveText(t('returns.longer'));
+      await find.fill('000099');
+      await keys.press('F9');
+      await expect(told).toHaveText(t('returns.nowhere'));
+      cloud.up = false;
+      await find.fill('000041');
+      await keys.press('F9');
+      await expect(told).toHaveText(t('returns.OFFLINE'));
+      cloud.up = true;
+      await keys.press('F9');
+      await expect(found).toHaveCount(1);
+      await expect(found).toContainText(`${t('shop.counter')} K2`);
+      expect(await pastTheEdge(page)).toEqual([]);
+      await expect(find).toBeFocused();
+      await keys.press('Enter');
+      await expect(page.getByTestId('elsewhere')).toContainText(t('returns.madeAt', { counter: 'K2' }));
+      await expect(page.getByTestId('elsewhere')).toContainText(t('returns.silent', { when: '|' }).split('|')[1]);
+      const came = page.locator('.came');
+      await expect(came).toBeFocused();
+      await came.fill('2');
+      await page.locator('#why').fill('Stale');
+      await expect(page.locator('#who')).toHaveValue('Mani');
+      if (!process.env['CI']) await page.screenshot({ path: path.join(root, `dist/.playwright/pos-returns-elsewhere-${lang}.png`) });
+      expect(await pastTheEdge(page)).toEqual([]);
+      // The line is lost before the money goes out: nothing is given.
+      cloud.up = false;
+      await page.locator('#why').press('Enter');
+      await expect(told).toHaveText(t('returns.OFFLINE'));
+      cloud.up = true;
+      // Meanwhile two of the three came back at the third counter: two more are too many, one is right.
+      cloud.others = [{ ...other, returns: [{ noteId: '01KXYZ00000000000000000009', billId: other.id, lines: [{ lineNo: 1, qtyMilli: 2_000 }] }] }];
+      await page.locator('#why').press('Enter');
+      await expect(told).toHaveText(t('returns.QTY'));
+      expect(cloud.credits).toHaveLength(0);
+      await keys.press('Escape');
+      await expect(find).toBeFocused();
+      await keys.press('F9');
+      await expect(found).toHaveCount(1);
+      await keys.press('Enter');
+      await expect(page.getByTestId('sold')).toContainText(t('returns.was', { qty: 2 }));
+      await came.fill('1');
+      await page.locator('#why').fill('Stale');
+      await page.locator('#why').press('Enter');
+      await expect(page.getByTestId('notice')).toContainText('CKANK1/');
+      await expect(page.getByTestId('notice')).toContainText('₹100.00');
+      await expect.poll(() => cloud.credits.length, { timeout: 20_000 }).toBe(1);
+      expect(cloud.credits[0]).toMatchObject({ grandPaise: 10_000, against: { id: other.id, number: other.number }, recipient: { name: 'Mani' } });
+
+      // The other way: of a bill made here two came back elsewhere. Known here without a line.
+      await keys.type('771\n771\n771\n');
+      await expect(page.getByTestId('total')).toHaveText('₹300.00');
+      await pay(page);
+      await expect.poll(() => cloud.bills.size, { timeout: 20_000 }).toBe(1);
+      const [own] = [...cloud.bills.keys()];
+      cloud.returnedElsewhere = [{ noteId: '01KXYZ00000000000000000010', billId: own, lines: [{ lineNo: 1, qtyMilli: 2_000 }] }];
+      await expect.poll(() => page.evaluate((id) => window.counter.soldBill(id).then((b) => b?.returned), own), { timeout: 20_000 }).toEqual([{ lineNo: 1, qtyMilli: 2_000 }]);
+      cloud.up = false;
+      expect(await page.evaluate((billId) => window.counter.giveBack({ billId, lines: [{ lineNo: 1, qtyMilli: 2_000 }], mode: 'cash', reason: 'Again', restock: true, buyer: { name: 'Mani', address: 'Karur' } }, null), own)).toEqual({ ok: false, problem: 'QTY' });
+      expect(await page.evaluate((billId) => window.counter.giveBack({ billId, lines: [{ lineNo: 1, qtyMilli: 1_000 }], mode: 'cash', reason: 'The last', restock: true, buyer: { name: 'Mani', address: 'Karur' } }, null), own)).toMatchObject({ ok: true, grandPaise: 10_000 });
+    } finally {
+      await cloud.stop();
+    }
+  });
+}
+
+for (const lang of ['ta', 'en'] as const) {
   test(`kadan: a part of a bill on somebody's account, without a line too, over the limit only with a manager, paid back at the counter, and lowered by what comes back (${lang})`, async () => {
     test.slow();
     const t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, lang, key, params);

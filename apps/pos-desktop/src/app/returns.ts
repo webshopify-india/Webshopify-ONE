@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, ou
 import { formatInr, posDictionaries, translate, type Lang } from '@webshopify-one/i18n';
 import { isWords, oneLine, type BillLine } from '@webshopify-one/pos/bill';
 import { creditOf, returnedByLine, type RefundMode, type ReturnedLine } from '@webshopify-one/pos/credit';
-import type { CounterBridge, FoundBill, GiveBack, GiveBackResult, Person, PinResult, SoldBill } from '../../counter/contract';
+import type { CounterBridge, FoundBill, FoundElsewhere, GiveBack, GiveBackResult, Person, PinResult, SoldBill } from '../../counter/contract';
 import { PinPage } from './pin';
 import { indianTime } from './time';
 import { qtyMilli, qtyText } from './typed';
@@ -30,6 +30,9 @@ export class ReturnsPage implements OnInit {
 
   protected readonly text = signal('');
   protected readonly found = signal<FoundBill[]>([]);
+  /** Bills of the other counters, once they were asked for; null: the list is this counter's. */
+  protected readonly others = signal<FoundElsewhere[] | null>(null);
+  protected readonly asked = signal(false);
   protected readonly at = signal(0);
   protected readonly bill = signal<SoldBill | null>(null);
   /** What was typed for each line of the bill; empty: nothing of it came back. */
@@ -75,6 +78,7 @@ export class ReturnsPage implements OnInit {
   protected when = indianTime;
   protected qty = qtyText;
   protected value = (event: Event) => (event.target as HTMLInputElement).value;
+  protected counterOf = (f: FoundBill) => ('counter' in f ? (f as FoundElsewhere).counter : null);
   protected nameOf = (l: BillLine) => (this.lang() === 'ta' && l.nameTa ? l.nameTa : l.name);
 
   ngOnInit(): void {
@@ -97,16 +101,21 @@ export class ReturnsPage implements OnInit {
       if (this.bill()) return this.other();
       return this.closed.emit();
     }
+    if (event.key === 'F9' && !this.bill()) {
+      event.preventDefault();
+      return void this.lookElsewhere();
+    }
     const by = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
     if (by && !this.bill()) {
       event.preventDefault();
-      this.at.update((n) => Math.max(0, Math.min(this.found().length - 1, n + by)));
+      this.at.update((n) => Math.max(0, Math.min((this.others() ?? this.found()).length - 1, n + by)));
     }
   }
 
   protected search(text: string): void {
     this.text.set(text);
     this.told.set(null);
+    this.others.set(null);
     const no = ++this.searchNo;
     void this.counter.findBills(text).then((all) => {
       if (no !== this.searchNo) return;
@@ -115,10 +124,31 @@ export class ReturnsPage implements OnInit {
     }, () => this.told.set(this.t('stopped')));
   }
 
+  /** Bills of the shop's other counters. They are in the cloud, so it needs the line. */
+  protected async lookElsewhere(): Promise<void> {
+    if (this.asked()) return;
+    if (this.text().replace(/[^A-Za-z0-9/]/g, '').length < 4) {
+      this.told.set(this.t('returns.longer'));
+      return this.focus('#find-bill');
+    }
+    const no = this.searchNo;
+    this.told.set(null);
+    this.asked.set(true);
+    const result = await this.counter.askElsewhere(this.text()).catch(() => null);
+    this.asked.set(false);
+    // Another number was typed meanwhile.
+    if (no !== this.searchNo) return;
+    if (!result?.ok) return this.told.set(this.t('returns.OFFLINE'));
+    this.others.set(result.found);
+    this.at.set(0);
+    if (result.found.length === 0) this.told.set(this.t('returns.nowhere'));
+    this.focus('#find-bill');
+  }
+
   protected async choose(i = this.at()): Promise<void> {
     // The list may still be that of the text before.
     const no = this.searchNo;
-    const all = await this.counter.findBills(this.text()).catch(() => []);
+    const all: FoundBill[] = this.others() ?? (await this.counter.findBills(this.text()).catch(() => []));
     const chosen = no === this.searchNo ? all[i] : undefined;
     const b = chosen ? await this.counter.soldBill(chosen.id).catch(() => null) : null;
     if (!b) return this.told.set(this.t('returns.notFound'));
@@ -184,7 +214,7 @@ export class ReturnsPage implements OnInit {
         return result;
       }
       if (result.problem === 'PIN') return result;
-      const known = ['QTY', 'NOTHING', 'REASON', 'RECIPIENT', 'TOO_LATE', 'BILL_GONE', 'APPROVER'].includes(result.problem);
+      const known = ['QTY', 'NOTHING', 'REASON', 'RECIPIENT', 'TOO_LATE', 'BILL_GONE', 'APPROVER', 'OFFLINE'].includes(result.problem);
       this.told.set(this.t(known ? `returns.${result.problem}` : result.problem === 'NOT_SAVED' ? 'returns.NOT_SAVED' : `problem.${result.problem}`));
     } catch {
       this.told.set(this.t('stopped'));

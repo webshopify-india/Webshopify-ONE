@@ -43,6 +43,13 @@ export function uuidOf(ulid: string): string {
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
 }
 
+/** And back into the writing of the counters. */
+export function ulidOf(uuid: string): string {
+  let n = BigInt(`0x${uuid.replace(/-/g, '')}`), out = '';
+  for (let i = 0; i < 26; i++, n /= 32n) out = DIGITS[Number(n % 32n)] + out;
+  return out;
+}
+
 /** Text the database can hold: it has no place for a zero character or half of a pair. */
 const text = (v: unknown, most: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= most && !v.includes('\0') && !/\p{Surrogate}/u.test(v);
 const maybe = (v: unknown, most: number) => v === null || text(v, most);

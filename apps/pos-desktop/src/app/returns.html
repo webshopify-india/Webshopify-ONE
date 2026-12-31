@@ -9,6 +9,9 @@
     </div>
     @if (bill(); as b) {
       <form (submit)="$event.preventDefault(); give()">
+        @if (b.elsewhere; as e) {
+          <p class="ws-banner" [class.ws-banner--warn]="e.silentSince" data-testid="elsewhere">{{ t('returns.madeAt', { counter: e.counter }) }}@if (e.silentSince; as since) { {{ t('returns.silent', { when: when(since) }) }} }</p>
+        }
         <p data-testid="of-bill"><strong class="num">{{ b.number }}</strong> · {{ when(b.createdAt) }} · {{ inr(b.grandPaise) }}</p>
         <table class="ws-table">
           <thead><tr><th scope="col">{{ t('item') }}</th><th scope="col" class="is-numeric">{{ t('returns.sold') }}</th><th scope="col" class="is-numeric">{{ t('returns.came') }}</th></tr></thead>
@@ -45,12 +48,12 @@
       <form (submit)="$event.preventDefault(); choose()">
         <div class="field wide"><label for="find-bill">{{ t('returns.find') }}</label><input id="find-bill" type="text" class="ws-input num" maxlength="16" autocomplete="off" spellcheck="false" [value]="text()" (input)="search(value($event))" /></div>
         <ul class="bills" role="listbox" [attr.aria-label]="t('returns.find')">
-          @for (f of found(); track f.id; let i = $index) {
-            <li role="option" [attr.aria-selected]="i === at()" (mousedown)="$event.preventDefault(); choose(i)" data-testid="found-bill"><span><strong class="num">{{ f.number }}</strong> <small>{{ when(f.createdAt) }}@if (f.buyer) { · {{ f.buyer }} }</small></span><span class="num">{{ inr(f.grandPaise) }}</span></li>
-          } @empty { <li class="hint">{{ t('returns.notFound') }}</li> }
+          @for (f of others() ?? found(); track f.id; let i = $index) {
+            <li role="option" [attr.aria-selected]="i === at()" (mousedown)="$event.preventDefault(); choose(i)" data-testid="found-bill"><span><strong class="num">{{ f.number }}</strong> <small>{{ when(f.createdAt) }}@if (f.buyer) { · {{ f.buyer }} }@if (counterOf(f); as c) { · {{ t('shop.counter') }} {{ c }} }</small></span><span class="num">{{ inr(f.grandPaise) }}</span></li>
+          } @empty { <li class="hint">{{ t(others() ? 'returns.nowhere' : 'returns.notFound') }}</li> }
         </ul>
         <p class="hint">{{ t('returns.only') }}</p>
-        <div class="row"><button type="submit" class="ws-btn ws-btn--primary">{{ t('returns.choose') }} <kbd>Enter</kbd></button><button type="button" class="ws-btn ws-btn--ghost back" (click)="closed.emit()">{{ t('setup.back') }} <kbd>Esc</kbd></button></div>
+        <div class="row"><button type="submit" class="ws-btn ws-btn--primary">{{ t('returns.choose') }} <kbd>Enter</kbd></button><button type="button" class="ws-btn ws-btn--secondary" [disabled]="asked()" (click)="lookElsewhere()" data-testid="look-elsewhere">{{ t('returns.elsewhere') }} <kbd>F9</kbd></button><button type="button" class="ws-btn ws-btn--ghost back" (click)="closed.emit()">{{ t('setup.back') }} <kbd>Esc</kbd></button></div>
       </form>
     }
   </div>

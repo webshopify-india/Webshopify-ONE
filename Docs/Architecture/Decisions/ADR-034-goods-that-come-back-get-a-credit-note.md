@@ -17,7 +17,7 @@ Status: Accepted · Date: 2026-12-31 · Deciders: engineering; Founder to confir
 
 ## What is left
 
-- Only bills of the same counter can be returned there. Bills of another counter, or of a PC that was replaced, need a question to the cloud.
+- Bills of another counter, or of a PC that was replaced, need a question to the cloud: built in WSO-066 (ADR-042).
 - A bill from before a discount was entered wrongly, or a price put right without goods coming back, is not covered: a credit note here always brings goods back.
 - A cash refund for a bill that was paid by UPI is possible; the shop decides. The credit note says how it was given back.
 - Debit notes (`D`) are not built.

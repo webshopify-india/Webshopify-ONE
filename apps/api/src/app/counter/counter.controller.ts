@@ -1,10 +1,11 @@
 import { BadRequestException, Body, Controller, Get, HttpCode, Post, Query } from '@nestjs/common';
-import type { CounterAnswer, CounterCustomers, CounterHello, CounterItems, CounterMessage } from '@webshopify-one/contracts';
+import type { CounterAnswer, CounterBills, CounterCustomers, CounterHello, CounterItems, CounterMessage } from '@webshopify-one/contracts';
 import { AllowWhenReadOnly } from '../subscriptions/allow-read-only.decorator';
 import { requireDevice } from '../tenant/tenant-context';
 import { BillsService } from './bills.service';
 import { CounterService } from './counter.service';
 import { KadanService } from './kadan.service';
+import { ReturnsService } from './returns.service';
 
 /** For registered billing counters only (ADR-026): no person's sign-in opens these. */
 @Controller('counter')
@@ -13,6 +14,7 @@ export class CounterController {
     private readonly counter: CounterService,
     private readonly bills: BillsService,
     private readonly kadan: KadanService,
+    private readonly returns: ReturnsService,
   ) {}
 
   /** The counter says that it is there and learns whose bills it writes. Changes nothing of the shop, so it works in a read-only account. */
@@ -35,6 +37,12 @@ export class CounterController {
   @Get('customers')
   customers(@Query('since') since?: string, @Query('after') after?: string): Promise<CounterCustomers> {
     return this.kadan.customers(requireDevice(), since, after);
+  }
+
+  /** Bills of any counter of the shop by their number, for goods that come back here. */
+  @Get('bills')
+  billsOf(@Query('number') number?: string): Promise<CounterBills> {
+    return this.returns.bills(requireDevice(), number);
   }
 
   /**

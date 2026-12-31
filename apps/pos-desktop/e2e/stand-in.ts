@@ -1,4 +1,4 @@
-import type { CounterCustomer, CounterGap, CounterItem, CounterPerson } from '@webshopify-one/contracts';
+import type { CounterBill, CounterCustomer, CounterGap, CounterItem, CounterPerson, CounterReturn } from '@webshopify-one/contracts';
 import { spkiOf } from '@webshopify-one/pos/rescue';
 import { generateKeyPairSync } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
@@ -24,6 +24,8 @@ export async function standIn() {
       const variantId = `v${n}`;
       cloud.items.set(variantId, { item: { variantId, name: `Tea ${n}`, nameTa: `தேயிலை ${n}`, hsnCode: '0902', unit: 'PCS', pricePaise: 10_000, mrpPaise: null, taxClass: 'GST5', barcodes: [`77${n}`], ...over }, changed: ++cloud.clock });
     },
+    /** Bills of other counters, and what came back of this one's elsewhere. */
+    others: [] as CounterBill[], returnedElsewhere: [] as CounterReturn[],
     address: '',
     stop: () => Promise.resolve() as Promise<unknown>,
   };
@@ -77,12 +79,13 @@ export async function standIn() {
       if (url.pathname === '/api/v1/counter/hello') cloud.versions.push(String(sent['appVersion']));
       if (url.pathname === '/api/v1/counter/hello')
         return say(200, {
-          rescueKey: spkiOf(cloud.key.publicKey),
+          rescueKey: spkiOf(cloud.key.publicKey), returnedElsewhere: cloud.returnedElsewhere,
           hasLast: !sent['lastBill'] || cloud.bills.has(sent['lastBill']) || [...cloud.shifts, ...cloud.credits, ...cloud.receipts].some((s) => s['id'] === sent['lastBill']),
           terminalId: cloud.id, branchCode: 'KAN', counterCode: cloud.letter, counterName: 'Front', branchName: 'Karur', gaps: cloud.gaps, discountPercent: cloud.discountPercent, people: cloud.people, lockMinutes: cloud.lockMinutes, shiftRequired: cloud.shiftRequired, now: new Date(Date.now() + cloud.ahead).toISOString(),
           shop: { name: 'Kannan Stores', nameTa: 'கண்ணன் ஸ்டோர்ஸ்', address: '4, Car Street, Karur 639001', state: 'Tamil Nadu', stateCode: '33', taxMode: 'regular', gstin: '33AAAAA0000A1Z0', fssai: null },
           rates: [{ taxClassCode: 'GST5', ratePercent: 5, cessPercent: 0, effectiveFrom: '2017-07-01', effectiveTo: null }],
         });
+      if (url.pathname === '/api/v1/counter/bills') return say(200, { bills: cloud.others.filter((b) => b.number.includes(url.searchParams.get('number') ?? '')) });
       const from = Number(url.searchParams.get('since') ?? 0);
       if (url.pathname === '/api/v1/counter/customers') return say(200, { whole: from === 0, customers: [...cloud.customers.values()].filter((c) => c.changed >= from), gone: [], after: null, bookmark: String(cloud.clock + 1) });
       return say(200, { whole: from === 0, items: [...cloud.items.values()].filter((i) => i.changed >= from).map((i) => i.item), gone: [], after: null, bookmark: String(cloud.clock + 1) });

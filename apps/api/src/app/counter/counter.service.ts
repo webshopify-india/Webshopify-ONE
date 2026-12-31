@@ -5,6 +5,7 @@ import { stateName, toPaise } from '@webshopify-one/tax';
 import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
 import { DB } from '../db/db.module';
 import { RescueKey } from './rescue-key';
+import { ReturnsService } from './returns.service';
 import { SettingsService } from '../settings/settings.service';
 import type { DeviceContext } from '../tenant/tenant-context';
 
@@ -31,6 +32,7 @@ export class CounterService {
     @Inject(DB) private readonly handle: DbHandle,
     private readonly rescue: RescueKey,
     private readonly settings: SettingsService,
+    private readonly returns: ReturnsService,
   ) {}
 
   async hello(device: DeviceContext, appVersion?: string, lastBill?: string): Promise<CounterHello> {
@@ -71,6 +73,7 @@ export class CounterService {
       const last = isId ? await tx.execute(sql`SELECT 1 FROM sales.counter_message WHERE org_id = ${device.orgId} AND key IN (${`${lastBill}:BillCreated:1`}, ${`${lastBill}:ShiftClosed:1`}, ${`${lastBill}:CreditNoteCreated:1`}, ${`${lastBill}:KadanReceived:1`}, ${`${lastBill}:CustomerCreated:1`})`) : null;
       return {
         rescueKey: this.rescue.public,
+        returnedElsewhere: await this.returns.elsewhere(tx, device),
         hasLast: last === null || last.rows.length > 0,
         terminalId: t.id, branchCode: b.invoicePrefix, counterCode: t.code, counterName: t.name, branchName: b.name,
         shop: { name: org.tradeName, nameTa: org.tradeNameTa, address, state: state ?? '', stateCode: b.stateCode, taxMode: org.gstScheme, gstin: org.gstScheme === 'unregistered' ? null : org.gstin, fssai: b.fssaiNumber },

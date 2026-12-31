@@ -44,6 +44,8 @@ export interface CounterHello {
   now: string;
   /** Does the cloud have the bill the counter named as the last it handed over? False: it lost some, as after a restored backup. */
   hasLast: boolean;
+  /** Goods of this counter's bills that came back at another one. A cloud of before says nothing of it. */
+  returnedElsewhere?: CounterReturn[];
   /** The cloud's key for the second copy of bills that have not reached it (ADR-028). */
   rescueKey: string;
 }
@@ -112,4 +114,60 @@ export interface CounterCustomers {
   gone: string[];
   after: string | null;
   bookmark: string;
+}
+
+/** A credit note, as far as another counter has to know it: how much of which line of which bill came back. */
+export interface CounterReturn {
+  noteId: string;
+  billId: string;
+  lines: Array<{ lineNo: number; qtyMilli: number }>;
+}
+
+export interface CounterBillLine {
+  variantId: string;
+  name: string;
+  nameTa: string | null;
+  unit: string;
+  hsnCode: string | null;
+  qtyMilli: number;
+  pricePaise: number;
+  mrpPaise: number | null;
+  discountPaise: number;
+  ratePercent: number;
+  cessPercent: number;
+  taxablePaise: number;
+  cgstPaise: number;
+  sgstPaise: number;
+  igstPaise: number;
+  cessPaise: number;
+  totalPaise: number;
+}
+
+/** A bill of any counter of the shop, for goods that come back (ADR-042). */
+export interface CounterBill {
+  id: string;
+  number: string;
+  type: 'I' | 'B' | 'M' | 'S';
+  billDate: string;
+  createdAt: string;
+  shop: CounterHello['shop'] & { phone: string | null; hsnDigits: 0 | 4 | 6 | 8; test?: boolean };
+  recipient: { name: string; address: string; state: string; stateCode: string; gstin?: string } | null;
+  place: { state: string; stateCode: string } | null;
+  customer: { id: string; name: string; nameTa: string | null } | null;
+  lines: CounterBillLine[];
+  taxablePaise: number;
+  cgstPaise: number;
+  sgstPaise: number;
+  igstPaise: number;
+  cessPaise: number;
+  roundOffPaise: number;
+  grandPaise: number;
+  /** The counter that made it. */
+  counter: string;
+  /** When that counter was last heard of, if that is a while ago: what came back there since is not known. */
+  silentSince: string | null;
+  returns: CounterReturn[];
+}
+export interface CounterBills {
+  bills: CounterBill[];
 }
