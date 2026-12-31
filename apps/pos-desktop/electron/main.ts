@@ -29,6 +29,8 @@ async function serve(request: Request): Promise<Response> {
     return new Response(html ? body.toString().replaceAll('WSO_CSP_NONCE_PLACEHOLDER', nonce) : new Uint8Array(body), {
       headers: {
         'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream',
+        // The files keep their names from one version to the next, and an update must show at once.
+        'cache-control': 'no-store',
         ...(html ? { 'content-security-policy': `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'nonce-${nonce}'; font-src 'self'; img-src 'self' data:; base-uri 'self'; form-action 'none'` } : {}),
       },
     });
