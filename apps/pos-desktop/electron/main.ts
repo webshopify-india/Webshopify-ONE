@@ -5,6 +5,8 @@ import path from 'node:path';
 import { given, openCounter } from '../counter/counter';
 
 /** The counter in Electron: serves the window from its own files and passes its questions on. */
+// Under this name Windows keeps the program's shortcut and window together; the installer gives the same.
+app.setAppUserModelId('in.webshopify.one.counter');
 const dataDir = given('data');
 if (dataDir) app.setPath('userData', path.resolve(dataDir));
 
@@ -27,6 +29,8 @@ async function serve(request: Request): Promise<Response> {
     return new Response(html ? body.toString().replaceAll('WSO_CSP_NONCE_PLACEHOLDER', nonce) : new Uint8Array(body), {
       headers: {
         'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream',
+        // The files keep their names from one version to the next, and an update must show at once.
+        'cache-control': 'no-store',
         ...(html ? { 'content-security-policy': `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'nonce-${nonce}'; font-src 'self'; img-src 'self' data:; base-uri 'self'; form-action 'none'` } : {}),
       },
     });
@@ -39,9 +43,15 @@ async function start() {
   // Linux is for tests only, on machines without a keyring; on Windows the secret is sealed for this person on this computer.
   if (process.platform === 'linux') safeStorage.setUsePlainTextEncryption(true);
   const vault = safeStorage.isEncryptionAvailable() ? { seal: (text: string) => safeStorage.encryptString(text).toString('base64'), open: (sealed: string) => safeStorage.decryptString(Buffer.from(sealed, 'base64')) } : null;
-  const counter = openCounter(app.getPath('userData'), vault, async () => {
-    const chosen = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] });
-    return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
+  const counter = openCounter(app.getPath('userData'), {
+    vault,
+    askFolder: async () => {
+      const chosen = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] });
+      return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
+    },
+    version: app.isPackaged ? app.getVersion() : 'dev',
+    // Installed, it has a few made-up goods to try it with until it joins a shop, and nobody sets its clock from outside.
+    ...(app.isPackaged ? { demo: 100 } : { demo: Number(given('demo') ?? 0), clock: Number(given('clock') ?? 0) }),
   });
   app.on('will-quit', () => counter.close());
 

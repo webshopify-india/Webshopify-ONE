@@ -22,7 +22,6 @@ import { installedPrinters } from './windows-printer';
  * store; one named at the start goes before it: `--printer=tcp:192.168.1.50`, `--printer=file:/dev/usb/lp0`, `--paper=58`.
  */
 export const given = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
-const demo = Number(given('demo') ?? 0);
 const taxMode = (['composition', 'unregistered'] as TaxMode[]).find((m) => m === given('tax')) ?? 'regular';
 const TRIAL: Terminal = { branch: 'TST', counter: '1', roundToRupee: true, shop: { ...TEST_SHOP, taxMode, gstin: taxMode === 'unregistered' ? null : TEST_SHOP.gstin } };
 const paperOf = (value: unknown): Paper => (Number(value) === 58 ? 58 : 80);
@@ -30,7 +29,6 @@ const paperOf = (value: unknown): Paper => (Number(value) === 58 ? 58 : 80);
 const SERVER = given('cloud') ?? 'https://one.webshopify.in';
 /** How often the cloud is asked (Offline-Sync-Architecture §6); less often while it does not answer. */
 const EVERY_MS = Number(given('every') ?? 30_000);
-const VERSION = 'm01';
 /** The cloud takes a megabyte at a time; a bill of ten lines is about four thousand letters. */
 const AT_ONCE = { bills: 20, letters: 300_000 };
 /** A scan may still be on its way to the screen: that long after the last one nothing changes under it. */
@@ -70,17 +68,28 @@ const buyerOf = (value: unknown): Buyer | null => {
 const draftOf = (kept: unknown): { lines: Line[]; buyer: Buyer | null } => (Array.isArray(kept) ? { lines: kept as Line[], buyer: null } : ((kept ?? { lines: [], buyer: null }) as { lines: Line[]; buyer: Buyer | null }));
 const textOf = (value: unknown) => (typeof value === 'string' ? value.slice(0, 200) : '');
 const langOf = (value: unknown): Lang => (isLang(value as string) ? (value as Lang) : 'en');
-/** The PC's clock; `--clock=<milliseconds>` sets it wrong, for tests. */
-const now = () => Date.now() + Number(given('clock') ?? 0);
+/** The PC's clock, and by how much a test sets it wrong. */
+let setWrong = 0;
+const now = () => Date.now() + setWrong;
 const todayInIndia = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(now());
 
 export type Answers = Record<keyof CounterBridge, (...args: unknown[]) => unknown>;
 
-/**
- * Opens the counter in a folder. Throws where another program has its store open. Without a vault it cannot join a shop.
- * `askFolder` lets the person choose a folder in a window of the system: the counter's own window cannot name one.
- */
-export function openCounter(folder: string, vault: Vault | null = null, askFolder: () => Promise<string | null> = async () => null): { answers: Answers; close: () => void } {
+export interface Around {
+  vault?: Vault | null;
+  /** Lets the person choose a folder in a window of the system: the counter's own window cannot name one. */
+  askFolder?: () => Promise<string | null>;
+  /** Told to the cloud, and shown to the owner. */
+  version?: string;
+  /** How many made-up goods a counter without a shop has to try things with. */
+  demo?: number;
+  /** For tests: milliseconds the PC's clock is wrong by. */
+  clock?: number;
+}
+
+/** Opens the counter in a folder. Throws where another program has its store open. Without a vault it cannot join a shop. */
+export function openCounter(folder: string, { vault = null, askFolder = async () => null, version = 'dev', demo = 0, clock: wrongBy = 0 }: Around = {}): { answers: Answers; close: () => void } {
+  setWrong = wrongBy;
   let account: Account | null = readAccount(folder);
   let terminal: Terminal = TRIAL;
   const open = (): CounterStore => {
@@ -147,7 +156,7 @@ export function openCounter(folder: string, vault: Vault | null = null, askFolde
   async function sync(): Promise<void> {
     if (!account || !vault || closed) return;
     try {
-      const cloud = cloudAt(account.server, vault.open(account.token), VERSION);
+      const cloud = cloudAt(account.server, vault.open(account.token), version);
       // Until the shop's details have come once, the open store is the trial's: its bills are nobody's and never leave.
       const own = canOpen(account.hello);
       const last = own ? store.lastDone() : null;
@@ -238,7 +247,7 @@ export function openCounter(folder: string, vault: Vault | null = null, askFolde
     }
     const pair = generateKeyPairSync('ed25519');
     try {
-      const { terminalId, deviceToken } = await register(SERVER, code, `ed25519:${pair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64')}`, VERSION);
+      const { terminalId, deviceToken } = await register(SERVER, code, `ed25519:${pair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64')}`, version);
       account = { server: SERVER, terminalId, token: vault.seal(deviceToken), key: vault.seal(pair.privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64')), hello: null };
       writeAccount(folder, account);
     } catch (error) {

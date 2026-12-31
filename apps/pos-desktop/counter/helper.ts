@@ -11,7 +11,7 @@ import { given, openCounter, type Answers } from './counter';
 const folder = given('data');
 if (!folder) throw new Error('where is the counter to keep its bills? --data=<folder>');
 mkdirSync(folder, { recursive: true });
-const counter = openCounter(folder);
+const counter = openCounter(folder, { demo: Number(given('demo') ?? 0) });
 
 const known = (name: unknown): name is keyof Answers => CHANNELS.some((c) => c === name);
 const say = (answer: object) => process.stdout.write(`${JSON.stringify(answer)}\n`);

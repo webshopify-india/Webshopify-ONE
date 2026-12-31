@@ -39,7 +39,7 @@
             "maximumError": "1mb"
           }
         ],
-        "outputHashing": "all"
+        "outputHashing": "none"
       },
       "cache": true,
       "dependsOn": [

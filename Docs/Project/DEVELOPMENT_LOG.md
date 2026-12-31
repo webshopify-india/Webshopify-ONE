@@ -4,6 +4,14 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — An installer for the counter (WSO-053)
+
+- **One file, one double click.** It installs the billing counter for the person signed in to Windows, without an administrator, with links on the desktop and in the start menu. Until it joins a shop it has a hundred made-up goods to try.
+- **Tried on Windows from the first double click to the removal**, with an update in the middle of a bill. Bills outlive the program.
+- **Made on the company's server, not published** (ADR-030): what jobs of a public repository leave behind, anybody can fetch. Both builds print one number over all their files.
+- The packaging tool has a folder and a lockfile of its own, `tools/counter-installer`: in the main project it would have brought 21 more known weaknesses of severity "high" among the build tools.
+- Missing for a shop: a code-signing certificate, updates by themselves.
+
 ## 2026-12-31 — Released: counters, bills and what goes with them
 
 - **On the live site** since 2026-12-31, version `2026.12.31-e5266bb`, on the owner's word: everything of WSO-052 (pull requests #63 to #67) with migrations 0016 to 0019. Going back: `node scripts/deploy/release.mjs --no-build --version 2026.12.30-acf69de`; what that means is in the runbook.
