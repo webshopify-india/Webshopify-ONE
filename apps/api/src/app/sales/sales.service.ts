@@ -38,14 +38,14 @@ export class SalesService {
       const ids = await this.access.within(tx, ctx, q.branchId);
       const which = sql`b.org_id = ${ctx.orgId} AND ${inBranches(sql`b.branch_id`, ids)} AND ${number ? sql`position(${number} IN b.number) > 0` : sql`b.bill_date = ${day}`}`;
       const { rows } = await tx.execute<Row>(sql`
-        SELECT b.id, b.number, b.bill_date::text AS bill_date, b.made_at, t.code AS counter, b.grand_total, b.recipient->>'name' AS buyer, coalesce((b.shop->>'test')::boolean, false) AS test,
+        SELECT b.id, b.number, b.bill_date::text AS bill_date, b.made_at, t.code AS counter, b.grand_total, b.recipient->>'name' AS buyer, b.made_by_name AS by_name, coalesce((b.shop->>'test')::boolean, false) AS test,
                (SELECT count(*)::int FROM sales.bill_line l WHERE l.org_id = b.org_id AND l.bill_id = b.id) AS items,
                ARRAY(SELECT DISTINCT p.mode FROM sales.bill_payment p WHERE p.org_id = b.org_id AND p.bill_id = b.id ORDER BY 1) AS modes
         FROM sales.bill b JOIN core.terminal t ON t.id = b.terminal_id
         WHERE ${which} ${q.before ? sql`AND (b.made_at, b.id) < (SELECT x.made_at, x.id FROM sales.bill x WHERE x.org_id = ${ctx.orgId} AND x.id = ${q.before})` : sql``}
         ORDER BY b.made_at DESC, b.id DESC LIMIT ${PAGE}`);
       const bills = rows.map((r): SaleRow => ({
-        id: r['id'] as string, number: r['number'] as string, billDate: r['bill_date'] as string, madeAt: at(r['made_at']), counter: r['counter'] as string, items: r['items'] as number, grandTotal: Number(r['grand_total']), modes: r['modes'] as PayMode[], buyer: r['buyer'] as string | null, test: r['test'] as boolean,
+        id: r['id'] as string, number: r['number'] as string, billDate: r['bill_date'] as string, madeAt: at(r['made_at']), counter: r['counter'] as string, items: r['items'] as number, grandTotal: Number(r['grand_total']), modes: r['modes'] as PayMode[], buyer: r['buyer'] as string | null, by: r['by_name'] as string | null, test: r['test'] as boolean,
       }));
 
       let totals: SalesDay['totals'] = null;
@@ -88,7 +88,7 @@ export class SalesService {
       const { rows: payments } = await tx.execute<Row>(sql`SELECT * FROM sales.bill_payment WHERE org_id = ${ctx.orgId} AND bill_id = ${id} ORDER BY line_no`);
       const shop = b['shop'] as Sale['shop'] & { test?: boolean };
       return {
-        id, number: b['number'] as string, billDate: b['day'] as string, madeAt: at(b['made_at']), receivedAt: at(b['received_at']), counter: b['counter'] as string, branchId: b['branch_id'] as string, docType: b['doc_type'] as Sale['docType'], test: shop.test === true,
+        id, number: b['number'] as string, billDate: b['day'] as string, madeAt: at(b['made_at']), receivedAt: at(b['received_at']), counter: b['counter'] as string, branchId: b['branch_id'] as string, by: b['made_by_name'] as string | null, approvedBy: b['approved_by_name'] as string | null, docType: b['doc_type'] as Sale['docType'], test: shop.test === true,
         taxableValue: Number(b['taxable_value']), cgst: Number(b['cgst']), sgst: Number(b['sgst']), cess: Number(b['cess']), roundOff: Number(b['round_off']), grandTotal: Number(b['grand_total']),
         shop: { name: shop.name, nameTa: shop.nameTa ?? null, address: shop.address, state: shop.state, stateCode: shop.stateCode, gstin: shop.gstin ?? null },
         recipient: b['recipient'] as Sale['recipient'],

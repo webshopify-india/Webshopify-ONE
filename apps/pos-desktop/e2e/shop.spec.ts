@@ -1,5 +1,6 @@
 import { posDictionaries, translate, type Lang } from '@webshopify-one/i18n';
 import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { randomBytes, scryptSync } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import type {} from '../counter/contract';
@@ -27,7 +28,7 @@ async function start(lang: Lang, cloud: string, ...more: string[]): Promise<Page
   const page = await app.firstWindow();
   await expect(page.getByTestId('test-build')).toBeVisible();
   if ((await page.evaluate(() => document.documentElement.lang)) !== lang) await page.getByRole('button', { name: lang === 'ta' ? 'தமிழ்' : 'English', exact: true }).click();
-  await expect(page.locator('#field')).toBeFocused();
+  await expect(page.locator('#field, #pin')).toBeFocused();
   return page;
 }
 const pastTheEdge = async (page: Page) => {
@@ -368,6 +369,159 @@ test('a counter with a bill on its screen joins nothing until the bill is done',
   }
 });
 
+/** As the API writes it (`apps/api/src/app/users/pin.ts`). */
+const hashOf = (pin: string) => {
+  const salt = randomBytes(16);
+  return ['scrypt', 16384, 8, 1, salt.toString('base64'), scryptSync(pin, salt, 32, { N: 16384, r: 8, p: 1 }).toString('base64')].join('$');
+};
+for (const lang of ['ta', 'en'] as const) {
+  test(`the counter asks who is there, writes it on each bill, and a manager allows more than it may give (${lang})`, async () => {
+    test.slow();
+    const t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, lang, key, params);
+    const cloud = await standIn();
+    const picture = (page: Page, name: string) => (process.env['CI'] ? Promise.resolve() : page.screenshot({ path: path.join(root, `dist/.playwright/pos-${name}-${lang}.png`) }).then(() => undefined));
+    try {
+      cloud.put(1);
+      cloud.discountPercent = 5;
+      let page = await start(lang, cloud.address);
+      const field = page.locator('#field');
+      const told = page.getByTestId('pin-told');
+      const people = page.getByTestId('person');
+      await page.keyboard.press('F11');
+      await expect(page.locator('#code')).toBeFocused();
+      await page.keyboard.type('ABCD2345\n');
+      await expect(page.getByTestId('account')).toContainText('Kannan Stores');
+      await page.keyboard.press('Escape');
+      await expect(field).toBeFocused();
+      // Nobody has a PIN: nobody is asked.
+      await page.keyboard.type('771\n');
+      await expect(page.getByTestId('line')).toHaveCount(1);
+      await pay(page);
+      await expect(page.getByTestId('notice')).toContainText('000001');
+      // The owner gives three people a PIN.
+      const [anbu, bala] = [{ id: 'a', name: 'Anbu', role: 'cashier', pin: hashOf('4821') }, { id: 'b', name: 'Bala Subramaniam Venkatesan', role: 'manager', pin: hashOf('730915') }] as const;
+      cloud.people = [anbu, bala, { id: 'c', name: 'Chitra', role: 'cashier', pin: hashOf('9051') }];
+      await expect(page.locator('#pin')).toBeFocused({ timeout: 20_000 });
+      await expect(people).toHaveCount(3);
+      await picture(page, 'lock');
+      expect(await pastTheEdge(page)).toEqual([]);
+      // No bill without a person, whatever the window says; and the window is told no hash, nor is one lying about.
+      expect(await page.evaluate(() => window.counter.save([{ variantId: 'v1', qtyMilli: 1000 }], [{ mode: 'cash', amountPaise: 10_000 }], null, null))).toEqual({ ok: false, problems: ['LOCKED'] });
+      expect(JSON.stringify(await page.evaluate(() => window.counter.state()))).not.toContain('scrypt');
+      for (const file of readdirSync(path.join(dir, 'data')).filter((f) => f.startsWith('account'))) expect(readFileSync(path.join(dir, 'data', file), 'utf8')).not.toMatch(/scrypt|Anbu/);
+      // The keys of the bill do nothing here; a scan is no try.
+      await page.keyboard.press('F10');
+      await page.keyboard.press('F11');
+      await page.keyboard.press('Escape');
+      await page.keyboard.type('8901030895494\n');
+      await expect(told).toHaveText(t('pin.form'));
+      await page.keyboard.type('4822\n');
+      await expect(told).toHaveText(t('pin.wrong'));
+      await page.keyboard.type('4821\n');
+      await expect(field).toBeFocused();
+      await expect(page.getByTestId('who')).toContainText('Anbu');
+
+      // More than five percent: a manager's name and PIN, and no cashier's.
+      await page.keyboard.type('771\n');
+      await expect(page.getByTestId('line')).toHaveCount(1);
+      await page.keyboard.press('F3');
+      await expect(page.getByTestId('off-hint')).toBeVisible();
+      await page.keyboard.type('12.5%\n');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('approve.title', { percent: 13 }));
+      await expect(people).toHaveCount(1);
+      await expect(page.locator('#pin')).toBeFocused();
+      await picture(page, 'approve');
+      expect(await pastTheEdge(page)).toEqual([]);
+      // Left with Esc: the discount is asked again, and none was given.
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('off-hint')).toBeVisible();
+      await expect(page.getByTestId('off')).toHaveCount(0);
+      await expect(field).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#pin')).toBeFocused();
+      await page.keyboard.type('4821\n');
+      await expect(told).toHaveText(t('pin.wrong'));
+      await page.keyboard.type('730915\n');
+      await expect(page.getByTestId('off')).toHaveText('−12.5%');
+      // It reaches as far as was allowed: twenty is asked anew.
+      expect(await page.evaluate(() => window.counter.save([{ variantId: 'v1', qtyMilli: 1000, off: { percent: 2_000 } }], [{ mode: 'cash', amountPaise: 8_000 }], null, null))).toEqual({ ok: false, problems: ['DISCOUNT_LIMIT'] });
+      expect(await page.evaluate(() => window.counter.approve('a', '4821', [{ variantId: 'v1', qtyMilli: 1000, off: { percent: 2_000 } }], null, null).then(() => 'allowed', () => 'refused'))).toBe('refused');
+      // Aside, locked, taken back by someone else: the approval is still with the bill.
+      await page.keyboard.press('F5');
+      await expect(page.getByTestId('line')).toHaveCount(0);
+      await page.keyboard.press('Control+l');
+      await expect(page.locator('#pin')).toBeFocused();
+      await expect(people.first()).toHaveAttribute('aria-selected', 'true');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.type('9051\n');
+      await expect(page.getByTestId('who')).toContainText('Chitra');
+      await expect(field).toBeFocused();
+      await page.keyboard.press('F5');
+      await expect(page.getByTestId('held')).toHaveCount(1);
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('off')).toHaveText('−12.5%');
+      await pay(page);
+      await expect(page.getByTestId('notice')).toContainText('000002');
+      await expect.poll(() => [...cloud.bills.values()].map((b) => [b.by, b.approvedBy]), { timeout: 20_000 }).toEqual([[undefined, undefined], ['Chitra', bala.name]]);
+      // The next bill has no approval left over.
+      await page.keyboard.type('771\n');
+      await expect(page.getByTestId('line')).toHaveCount(1);
+      expect(await page.evaluate(() => window.counter.save([{ variantId: 'v1', qtyMilli: 1000, off: { percent: 1_000 } }], [{ mode: 'cash', amountPaise: 9_000 }], null, null))).toEqual({ ok: false, problems: ['DISCOUNT_LIMIT'] });
+
+      // Left alone in the midst of the money, it locks itself; the bill and what was paid wait.
+      await page.keyboard.press('F7');
+      await expect(page.getByTestId('due')).toBeVisible();
+      await page.locator('#field').fill('40');
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('due')).toHaveText('₹60.00');
+      // The bill holds up what the cloud says; the shorter time comes to the counter after it.
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Delete');
+      cloud.lockMinutes = 0.05;
+      await expect(page.locator('#pin')).toBeFocused({ timeout: 25_000 });
+      await page.keyboard.type('9051\n');
+      await expect(field).toBeFocused();
+      await page.keyboard.type('771\n');
+      await expect(page.getByTestId('line')).toHaveCount(1);
+      await page.keyboard.press('F7');
+      await page.locator('#field').fill('40');
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('due')).toHaveText('₹60.00');
+      await expect(page.locator('#pin')).toBeFocused({ timeout: 25_000 });
+      await expect(page.getByText(t('lock.bill'))).toBeVisible();
+      await page.keyboard.type('9051\n');
+      await expect(page.getByTestId('due')).toHaveText('₹60.00');
+      await page.keyboard.press('F10');
+      await expect(page.getByTestId('notice')).toContainText('000003');
+
+      // Without a line and after a start it asks again; five wrong ones shut it, also over the next start.
+      await app.close();
+      cloud.up = false;
+      page = await start(lang, cloud.address);
+      await expect(page.locator('#pin')).toBeFocused();
+      for (let i = 0; i < 4; i++) {
+        await page.keyboard.type('1111\n');
+        // The same words as before: only time tells the new answer from the old.
+        await page.waitForTimeout(500);
+        await expect.poll(() => page.evaluate(() => (document.querySelector('ws-pin button[type=submit]') as HTMLButtonElement).disabled)).toBe(false);
+        await expect(page.getByTestId('pin-told')).toHaveText(t('pin.wrong'));
+      }
+      await page.keyboard.type('1111\n');
+      const shut = page.getByTestId('pin-told');
+      await expect(shut).toContainText(t('pin.wait', { time: '|' }).split('|')[0]);
+      await app.close();
+      page = await start(lang, cloud.address);
+      await expect(page.locator('#pin')).toBeFocused();
+      await page.keyboard.type('9051\n');
+      await expect(page.getByTestId('pin-told')).toContainText(t('pin.wait', { time: '|' }).split('|')[0]);
+      expect(await page.evaluate(() => window.counter.state().then((s) => [s.locked, s.who]))).toEqual([true, null]);
+    } finally {
+      await cloud.stop();
+    }
+  });
+}
+
 const api = process.env['WSO_API'];
 test('the same with the real cloud: a shop is made, its counter joins, and a changed price arrives', async () => {
   test.skip(!api, 'no API here');
@@ -405,6 +559,17 @@ test('the same with the real cloud: a shop is made, its counter joins, and a cha
   const { variant } = soap as unknown as { variant: { id: string } };
   const ledger = (await call('GET', `/inventory/movements?variantId=${variant.id}&branchId=${branch.id}`, undefined, token)) as unknown as Array<{ reason: string; qtyDelta: number }>;
   expect(ledger.map((m) => [m.reason, m.qtyDelta])).toEqual([['sale', -1]]);
+  // With a PIN in the cloud the counter asks for it, and the owner sees who made the next bill.
+  const [owner] = (await call('GET', '/users', undefined, token)) as unknown as Array<{ membershipId: string }>;
+  await call('POST', `/users/${owner.membershipId}/pin`, { pin: '730915' }, token);
+  await expect(page.locator('#pin')).toBeFocused({ timeout: 20_000 });
+  await page.keyboard.type('730915\n');
+  await expect(page.getByTestId('who')).toContainText('Selvi');
+  await page.keyboard.type('8901030895494\n');
+  await expect(page.getByTestId('line')).toHaveCount(1);
+  await pay(page);
+  await expect(page.getByTestId('waiting')).toContainText('0', { timeout: 20_000 });
+  await expect.poll(async () => ((await call('GET', `/sales/bills?branchId=${branch.id}`, undefined, token)) as unknown as { bills: Array<{ by: string | null }> }).bills.map((b) => b.by), { timeout: 20_000 }).toEqual(['Selvi', null]);
   await call('PATCH', `/catalogue/products/${soap['id']}`, { selling_price: 37 }, token);
   await expect.poll(async () => (await page.evaluate(() => window.counter.scan('8901030895494')))?.pricePaise, { intervals: [4_000], timeout: 30_000 }).toBe(3_700);
 });

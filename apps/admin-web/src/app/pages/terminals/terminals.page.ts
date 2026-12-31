@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { apiMessage } from '@webshopify-one/i18n';
 import { ApiError, ApiService } from '../../core/api.service';
 import { BranchStore } from '../../core/branch.store';
@@ -30,6 +31,7 @@ interface Created {
 
 @Component({
   selector: 'ws-terminals-page',
+  imports: [RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ws-page">
@@ -53,6 +55,14 @@ interface Created {
               <button type="submit" class="ws-btn ws-btn--secondary" [disabled]="busy()">{{ t('terminals.discountSave') }}</button></div>
           </div>
           <p id="discount-help" class="ws-help">{{ t('terminals.discountHelp') }}</p>
+        </form>
+        <form class="ws-card ws-row limit" (submit)="saveLock($event)">
+          <div class="ws-field">
+            <label class="ws-label" for="lock">{{ t('terminals.lock') }}</label>
+            <div class="ws-row"><input id="lock" class="ws-input num" inputmode="numeric" maxlength="3" aria-describedby="lock-help" [value]="lock()" (input)="lock.set(value($event))" /> <span>{{ t('terminals.minutes') }}</span>
+              <button type="submit" class="ws-btn ws-btn--secondary" [disabled]="busy()">{{ t('terminals.lockSave') }}</button></div>
+          </div>
+          <p id="lock-help" class="ws-help">{{ t('terminals.lockHelp') }} <a routerLink="/app/users">{{ t('users.title') }}</a></p>
         </form>
       }
 
@@ -186,6 +196,7 @@ export class TerminalsPage implements OnInit {
   /** The owner alone says how much a counter may take off. */
   protected readonly discountShown = computed(() => this.session.selected()?.role === 'owner');
   protected readonly discount = signal('');
+  protected readonly lock = signal('');
   protected readonly adding = signal(false);
   protected readonly created = signal<Created | null>(null);
   protected readonly copied = signal(false);
@@ -230,7 +241,11 @@ export class TerminalsPage implements OnInit {
       ]);
       this.branches.set(current.branches);
       this.terminals.set(list);
-      if (this.discountShown()) this.discount.set(String((await this.api.get<Record<string, unknown>>('/settings'))['bills.discount_percent'] ?? 0));
+      if (this.discountShown()) {
+        const settings = await this.api.get<Record<string, unknown>>('/settings');
+        this.discount.set(String(settings['bills.discount_percent'] ?? 0));
+        this.lock.set(String(settings['counter.lock_minutes'] ?? 10));
+      }
     } catch (error) {
       this.notice.set({ kind: 'error', text: this.messageFor(error) });
     } finally {
@@ -264,15 +279,30 @@ export class TerminalsPage implements OnInit {
     this.deactivating.set(id);
   }
 
-  protected async saveDiscount(event: Event): Promise<void> {
+  protected saveDiscount(event: Event): Promise<void> {
     event.preventDefault();
     const percent = Number(this.discount());
-    if (!/^\d{1,2}$/.test(this.discount().trim()) || percent > 90) return this.notice.set({ kind: 'error', text: this.t('terminals.discountWrong') });
+    if (!/^\d{1,2}$/.test(this.discount().trim()) || percent > 90) return this.wrong('terminals.discountWrong');
+    return this.saveSetting('bills.discount_percent', percent, this.t(percent === 0 ? 'terminals.discountNone' : 'terminals.discountSaved', { percent }));
+  }
+
+  protected saveLock(event: Event): Promise<void> {
+    event.preventDefault();
+    const minutes = Number(this.lock());
+    if (!/^\d{1,3}$/.test(this.lock().trim()) || minutes < 1 || minutes > 120) return this.wrong('terminals.lockWrong');
+    return this.saveSetting('counter.lock_minutes', minutes, this.t('terminals.lockSaved', { minutes }));
+  }
+
+  private async wrong(key: string): Promise<void> {
+    this.notice.set({ kind: 'error', text: this.t(key) });
+  }
+
+  private async saveSetting(key: string, value: number, saved: string): Promise<void> {
     this.busy.set(true);
     this.notice.set(null);
     try {
-      await this.api.put('/settings/bills.discount_percent', { value: percent });
-      this.notice.set({ kind: 'success', text: this.t(percent === 0 ? 'terminals.discountNone' : 'terminals.discountSaved', { percent }) });
+      await this.api.put(`/settings/${key}`, { value });
+      this.notice.set({ kind: 'success', text: saved });
     } catch (error) {
       this.notice.set({ kind: 'error', text: this.messageFor(error) });
     } finally {

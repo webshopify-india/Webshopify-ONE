@@ -1,8 +1,8 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import type { CounterGap, CounterHello, CounterItem, CounterItems, CounterRate } from '@webshopify-one/contracts';
-import { branch, organisation, terminal, withTenant, type DbHandle } from '@webshopify-one/core';
+import type { CounterGap, CounterHello, CounterItem, CounterItems, CounterPerson, CounterRate } from '@webshopify-one/contracts';
+import { branch, membership, organisation, terminal, user, withTenant, type DbHandle } from '@webshopify-one/core';
 import { stateName, toPaise } from '@webshopify-one/tax';
-import { eq, sql } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
 import { DB } from '../db/db.module';
 import { uuidOf } from './bill-message';
 import { RescueKey } from './rescue-key';
@@ -59,6 +59,15 @@ export class CounterService {
       const rates = await tx.execute<{ code: string; rate: string; cess: string; from: string; to: string | null }>(sql`
         SELECT c.code, r.rate_percent AS rate, r.cess_percent AS cess, r.effective_from::text AS "from", r.effective_to::text AS "to"
         FROM tax.tax_rate r JOIN tax.tax_class c ON c.id = r.tax_class_id ORDER BY c.code, r.effective_from`);
+      // Whoever may stand here: at work, with a PIN, and at this branch (an owner is at every one).
+      const people = (await tx
+        .select({ id: membership.id, name: user.name, role: membership.role, pin: membership.pinHash, scope: membership.branchScope })
+        .from(membership)
+        .innerJoin(user, eq(user.id, membership.userId))
+        .where(and(eq(membership.orgId, device.orgId), eq(membership.status, 'active'), isNotNull(membership.pinHash)))
+        .orderBy(asc(user.name)))
+        .filter((p) => p.role === 'owner' || !p.scope?.length || p.scope.includes(b.id))
+        .map(({ id, name, role, pin }): CounterPerson => ({ id, name, role, pin: pin as string }));
       const isId = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(lastBill ?? '');
       const last = isId ? await tx.execute(sql`SELECT 1 FROM sales.bill WHERE org_id = ${device.orgId} AND id = ${uuidOf(lastBill as string)}`) : null;
       return {
@@ -68,6 +77,8 @@ export class CounterService {
         shop: { name: org.tradeName, nameTa: org.tradeNameTa, address, state: state ?? '', stateCode: b.stateCode, taxMode: org.gstScheme, gstin: org.gstScheme === 'unregistered' ? null : org.gstin, fssai: b.fssaiNumber },
         gaps,
         discountPercent: Number(await this.settings.getIn(tx, device.orgId, 'bills.discount_percent')),
+        people,
+        lockMinutes: Number(await this.settings.getIn(tx, device.orgId, 'counter.lock_minutes')),
         rates: rates.rows.map((r): CounterRate => ({ taxClassCode: r.code, ratePercent: Number(r.rate), cessPercent: Number(r.cess), effectiveFrom: r.from, effectiveTo: r.to })),
         now: new Date().toISOString(),
       };

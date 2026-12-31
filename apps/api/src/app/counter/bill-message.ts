@@ -11,6 +11,15 @@ export interface SentBill extends BillTotals {
   payments: Payment[];
   recipient: Recipient | null;
   shop: Shop;
+  /** Who made it, and who allowed more than the counter may give; by name and membership. */
+  by?: unknown;
+  approvedBy?: unknown;
+}
+
+/** A person as the counter names them; null for anything else. A bill is not refused for it. */
+export function personOf(v: unknown): { id: string; name: string } | null {
+  const p = object(v) ? v : null;
+  return p && UUID.test(String(p['id'])) && text(p['name'], 200) ? { id: String(p['id']), name: String(p['name']) } : null;
 }
 
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;

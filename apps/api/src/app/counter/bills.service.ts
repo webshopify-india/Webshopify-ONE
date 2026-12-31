@@ -9,7 +9,7 @@ import { DB } from '../db/db.module';
 import { InventoryService } from '../inventory/inventory.service';
 import { AuditService } from '../platform/audit.service';
 import type { DeviceContext } from '../tenant/tenant-context';
-import { addsUp, isBill, sequenceOf, uuidOf, type SentBill } from './bill-message';
+import { addsUp, isBill, personOf, sequenceOf, uuidOf, type SentBill } from './bill-message';
 
 /** Why a message was not taken. It is kept, and a person has to look at it. */
 export type Refusal = 'SHAPE' | 'SUM' | 'NUMBER' | 'NUMBER_IN_USE' | 'ITEM';
@@ -103,10 +103,14 @@ export class BillsService {
     if (items.size !== ids.length) throw new Refused('ITEM');
 
     const id = uuidOf(b.id);
+    const [by, approvedBy] = [personOf(b.by), personOf(b.approvedBy)];
     await tx.execute(sql`
-      INSERT INTO sales.bill (org_id, id, branch_id, terminal_id, doc_type, number, financial_year, sequence, bill_date, taxable_value, cgst, sgst, cess, round_off, grand_total, shop, recipient, made_at)
+      INSERT INTO sales.bill (org_id, id, branch_id, terminal_id, doc_type, number, financial_year, sequence, bill_date, taxable_value, cgst, sgst, cess, round_off, grand_total, shop, recipient, made_at, made_by, made_by_name, approved_by, approved_by_name)
       VALUES (${device.orgId}, ${id}, ${device.branchId}, ${device.terminalId}, ${b.type}, ${b.number}, ${financialYear(b.billDate)}, ${sequence}, ${b.billDate}, ${rupees(b.taxablePaise)}, ${rupees(b.cgstPaise)}, ${rupees(b.sgstPaise)}, ${rupees(b.cessPaise)},
-              ${rupees(b.roundOffPaise)}, ${rupees(b.grandPaise)}, ${JSON.stringify(b.shop)}::jsonb, ${b.recipient && JSON.stringify(b.recipient)}::jsonb, ${b.createdAt})`);
+              ${rupees(b.roundOffPaise)}, ${rupees(b.grandPaise)}, ${JSON.stringify(b.shop)}::jsonb, ${b.recipient && JSON.stringify(b.recipient)}::jsonb, ${b.createdAt},
+              ${by?.id ?? null}, ${by?.name ?? null}, ${approvedBy?.id ?? null}, ${approvedBy?.name ?? null})`);
+    // Both persons, where the owner looks for what was out of the ordinary (AC-POS-004).
+    if (approvedBy) await this.audit.record(tx, device, { entity: 'bill', entityId: id, action: 'discount_approved', after: { number: b.number, by, approvedBy, discount: rupees(b.lines.reduce((n, l) => n + l.discountPaise, 0)) } });
     await tx.execute(sql`INSERT INTO sales.bill_line (org_id, bill_id, line_no, variant_id, name, name_ta, unit, hsn_code, qty, unit_price, mrp, discount, tax_rate_percent, cess_percent, taxable_value, cgst, sgst, cess, line_total) VALUES ${sql.join(
       b.lines.map((l, i) => sql`(${device.orgId}, ${id}, ${i + 1}, ${l.variantId}, ${l.name}, ${l.nameTa}, ${l.unit}, ${l.hsnCode}, ${(l.qtyMilli / 1000).toFixed(3)}, ${rupees(l.pricePaise)}, ${l.mrpPaise === null ? null : rupees(l.mrpPaise)}, ${rupees(l.discountPaise)}, ${l.ratePercent}, ${l.cessPercent}, ${rupees(l.taxablePaise)}, ${rupees(l.cgstPaise)}, ${rupees(l.sgstPaise)}, ${rupees(l.cessPaise)}, ${rupees(l.totalPaise)})`),
       sql`, `,

@@ -1,0 +1,8 @@
+.card { max-width: 520px; }
+.people { display: grid; gap: var(--space-1); max-height: 40vh; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.people li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); min-height: 44px; padding: 0 var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); font-size: 17px; cursor: pointer; }
+.people strong { overflow-wrap: anywhere; }
+.people li[aria-selected='true'] { border-color: var(--brand-600); background: var(--brand-600); color: var(--ink-inverse); }
+.more-pin { display: grid; gap: var(--space-1); }
+.more-pin label { font-weight: 600; }
+.more-pin input { max-width: 240px; font-size: 24px; letter-spacing: 0.3em; }

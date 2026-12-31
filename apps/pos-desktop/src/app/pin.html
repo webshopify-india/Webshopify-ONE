@@ -1,0 +1,26 @@
+<main>
+  <form class="card" (submit)="$event.preventDefault(); enter()">
+    <h1>{{ heading() }}</h1>
+    <p class="hint">{{ text() }}</p>
+    @if (people().length) {
+      <ul class="people" role="listbox" [attr.aria-label]="t('pin.who')">
+        @for (p of people(); track p.id; let i = $index) {
+          <li role="option" [attr.aria-selected]="i === at()" (mousedown)="$event.preventDefault(); pick(i)" data-testid="person"><strong>{{ p.name }}</strong> <small>{{ t('role.' + p.role) }}</small></li>
+        }
+      </ul>
+      <div class="more-pin">
+        <label for="pin">{{ t('pin.ask', { name: people()[at()].name }) }}</label>
+        <input #pin id="pin" class="ws-input" type="password" inputmode="numeric" autocomplete="off" aria-describedby="pin-told" />
+      </div>
+    } @else {
+      <p class="bad" data-testid="nobody">{{ t('pin.nobody') }}</p>
+    }
+    <div id="pin-told" aria-live="assertive">
+      @if (told(); as n) { <div class="ws-banner ws-banner--error" data-testid="pin-told">{{ t(n.key, { time: n.time }) }}</div> }
+    </div>
+    <div class="row">
+      <button type="submit" class="ws-btn ws-btn--primary" [disabled]="busy() || !people().length">{{ t('pin.enter') }} <kbd>Enter</kbd></button>
+      @if (canLeave()) { <button type="button" class="ws-btn ws-btn--ghost back" (click)="closed.emit()">{{ t('back') }} <kbd>Esc</kbd></button> }
+    </div>
+  </form>
+</main>

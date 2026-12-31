@@ -1,4 +1,4 @@
-import type { CounterGap } from '@webshopify-one/contracts';
+import type { CounterGap, CounterPerson } from '@webshopify-one/contracts';
 import type { ClockFault } from './clock';
 import type { Lang } from '@webshopify-one/i18n';
 import type { ReceiptRow } from '@webshopify-one/pos/receipt-row';
@@ -35,6 +35,16 @@ export interface Held {
   totalPaise: number;
   /** Whose it is: the buyer, or else the first item. */
   who: { name: string; nameTa: string | null };
+}
+
+/** Someone who may stand here. The window is never told anything about their PIN. */
+export type Person = Pick<CounterPerson, 'id' | 'name' | 'role'>;
+/** `wait`: too many wrong ones. `form`: that is no PIN at all, and not counted. `gone`: nobody here by that name any more. */
+export type PinAnswer = 'ok' | 'wrong' | 'wait' | 'form' | 'gone';
+/** What came of a PIN; `until`: when the next one is taken. */
+export interface PinResult {
+  answer: PinAnswer;
+  until: string | null;
 }
 
 /** Who buys, where the bill says so. The State is the shop's own: the counter bills no other yet. */
@@ -88,9 +98,18 @@ export interface CounterState {
   discountPercent: number;
   /** How many bills are aside. */
   held: number;
+  /** Up to what discount the bill being made was allowed by a manager, in percent; 0: not at all. */
+  allowedPercent: number;
+  people: Person[];
+  /** Who has unlocked the counter; null: nobody, or it asks nobody. */
+  who: Person | null;
+  /** It asks for a PIN before it makes a bill. */
+  locked: boolean;
+  /** After so many minutes without a touch it locks itself. */
+  lockMinutes: number;
 }
 
-export type SaveResult = { ok: true; id: string; number: string; grandPaise: number; waiting: number } | { ok: false; problems: Array<BillProblem | 'ITEM_GONE' | 'NOT_SAVED' | 'SHOP_GAPS' | 'REMOVED' | 'CLOCK' | 'DISCOUNT_LIMIT'> };
+export type SaveResult = { ok: true; id: string; number: string; grandPaise: number; waiting: number } | { ok: false; problems: Array<BillProblem | 'ITEM_GONE' | 'NOT_SAVED' | 'SHOP_GAPS' | 'REMOVED' | 'CLOCK' | 'DISCOUNT_LIMIT' | 'LOCKED'> };
 
 /** A saved bill's receipt. `rows` are there only when the printer cannot write them and the window has to draw them. */
 export interface ReceiptJob {
@@ -123,6 +142,10 @@ export interface CounterBridge {
   held(): Promise<Held[]>;
   /** Make this one the bill being made; `state` has it then. False: it is gone, or another one is on the screen. */
   resume(id: string): Promise<boolean>;
+  unlock(id: string, pin: string): Promise<PinResult>;
+  lock(): Promise<void>;
+  /** A manager allows the discounts of this bill, which becomes the one being made. They reach as far as these need, and no further. */
+  approve(id: string, pin: string, lines: Line[], buyer: Buyer | null, whole: Off | null): Promise<PinResult>;
   /** The receipt of a bill, of the last one if none is named; null when there is none. */
   receipt(billId: string | null, lang: Lang): Promise<ReceiptJob | null>;
   /** Send it: in the printer's own letters, or the picture the window drew. False: it did not go. */
@@ -149,4 +172,4 @@ declare global {
   }
 }
 
-export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save', 'receipt', 'print', 'setup', 'usePrinter', 'testPage', 'printTest', 'join', 'refresh', 'copyTo', 'dateIsRight', 'hold', 'held', 'resume'] as const satisfies ReadonlyArray<keyof CounterBridge>;
+export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save', 'receipt', 'print', 'setup', 'usePrinter', 'testPage', 'printTest', 'join', 'refresh', 'copyTo', 'dateIsRight', 'hold', 'held', 'resume', 'unlock', 'lock', 'approve'] as const satisfies ReadonlyArray<keyof CounterBridge>;

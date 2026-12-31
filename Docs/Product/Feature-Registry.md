@@ -30,7 +30,7 @@ IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in t
 | F-POS-001 | Barcode-first billing with local lookup, EAN/UPC, internal codes, GS1 2D parsing | R1 | P0 | AC-POS-001 |
 | F-POS-002 | Quick keys for loose and fast-moving items, configurable per terminal | R1 | P0 | AC-POS-002 |
 | F-POS-003 | Quantity and weight entry with units and conversions; price-per-kg and per-piece | R1 | P0 | AC-POS-003 |
-| F-POS-004 | Item and bill discounts within permission limits; manager PIN override. Built in WSO-054 but for the PIN (ADR-031) | R1 | P0 | AC-POS-004 |
+| F-POS-004 | Item and bill discounts within permission limits; manager PIN override. Built in WSO-054 and WSO-055 (ADR-031, ADR-032) | R1 | P0 | AC-POS-004 |
 | F-POS-005 | Hold and resume bills. Built in WSO-054 | R1 | P0 | AC-POS-005 |
 | F-POS-006 | Returns and exchanges as credit notes referencing the original bill | R1 | P0 | AC-POS-006 |
 | F-POS-007 | Split payments across cash, UPI, card and kadan | R1 | P0 | AC-POS-007 |
@@ -39,7 +39,7 @@ IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in t
 | F-POS-010 | Thermal receipts 58 mm and 80 mm in Tamil and English with raster fallback; cutter and drawer kick | R1 | P0 | AC-POS-010 |
 | F-POS-011 | A4 PDF invoice and shareable receipt link (click-to-chat) | R1 | P0 | AC-POS-011 |
 | F-POS-012 | Shift open and close with expected versus counted cash and variance reasons | R1 | P0 | AC-POS-012 |
-| F-POS-013 | Cashier PIN lock, inactivity lock, manager approvals | R1 | P0 | AC-POS-013 |
+| F-POS-013 | Cashier PIN lock, inactivity lock, manager approvals. Built in WSO-055 (ADR-032) | R1 | P0 | AC-POS-013 |
 | F-POS-014 | Offline operation with visible sync state and pending count | R1 | P0 | AC-SYNC-001 |
 | F-POS-015 | Weighing scale input over serial with scale identity on the bill | R1 | P1 | AC-POS-014 |
 | F-POS-016 | Customer display (serial VFD or second screen) | R1 | P2 | — |

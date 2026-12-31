@@ -13,7 +13,7 @@ import { eq, sql } from 'drizzle-orm';
 import pg from 'pg';
 import { billNumber, billTotals, financialYear, type BillLineInput, type BillType } from '@webshopify-one/pos/bill';
 import { publicKeyFrom, readLine, seal, spkiOf } from '@webshopify-one/pos/rescue';
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fastifyOptions, installRequestHooks } from './observability/fastify-setup';
@@ -2704,6 +2704,26 @@ describe.skipIf(!hasDb)('API end to end', () => {
     expect((await call('PUT', '/settings/bills.discount_percent', { value: 15 }, auth)).status).toBe(200);
     expect((await call('PUT', '/settings/bills.discount_percent', { value: 90 }, device)).status).toBe(403);
     expect((await call('POST', '/counter/hello', {}, device)).json['discountPercent']).toBe(15);
+    // Who may stand here: with a PIN, at work, at this branch. The hash is one, and never the PIN.
+    expect(hello.json).toMatchObject({ people: [], lockMinutes: 10 });
+    const invite = async (n: number, body: Json) => (await call('POST', '/users', { phone: `6${String((Number(suffix) + 37) % 100_000_000).padStart(8, '0')}${n}`, ...body }, auth)).json['membershipId'] as string;
+    const [ravi, meena] = [await invite(1, { name: 'Ravi', role: 'cashier' }), await invite(2, { name: 'Meena', role: 'manager' })];
+    expect((await call('POST', `/users/${ravi}/pin`, { pin: '2580' }, auth)).status).toBe(200);
+    const people = async () => (await call('POST', '/counter/hello', {}, device)).json['people'] as Json[];
+    expect(await people()).toEqual([{ id: ravi, name: 'Ravi', role: 'cashier', pin: expect.stringMatching(/^scrypt\$16384\$8\$1\$/) }]);
+    expect((await call('POST', `/users/${meena}/pin`, { pin: '730915' }, auth)).status).toBe(200);
+    expect((await people()).map((p) => p['name'])).toEqual(['Meena', 'Ravi']);
+    // Whoever works only at another branch does not stand here.
+    const elsewhere = await call('POST', '/branches', { name: 'Theni', address: { line1: '1, Market Road', city: 'Theni', pincode: '625531' } }, auth);
+    expect(elsewhere.status, JSON.stringify(elsewhere.json)).toBe(201);
+    const devi = await invite(3, { name: 'Devi', role: 'cashier', branchScope: [elsewhere.json['id']] });
+    expect((await call('POST', `/users/${devi}/pin`, { pin: '9051' }, auth)).status).toBe(200);
+    expect((await people()).map((p) => p['name'])).toEqual(['Meena', 'Ravi']);
+    await call('PATCH', `/users/${ravi}`, { status: 'suspended' }, auth);
+    expect((await people()).map((p) => p['name'])).toEqual(['Meena']);
+    for (const wrong of [0, 121, 1.5, '5', null]) expect((await call('PUT', '/settings/counter.lock_minutes', { value: wrong }, auth)).status, String(wrong)).toBe(400);
+    expect((await call('PUT', '/settings/counter.lock_minutes', { value: 3 }, auth)).status).toBe(200);
+    expect((await call('POST', '/counter/hello', {}, device)).json['lockMinutes']).toBe(3);
     // Rates come with their days, the closed ones too: a counter without a line changes over by itself.
     expect((hello.json['rates'] as Json[]).filter((r) => ['GST5', 'GST12'].includes(r['taxClassCode'] as string))).toMatchObject([{ ratePercent: 12, effectiveTo: '2025-09-21' }, { ratePercent: 5, cessPercent: 0, effectiveTo: null }]);
     expect((await call('GET', '/terminals', undefined, auth)).json as unknown as Json[]).toMatchObject([{ appVersion: '1.2.3', lastSyncAt: expect.any(String) }]);
@@ -2857,6 +2877,8 @@ describe.skipIf(!hasDb)('API end to end', () => {
 
     // Two soaps on two lines, three milks: from the batch that expires first, then the next.
     const first = billOf([[soap, 1], [milk, 3], [soap, 1]]);
+    const [anbu, bala] = ['Anbu', 'Bala'].map((name) => ({ id: randomUUID(), name }));
+    Object.assign(first.body, { by: anbu, approvedBy: bala });
     expect(await send([first])).toEqual(['applied']);
     expect([await onHand(soap), await onHand(milk)]).toEqual([[8, 8], [2, 'LATE 2', 0]]);
     const ledger = (await call('GET', `/inventory/movements?variantId=${milk}&branchId=${branch.id}`, undefined, auth)).json as unknown as Json[];
@@ -2864,6 +2886,8 @@ describe.skipIf(!hasDb)('API end to end', () => {
 
     // The answer was lost: again, five times at the same moment, and among new ones. The stock goes down once.
     const second = billOf([[soap, 3]]);
+    // A person who is none: the bill is one all the same.
+    Object.assign(second.body, { by: { id: "1' OR '1", name: 'x' }, approvedBy: 'Bala' });
     const together = (await Promise.all(Array.from({ length: 5 }, () => send([first, second])))).flat();
     expect(together.filter((a) => a === 'applied')).toHaveLength(1);
     expect(together.filter((a) => a === 'duplicate')).toHaveLength(9);
@@ -2912,6 +2936,8 @@ describe.skipIf(!hasDb)('API end to end', () => {
         { number: first.body.number, grand_total: '178.00', shop: 'Bill Stores', lines: 3, tendered: '188.00' },
       ]);
       expect(await rows(`SELECT count(*)::int AS n FROM sales.bill WHERE org_id = $1`)).toEqual([{ n: 7 }]);
+      expect(await rows(`SELECT count(*)::int AS n FROM sales.bill WHERE org_id = $1 AND made_by IS NOT NULL`)).toEqual([{ n: 1 }]);
+      expect(await rows(`SELECT count(*)::int AS n FROM core.audit_log WHERE org_id = $1 AND action = 'discount_approved'`)).toEqual([{ n: 1 }]);
       expect(await rows(`SELECT count(*)::int AS n, count(body)::int AS kept FROM sales.counter_message WHERE org_id = $1 AND status = 'refused'`)).toEqual([{ n: 9, kept: 9 }]);
       // Whole: it may be the only copy.
       const [{ body }] = await rows(`SELECT body FROM sales.counter_message WHERE org_id = $1 AND key = '${damaged.key}'`);
@@ -2949,6 +2975,7 @@ describe.skipIf(!hasDb)('API end to end', () => {
     expect((await read(`?number=${encodeURIComponent('/000001'.toLowerCase())}`)).day).toMatchObject({ totals: null, bills: [{ number: first.body.number }] });
     for (const wrong of ['?day=2027-02-30', '?day=x', '?number=%25', '?branchId=1', '?before=1']) expect((await read(wrong)).status, wrong).toBe(400);
     const one = await call('GET', `/sales/bills/${day.bills.find((b) => b.number === first.body.number)?.id}`, undefined, auth);
+    expect(one.json).toMatchObject({ by: 'Anbu', approvedBy: 'Bala' });
     expect(one.json).toMatchObject({
       number: first.body.number, docType: 'S', grandTotal: 178, roundOff: 0.5, shop: { name: 'Bill Stores', state: 'Tamil Nadu' }, recipient: null, payments: [{ mode: 'cash', amount: 178, tendered: 188, unverified: false }],
       lines: [{ name: 'As printed', nameTa: 'அச்சிட்டபடி', qty: 1, unitPrice: 35.5, lineTotal: 35.5 }, { qty: 3, lineTotal: 106.5 }, { qty: 1 }],

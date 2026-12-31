@@ -18,7 +18,8 @@ import { I18nService } from '../../core/i18n.service';
       @if (bill(); as b) {
         <header>
           <h1 class="ws-page-title num">{{ b.number }}</h1>
-          <p class="ws-page-subtitle">{{ t('bills.type.' + b.docType) }} · <span class="num">{{ when(b.madeAt) }}</span> · {{ t('bills.counter') }} {{ b.counter }}</p>
+          <p class="ws-page-subtitle">{{ t('bills.type.' + b.docType) }} · <span class="num">{{ when(b.madeAt) }}</span> · {{ t('bills.counter') }} {{ b.counter }}@if (b.by) { · {{ t('bills.by', { name: b.by }) }} }</p>
+          @if (b.approvedBy) { <p class="ws-page-subtitle" data-testid="approved-by">{{ t('bills.approvedBy', { name: b.approvedBy }) }}</p> }
           <ws-branch-line [branchId]="b.branchId" />
           @if (b.test) { <p class="ws-banner ws-banner--warn">{{ t('bills.testHelp') }}</p> }
         </header>

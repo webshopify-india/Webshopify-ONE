@@ -29,6 +29,11 @@ export const SETTINGS: Record<string, { default: unknown; describe: string; vali
     describe: 'The most a billing counter may take off an item or a bill, in percent: a whole number from 0 (no discounts, the default) to 90',
     valid: (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 90,
   },
+  'counter.lock_minutes': {
+    default: 10,
+    describe: 'After how many minutes without a touch a counter asks for a PIN again: a whole number from 1 to 120 (10 by default)',
+    valid: (v) => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 120,
+  },
   'labels.pack_declarations': {
     default: null,
     describe:
