@@ -249,7 +249,8 @@ export class AuthService {
       if (row?.revokedAt) return 'removed' as const;
       if (!row || row.expiresAt.getTime() < Date.now()) return undefined;
       if (Date.now() - row.lastSeenAt.getTime() > 5 * 60 * 1000) {
-        await tx.update(deviceSession).set({ lastSeenAt: new Date() }).where(eq(deviceSession.id, row.id));
+        // A year from the last time it was used (ISS-079): a counter in use never runs out, one forgotten in a drawer does.
+        await tx.update(deviceSession).set({ lastSeenAt: new Date(), expiresAt: new Date(Date.now() + TTL.deviceSessionMs) }).where(eq(deviceSession.id, row.id));
       }
       return row;
     });

@@ -181,6 +181,21 @@ describe.skipIf(!hasDb)('API end to end', () => {
     expect(viaCookie.json['selectedOrgId']).toBe(orgB);
   });
 
+  /** Moves the dates of a counter's secret instead of waiting a year. */
+  const withDevice = async (terminalId: string, set: string) => {
+    const ask = async (text: string) => {
+      const owner = new pg.Client({ connectionString: process.env['DATABASE_OWNER_URL'] });
+      await owner.connect();
+      try {
+        return (await owner.query(text, [terminalId])).rows as Array<{ days: number }>;
+      } finally {
+        await owner.end();
+      }
+    };
+    await ask(`UPDATE core.device_session SET ${set} WHERE terminal_id = $1`);
+    return { daysLeft: async () => (await ask('SELECT extract(epoch FROM expires_at - now())::float8 / 86400 AS days FROM core.device_session WHERE terminal_id = $1'))[0].days };
+  };
+
   it('registers a terminal with a one-time code, serves the device, and revokes it on deactivation', async () => {
     const a = await signIn(phoneA);
     const auth = { authorization: `Bearer ${a.token}` };
@@ -201,6 +216,15 @@ describe.skipIf(!hasDb)('API end to end', () => {
     expect(registered.json['orgId']).toBe(orgA);
     const deviceToken = registered.json['deviceToken'] as string;
     expect((await call('POST', '/terminals/register', { code, devicePublicKey: 'pk' })).status).toBe(401);
+
+    // Its secret lasts a year from its last use, and not at all once it has run out (ISS-079).
+    const session = await withDevice(terminalId, `expires_at = now() + interval '1 day', last_seen_at = now() - interval '1 hour'`);
+    expect((await call('POST', '/counter/hello', {}, { authorization: `Device ${deviceToken}` })).status).toBe(200);
+    expect(await session.daysLeft()).toBeGreaterThan(364);
+    await withDevice(terminalId, `expires_at = now() - interval '1 second', last_seen_at = now() - interval '1 hour'`);
+    const ranOut = await call('POST', '/counter/hello', {}, { authorization: `Device ${deviceToken}` });
+    expect([ranOut.status, ranOut.json['code']]).toEqual([401, undefined]);
+    await withDevice(terminalId, `expires_at = now() + interval '1 year'`);
 
     // The device acts inside its organisation only.
     const asDevice = await call('GET', '/organisations/current', undefined, { authorization: `Device ${deviceToken}` });

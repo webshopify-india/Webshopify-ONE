@@ -32,6 +32,9 @@
     </div>
 
     <div class="missed" aria-live="assertive">
+      @if (clock(); as c) {
+        <div class="ws-banner" [class.ws-banner--error]="c.kind !== 'off'" [class.ws-banner--warn]="c.kind === 'off'" data-testid="clock">{{ t('clock.' + c.kind, { pc: when(c.pc), known: when(c.known) }) }} @if (c.kind === 'behind') { <kbd>F11</kbd> }</div>
+      }
       @if (account(); as a) {
         @if (a.copy && !a.copy.ok) { <div class="ws-banner ws-banner--error" data-testid="no-copy">{{ t('copy.failed', { folder: a.copy.folder }) }} <kbd>F11</kbd></div> }
         @if (a.refused) { <div class="ws-banner ws-banner--error" data-testid="refused">{{ t('shop.refused', { count: a.refused }) }}</div> }

@@ -2601,6 +2601,8 @@ for (const lang of LANGS) {
         await expect(page.getByRole('columnheader', { name: t('purchases.lineTotal'), exact: true })).toBeVisible();
         await measure('a bill with long names and large amounts');
         await page.getByRole('button', { name: t('returns.start'), exact: true }).click();
+        // Seen first: measured a moment too early, the page is still the one before.
+        await expect(page.getByRole('columnheader', { name: t('returns.qty'), exact: true })).toBeVisible();
         await measure('a bill with goods going back');
         await page.goto(sale);
         await expect(page.getByTestId('sums')).toBeVisible();

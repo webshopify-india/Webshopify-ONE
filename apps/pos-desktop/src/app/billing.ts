@@ -2,10 +2,12 @@ import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnInit, com
 import { DOCUMENT } from '@angular/common';
 import { billTotals, isWords, needsRecipient, oneLine, type BillLineInput, type Payment } from '@webshopify-one/pos/bill';
 import { formatInr, isLang, posDictionaries, translate, type Lang } from '@webshopify-one/i18n';
+import type { ClockFault } from '../../counter/clock';
 import type { AccountState, Buyer, CounterBridge, Item } from '../../counter/contract';
 import { drawReceipt } from './draw';
 import { PrinterSetup } from './setup';
 import { ShopSetup } from './shop';
+import { indianTime } from './time';
 import { amountPaise, qtyMilli, qtyText, soldInParts } from './typed';
 
 interface ShownLine {
@@ -41,6 +43,7 @@ export class BillingScreen implements OnInit {
   /** The printer's or the shop's page is open; the bill waits behind it. */
   protected readonly settingUp = signal<'printer' | 'shop' | null>(null);
   protected readonly account = signal<AccountState | null>(null);
+  protected readonly clock = signal<ClockFault | null>(null);
   /** Saved bills whose receipt did not come, the oldest first. They stay until printed or put aside with Esc. */
   protected readonly unprinted = signal<Array<{ id: string; number: string }>>([]);
   protected readonly waiting = signal(0);
@@ -101,6 +104,7 @@ export class BillingScreen implements OnInit {
     // What the cloud said meanwhile: cut off, something missing, all in order again.
     const every = setInterval(() => void this.counter.state().then((s) => {
       this.account.set(s.account);
+      this.clock.set(s.clock);
       this.waiting.set(s.waiting);
       // Its shop's details came only now: from here on it numbers its bills as that shop's counter.
       if (s.counter !== this.name() && this.lines().length === 0 && !this.busy()) void this.look();
@@ -118,6 +122,7 @@ export class BillingScreen implements OnInit {
     this.printer.set(s.printer);
     this.state.set(s.state);
     this.account.set(s.account);
+    this.clock.set(s.clock);
     this.buyer.set(s.buyer);
     if (s.draft.length > 0) {
       this.lines.set(s.draft);
@@ -127,6 +132,7 @@ export class BillingScreen implements OnInit {
   }
 
   protected t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, this.lang(), key, params);
+  protected when = indianTime;
   protected inr = (paise: number) => formatInr(paise / 100);
   protected nameOf(item: Item): string {
     return this.lang() === 'ta' && item.nameTa ? item.nameTa : item.name;
@@ -329,6 +335,7 @@ export class BillingScreen implements OnInit {
     void this.counter.state().then((s) => {
       this.printer.set(s.printer);
       this.account.set(s.account);
+      this.clock.set(s.clock);
     }, () => this.stopped());
   }
 
@@ -371,6 +378,10 @@ export class BillingScreen implements OnInit {
 
   protected startPaying(mode: Mode): void {
     if (this.lines().length === 0 || this.asking() || this.naming()) return;
+    // What would refuse the bill is said before the money is taken. The counter looks again when it saves.
+    const [a, clock] = [this.account(), this.clock()];
+    const stands = a?.removed ? 'REMOVED' : clock && clock.kind !== 'off' ? 'CLOCK' : a?.gaps.length ? 'SHOP_GAPS' : null;
+    if (stands) return this.notice.set({ kind: 'error', text: this.t(`problem.${stands}`) });
     // The law asks who buys before the money is taken, not after.
     if (!this.buyer() && needsRecipient(this.lines().map(lineOf))) return this.askBuyer(mode);
     this.paying.set(mode);
@@ -401,7 +412,7 @@ export class BillingScreen implements OnInit {
     try {
       const result = await this.counter.save(this.lines().map(({ item, qtyMilli: qty }) => ({ variantId: item.variantId, qtyMilli: qty })), payments, this.buyer());
       if (!result.ok) {
-        const known = ['REMOVED', 'SHOP_GAPS', 'ABOVE_MRP', 'ITEM_GONE', 'RECIPIENT', 'PAYMENT_TOTAL'].find((p) => (result.problems as string[]).includes(p));
+        const known = ['REMOVED', 'CLOCK', 'SHOP_GAPS', 'ABOVE_MRP', 'ITEM_GONE', 'RECIPIENT', 'PAYMENT_TOTAL'].find((p) => (result.problems as string[]).includes(p));
         this.back();
         return this.notice.set({ kind: 'error', text: this.t(`problem.${known ?? 'other'}`) });
       }
