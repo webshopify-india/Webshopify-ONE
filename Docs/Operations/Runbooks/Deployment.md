@@ -72,7 +72,9 @@ node scripts/deploy/release.mjs
 
 The version is the date and the commit, for example `2026.12.30-4f152b4`. The script stops with a message if any check fails: first the pages and headers through the gateway (`smoke.mjs`), then the containers and the settings file against the security baseline (`baseline.mjs --tile`).
 
-**Going back** to an earlier version (its images are still on the server):
+**A release that fails goes back by itself** to the version before, if the new one does not become healthy or fails the checks of `smoke.mjs` (ADR-046). It does not when the release has changed the database; then read the cases below and decide. `--stay` leaves the tile as it is. The exit code is 1 either way.
+
+**Going back** by hand to an earlier version (its images are still on the server):
 
 ```sh
 node scripts/deploy/release.mjs --no-build --version 2026.12.30-4f152b4
@@ -105,6 +107,22 @@ docker compose --env-file infra/casaos/.env -f infra/casaos/docker-compose.yml p
 None of these writes anything. The checks that do write (`smoke.mjs --sign-in`, `browser-check.mjs` without `--public`, `baseline.mjs --limits`) are for a throwaway tile and refuse the production tile's settings file. What each check proves is listed in `Docs/Operations/Security-Baseline.md`.
 
 After a release, look at the live site with the two commands that go through Cloudflare. Cloudflare writes a small script of its own into every page (its bot check) and gives it the page's nonce; if that ever stops, or another Cloudflare feature starts writing into pages, these two commands are what will say so (ADR-016).
+
+## What mends itself, and who is told (ADR-046)
+
+A program of the API or the web server that gives no answer at all for a minute is ended and started again. `... logs api | grep self-heal` shows when. The database and the gateway are never started again by a rule.
+
+`node scripts/deploy/watch.mjs` takes one look and says what is wrong. To have it tell a phone (OD-035):
+
+1. In Telegram, write to `@BotFather`, send `/newbot`, and keep the token it gives.
+2. Send the new bot any message, then open `https://api.telegram.org/bot<token>/getUpdates`; the number at `chat`, `id` is the chat.
+3. Add two lines to `infra/casaos/.env`: `WSO_ALERT_TELEGRAM_TOKEN=` and `WSO_ALERT_TELEGRAM_CHAT=`. Never paste the token into a chat or a ticket.
+4. `node scripts/deploy/watch.mjs --test` sends one message.
+5. Start it every two minutes with the server's timer, as the user who releases: `crontab -e`, then `*/2 * * * * cd "<project folder>" && node scripts/deploy/watch.mjs >> tmp/watch.log 2>&1` (with the full path of `node`).
+
+It cannot say that the whole server is down; only something outside the server can (OD-021).
+
+`node scripts/deploy/heal-check.mjs --env-file <file>` breaks a throwaway tile on purpose and looks whether it mends itself. It refuses the production tile.
 
 ## Give someone a sign-in code (pilot, ADR-014)
 

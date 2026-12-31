@@ -11,7 +11,11 @@
  * What it does: writes the version into the tile's settings file, builds the images,
  * starts the tile (the migration step runs first), waits until the gateway is healthy,
  * runs scripts/deploy/smoke.mjs through the gateway, and checks the containers and the
- * settings file against the security baseline (scripts/security/baseline.mjs --tile). Nothing is deleted: the images
+ * settings file against the security baseline (scripts/security/baseline.mjs --tile).
+ *
+ * If the new version does not become healthy or fails the checks of smoke.mjs, the tile goes back to the version it
+ * had, by itself (ADR-046). Not when the new version has changed the database: whether the earlier one can live with
+ * that is for a person to say. The exit code is 1 either way. --stay leaves the tile as it is. Nothing is deleted: the images
  * of earlier versions stay on the server, and the database volume is never touched.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -64,41 +68,75 @@ if (spawnSync('docker', ['network', 'inspect', edge], { stdio: 'ignore' }).statu
   process.exit(2);
 }
 
-const text = readFileSync(envFile, 'utf8');
-writeFileSync(envFile, /^WSO_VERSION=.*$/m.test(text) ? text.replace(/^WSO_VERSION=.*$/m, `WSO_VERSION=${version}`) : `${text.trimEnd()}\nWSO_VERSION=${version}\n`, { mode: 0o600 });
-console.log(`Tile "${settings.WSO_APP_ID}" -> version ${version}\n`);
-
-if (!flag('no-build') && docker([...compose, 'build']).status !== 0) process.exit(1);
-if (docker([...compose, 'up', '-d', '--remove-orphans']).status !== 0) {
-  console.error('\nThe tile did not start. If the migration step failed, read it: docker compose --env-file <file> -f infra/casaos/docker-compose.yml logs migrate');
-  process.exit(1);
-}
-
-// Wait for the gateway: it is healthy only when the web server and the API behind it are.
-const deadline = Date.now() + 180_000;
-let healthy = false;
-while (Date.now() < deadline && !healthy) {
-  const out = spawnSync('docker', [...compose, 'ps', '--format', 'json', 'gateway'], { cwd: root, encoding: 'utf8' }).stdout.trim();
-  healthy = out
+const services = ['gateway', 'web', 'api', 'backup'];
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const gatewayHealthy = () =>
+  spawnSync('docker', [...compose, 'ps', '--format', 'json', 'gateway'], { cwd: root, encoding: 'utf8' })
+    .stdout.trim()
     .split('\n')
     .filter(Boolean)
     .map((line) => JSON.parse(line))
     .flat()
     .some((container) => container.Health === 'healthy');
-  if (!healthy) await new Promise((resolve) => setTimeout(resolve, 2000));
+/** The gateway is healthy only when the web server and the API behind it are. */
+async function becomesHealthy() {
+  for (const deadline = Date.now() + 180_000; Date.now() < deadline; await sleep(2000)) if (gatewayHealthy()) return true;
+  return false;
 }
-if (!healthy) {
-  console.error('\nThe gateway did not become healthy within three minutes.');
-  docker([...compose, 'ps', '-a']);
+/** The names of the migrations the database has; null when it cannot be asked. */
+function migrations() {
+  const asked = spawnSync('docker', [...compose, 'exec', '-T', 'postgres', 'psql', '-U', 'wso_owner', '-d', 'webshopify_one', '-Atc', 'SELECT name FROM public.schema_migrations ORDER BY name'], { cwd: root, encoding: 'utf8' });
+  return asked.status === 0 ? asked.stdout.trim() : null;
+}
+const robots = Object.hasOwn(settings, 'WSO_ROBOTS_HEADER') && settings.WSO_ROBOTS_HEADER === '' ? 'index' : 'noindex';
+const smokeFails = (v) => spawnSync(process.execPath, [path.join(root, 'scripts/deploy/smoke.mjs'), '--base', `http://127.0.0.1:${settings.WSO_GATEWAY_PORT || 4090}`, '--version', v, '--robots', robots], { cwd: root, stdio: 'inherit' }).status !== 0;
+function setVersion(v) {
+  const text = readFileSync(envFile, 'utf8');
+  writeFileSync(envFile, /^WSO_VERSION=.*$/m.test(text) ? text.replace(/^WSO_VERSION=.*$/m, `WSO_VERSION=${v}`) : `${text.trimEnd()}\nWSO_VERSION=${v}\n`, { mode: 0o600 });
+}
+
+const before = { version: settings.WSO_VERSION, healthy: gatewayHealthy(), migrations: migrations() };
+
+/** The new version is no good: back to the one before, where that is safe. Always ends the release as failed. */
+async function goBack(reason) {
+  console.error(`\n${reason}`);
+  const after = migrations();
+  const why = flag('stay')
+    ? '--stay was given'
+    : !before.version || before.version === version
+      ? 'there is no other version to go back to'
+      : !before.healthy
+        ? `version ${before.version} was not healthy before this release either`
+        : before.migrations === null || after === null
+          ? 'the database could not be asked whether this release changed it'
+          : before.migrations !== after
+            ? 'this release has changed the database; read "Going back" in Docs/Operations/Runbooks/Deployment.md first'
+            : services.some((s) => spawnSync('docker', ['image', 'inspect', `webshopify-one-${s}:${before.version}`], { stdio: 'ignore' }).status !== 0)
+              ? `the images of version ${before.version} are not on this server any more`
+              : null;
+  if (why) {
+    console.error(`The tile was NOT taken back: ${why}. By hand: node scripts/deploy/release.mjs --no-build --version <earlier version>`);
+    process.exit(1);
+  }
+  console.error(`Going back to version ${before.version}\n`);
+  setVersion(before.version);
+  const well = docker([...compose, 'up', '-d', '--remove-orphans']).status === 0 && (await becomesHealthy()) && !smokeFails(before.version);
+  console.error(well ? `\nThe release of ${version} failed. The tile is running version ${before.version} again.` : `\nThe release of ${version} failed, and version ${before.version} did not come back in order. The tile needs a person NOW.`);
   process.exit(1);
 }
 
-const robots = Object.hasOwn(settings, 'WSO_ROBOTS_HEADER') && settings.WSO_ROBOTS_HEADER === '' ? 'index' : 'noindex';
-const smoke = spawnSync(process.execPath, [path.join(root, 'scripts/deploy/smoke.mjs'), '--base', `http://127.0.0.1:${settings.WSO_GATEWAY_PORT || 4090}`, '--version', version, '--robots', robots], { cwd: root, stdio: 'inherit' });
-if (smoke.status !== 0) {
-  console.error(`\nThe tile is running but ${smoke.status} check(s) failed. To go back: node scripts/deploy/release.mjs --no-build --version <earlier version>`);
-  process.exit(1);
+// Built first: a build that fails leaves the tile and its settings file as they were.
+if (!flag('no-build') && docker([...compose, 'build'], { env: { ...process.env, WSO_VERSION: version } }).status !== 0) process.exit(1);
+setVersion(version);
+console.log(`Tile "${settings.WSO_APP_ID}" -> version ${version}\n`);
+if (docker([...compose, 'up', '-d', '--remove-orphans']).status !== 0) {
+  await goBack('The tile did not start. If the migration step failed, read it: docker compose --env-file <file> -f infra/casaos/docker-compose.yml logs migrate');
 }
+if (!(await becomesHealthy())) {
+  docker([...compose, 'ps', '-a']);
+  await goBack('The gateway did not become healthy within three minutes.');
+}
+if (smokeFails(version)) await goBack('The tile is running but fails its checks.');
 // The containers themselves and the settings file (Docs/Operations/Security-Baseline.md). Reads only.
 console.log('');
 const baseline = spawnSync(process.execPath, [path.join(root, 'scripts/security/baseline.mjs'), '--tile', '--env-file', envFile], { cwd: root, stdio: 'inherit' });

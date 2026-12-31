@@ -4,6 +4,12 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2027-01-01 — The tile mends itself (WSO-070)
+
+- **The owner asked about two tools.** Hermes Agent for repair: not taken, reasons in ADR-046. TinyASR for speech: worth a trial for finding items by voice at the counter; its own figures give about one Tamil word in four wrong ([its page](https://huggingface.co/TelegramMessenger/TinyASR), read 2027-01-01), so never for amounts. No trial yet.
+- **Fixed rules instead**: a hung program is started again, a failed release goes back by itself, a watcher can tell a phone (OD-035).
+- CI breaks a tile on purpose at every change and looks whether it mends itself.
+
 ## 2027-01-01 — All data to take away (WSO-069)
 
 - **An owner downloads everything the shop has here** in one zip, from the page of the plan, also after the account has run out: every table as CSV and as JSON.
