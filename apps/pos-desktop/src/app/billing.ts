@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnInit, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
-import { billTotals, discounted, isWords, needsRecipient, oneLine, tooMuchOff, type Off, type BillLineInput, type Payment, type TaxMode } from '@webshopify-one/pos/bill';
+import { billTotals, discounted, isWords, forEInvoice, needsRecipient, oneLine, tooMuchOff, type Off, type BillLineInput, type Payment, type TaxMode } from '@webshopify-one/pos/bill';
 import { gstinFits, isGstin, stateName, stateTaxName, states } from '@webshopify-one/tax';
 import { formatInr, isLang, posDictionaries, translate, type Lang } from '@webshopify-one/i18n';
 import type { ClockFault } from '../../counter/clock';
@@ -758,6 +758,7 @@ export class BillingScreen implements OnInit {
     if (stands === 'DISCOUNT_LIMIT') return this.refuseOrAsk(this.offs(), this.whole());
     if (stands === 'NO_SHIFT') return this.openSetup('shift');
     if (stands) return this.notice.set({ kind: 'error', text: this.t(`problem.${stands}`, { percent: this.discountPercent() }) });
+    if (a?.toBusinesses && forEInvoice(this.buyer() as { gstin?: string } | null, this.lines().map((l) => l.item))) return this.notice.set({ kind: 'error', text: this.t(`problem.${a.toBusinesses}`) });
     // A registered buyer claims the tax back by the HSN code of each item.
     const without = this.buyer()?.gstin && this.taxMode() === 'regular' ? this.lines().find((l) => (l.item.ratePercent > 0 || l.item.cessPercent > 0) && !/^\d{4,8}$/.test(l.item.hsnCode ?? '')) : undefined;
     if (without) return this.notice.set({ kind: 'error', text: this.t('problem.HSN', { name: this.nameOf(without.item) }) });
@@ -804,7 +805,7 @@ export class BillingScreen implements OnInit {
     try {
       const result = await this.counter.save(this.sent(), payments, this.buyer(), this.whole(), this.customer()?.id, this.kadanOk > 0);
       if (!result.ok) {
-        const known = ['REMOVED', 'LOCKED', 'CLOCK', 'SHOP_GAPS', 'NO_SHIFT', 'DISCOUNT_LIMIT', 'ABOVE_MRP', 'ITEM_GONE', 'RECIPIENT', 'GSTIN', 'OTHER_STATE', 'CUSTOMER', 'KADAN_LIMIT', 'PAYMENT_TOTAL'].find((p) => (result.problems as string[]).includes(p));
+        const known = ['REMOVED', 'LOCKED', 'CLOCK', 'SHOP_GAPS', 'NO_SHIFT', 'DISCOUNT_LIMIT', 'ABOVE_MRP', 'ITEM_GONE', 'RECIPIENT', 'GSTIN', 'OTHER_STATE', 'CUSTOMER', 'KADAN_LIMIT', 'PAYMENT_TOTAL', 'E_INVOICE', 'TURNOVER'].find((p) => (result.problems as string[]).includes(p));
         this.back();
         if (known === 'LOCKED') this.locked.set(true);
         return this.notice.set({ kind: 'error', text: this.t(`problem.${known ?? 'other'}`, { percent: this.discountPercent() }) });

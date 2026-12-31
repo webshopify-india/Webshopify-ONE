@@ -4,7 +4,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { isGstin, stateName } from '@webshopify-one/tax';
 import { isLang, type Lang } from '@webshopify-one/i18n';
 import type { CounterBill, CounterCustomers, CounterHello, CounterPerson } from '@webshopify-one/contracts';
-import { BillRefused, CounterStore, ReturnRefused, billTotals, discounted, pullItems, push, tooMuchOff, overLimit, type KadanCustomer, type KeptBill, PAPER, billTypeFor, isPlain, isWords, oneLine, seal, printPicture, printText, receiptRows, sheetOf, taxAsked, testRows, type BillLineInput, type Off, type CounterProduct, type Paper, type Payment, type Place, type Recipient, type TaxMode, type Terminal } from '@webshopify-one/pos';
+import { BillRefused, CounterStore, forEInvoice, ReturnRefused, billTotals, discounted, pullItems, push, tooMuchOff, overLimit, type KadanCustomer, type KeptBill, PAPER, billTypeFor, isPlain, isWords, oneLine, seal, printPicture, printText, receiptRows, sheetOf, taxAsked, testRows, type BillLineInput, type Off, type CounterProduct, type Paper, type Payment, type Place, type Recipient, type TaxMode, type Terminal } from '@webshopify-one/pos';
 import { TEST_SHOP, product } from '@webshopify-one/pos/testing';
 import { readAccount, writeAccount, type Account, type Vault } from './account';
 import { Clock } from './clock';
@@ -43,7 +43,7 @@ const AFTER_A_SCAN_MS = 3_000;
 const PATIENCE_OWN_MS = 3_000;
 
 /** What the cloud said of the shop as a bill writes it. A test build stays one: its receipts are no bills. */
-const terminalOf = (h: CounterHello): Terminal => ({ branch: h.branchCode, counter: h.counterCode, roundToRupee: true, shop: { ...h.shop, phone: null, hsnDigits: 4, test: true } });
+const terminalOf = (h: CounterHello): Terminal => ({ branch: h.branchCode, counter: h.counterCode, roundToRupee: true, shop: { ...h.shop, phone: null, hsnDigits: h.turnover?.hsnDigits ?? 4, test: true } });
 /** Without a counter's code or a State no bill could be numbered or taxed. */
 const canOpen = (h: CounterHello | null): h is CounterHello => h !== null && !h.gaps.includes('COUNTER_CODE') && !h.gaps.includes('STATE');
 
@@ -361,11 +361,17 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
     return 'ok';
   }
 
+  /** Null as well for a cloud that does not know the question. */
+  const toBusinesses = () => {
+    const said = account?.hello?.turnover;
+    return said === null ? ('TURNOVER' as const) : said?.eInvoice ? ('E_INVOICE' as const) : null;
+  };
+
   const accountState = (): AccountState | null => {
     if (!account) return null;
     const h = account.hello;
     const own = canOpen(h);
-    return { shop: h?.shop.name ?? '', branch: h?.branchName ?? '', counter: h ? `${h.branchCode}${h.counterCode}` : '', items: own ? store.productCount() : 0, withoutRate: own ? store.withoutRate() : 0, gaps: h?.gaps ?? [], last: own ? (store.setting('upToDate') as string | null) : null, refused: own ? store.counts().refused : 0, removed: account.removed === true, copy: account.copyTo ? { folder: account.copyTo, ok: copy?.ok ?? false } : null, line };
+    return { shop: h?.shop.name ?? '', branch: h?.branchName ?? '', counter: h ? `${h.branchCode}${h.counterCode}` : '', items: own ? store.productCount() : 0, withoutRate: own ? store.withoutRate() : 0, gaps: h?.gaps ?? [], toBusinesses: toBusinesses(), last: own ? (store.setting('upToDate') as string | null) : null, refused: own ? store.counts().refused : 0, removed: account.removed === true, copy: account.copyTo ? { folder: account.copyTo, ok: copy?.ok ?? false } : null, line };
   };
 
   // ---- the printer ----
@@ -567,6 +573,7 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
         if (locked()) return { ok: false, problem: 'LOCKED' };
         approvedBy = { id: person.id, name: person.name };
       }
+      const business = toBusinesses();
       const own = store.bill(r.billId);
       const number = own?.number ?? elsewhere.get(r.billId)?.number;
       if (!number) return { ok: false, problem: 'BILL_GONE' };
@@ -578,6 +585,8 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
       if (!own && !fresh) return { ok: false, problem: 'OFFLINE' };
       const other = own ? null : elsewhere.get(r.billId);
       if (!own && !other) return { ok: false, problem: 'BILL_GONE' };
+      const of = own ?? (other as CounterBill);
+      if (business && forEInvoice(of.recipient, of.lines.filter((_, i) => r.lines.some((l) => l.lineNo === i + 1)))) return { ok: false, problem: business };
       const stops = billStands();
       if (stops) return { ok: false, problem: stops };
       // The buyer as the bill has them, registration and State included; only name and address may be written anew.
@@ -727,6 +736,8 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
       const allowed = beyond ? draftOf(store.draft()).allowed : null;
       if (beyond && (!allowed || tooMuchOff(plain, offs, whole, allowed.percent))) return { ok: false, problems: ['DISCOUNT_LIMIT'] };
       const lines = discounted(plain, offs, whole);
+      const business = toBusinesses();
+      if (business && forEInvoice(recipient, lines)) return { ok: false, problems: [business] };
       const kadan = payments.reduce((n, p) => n + (p.mode === 'kadan' ? p.amountPaise : 0), 0);
       const customer = customerId ? customers.byId(textOf(customerId)) : null;
       if (kadan > 0 && !customer) return { ok: false, problems: ['CUSTOMER'] };

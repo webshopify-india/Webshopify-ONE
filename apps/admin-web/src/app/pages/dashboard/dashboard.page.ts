@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import type { CustomerList, SalesDay, ShiftRow, ShiftsDay } from '@webshopify-one/contracts';
+import type { CustomerList, SalesDay, ShiftRow, ShiftsDay, TurnoverView } from '@webshopify-one/contracts';
 import { formatInr } from '@webshopify-one/i18n';
 import { ApiService } from '../../core/api.service';
 import { BranchLineComponent } from '../../core/branch-line.component';
@@ -21,6 +21,10 @@ const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hourC
         <p class="ws-page-subtitle">{{ t('dashboard.welcome', { name: session.user()?.name || '' }) }}</p>
         <ws-branch-line />
       </header>
+
+      @if (turnover(); as v) {
+        <div class="ws-banner ws-banner--warn" role="status" data-testid="turnover-due">{{ t(v.band ? 'turnover.dueAgain' : 'turnover.due', { year: v.lastYear }) }} · <a routerLink="/app/terminals" fragment="turnover">{{ t('turnover.go') }}</a></div>
+      }
 
       <section class="ws-grid" aria-label="{{ t('dashboard.title') }}">
         <article class="ws-card stat">
@@ -138,12 +142,15 @@ export class DashboardPage {
   protected readonly today = signal<{ takings: number; bills: number; returned: number; shifts: ShiftRow[] } | null>(null);
   /** What all customers together owe; null for those who may not see it. */
   protected readonly owing = signal<CustomerList['owing'] | null>(null);
+  /** The owner has still to say how big the turnover was. */
+  protected readonly turnover = signal<TurnoverView | null>(null);
   protected inr = (amount: number) => formatInr(amount);
   protected diff = (s: ShiftRow) => Math.abs(s.counted - s.expected);
   protected time = (iso: string) => clock.format(new Date(iso));
   protected t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
 
   constructor() {
+    if (this.session.selected()?.role === 'owner') void this.api.get<TurnoverView>('/organisations/turnover').then((v) => this.turnover.set(v.due ? v : null), () => undefined);
     // The figures are the working branch's, like the lists they lead to.
     whenBranchChanges((branch) => {
       void this.load(branch ? `?branchId=${branch.id}` : '');

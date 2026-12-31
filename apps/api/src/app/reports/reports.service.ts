@@ -2,12 +2,13 @@ import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import type { GstReport, GstSums, GstTable } from '@webshopify-one/contracts';
 import { withTenant, type DbHandle, type TenantContext, type Tx } from '@webshopify-one/core';
 import { todayInIndia } from '@webshopify-one/inventory';
-import { gstr1, gstr3b, stateName, type DocRow, type Gstr1, type Gstr3b, type InwardDoc, type OutDoc, type OutLine, type TaxSums } from '@webshopify-one/tax';
+import { gstr1, gstr3b, hsnDigitsOf, stateName, type TurnoverBand, type DocRow, type Gstr1, type Gstr3b, type InwardDoc, type OutDoc, type OutLine, type TaxSums } from '@webshopify-one/tax';
 import { sql, type SQL } from 'drizzle-orm';
 import { PermissionsService } from '../auth/permissions.service';
 import { BranchAccessService } from '../branches/branch-access.service';
 import { DB } from '../db/db.module';
 import { AuditService } from '../platform/audit.service';
+import { SettingsService } from '../settings/settings.service';
 import { xlsx, type Cell, type SheetOfCells } from './xlsx';
 
 type Row = Record<string, unknown>;
@@ -33,6 +34,7 @@ export class ReportsService {
     private readonly permissions: PermissionsService,
     private readonly access: BranchAccessService,
     private readonly audit: AuditService,
+    private readonly settings: SettingsService,
   ) {}
 
   async gst(ctx: TenantContext, q: GstQuery): Promise<GstReport> {
@@ -123,6 +125,7 @@ export class ReportsService {
         AND (t.last_sync_at IS NULL OR t.last_sync_at < least(now() - interval '15 minutes', ((${to}::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata'))) ORDER BY t.code`);
     const { rows: [refused] } = await tx.execute<Row>(sql`SELECT count(*)::int AS n FROM sales.counter_message m JOIN core.terminal t ON t.id = m.terminal_id WHERE m.org_id = ${ctx.orgId} AND m.status = 'refused' AND ${mine(sql`t.branch_id`)}`);
 
+    const hsnDigits = hsnDigitsOf(((await this.settings.getIn(tx, ctx.orgId, 'gst.turnover')) as { band: TurnoverBand } | null)?.band ?? null);
     const table = (name: GstTable['table'], rows: readonly TaxSums[], count = rows.length): GstTable => ({ table: name, count, ...rupees(sums(rows)) });
     const documents = (rows: readonly DocRow[]) => new Set(rows.map((r) => r.number)).size;
     const sold = docs.filter((d) => !d.against), back = docs.filter((d) => d.against);
@@ -137,7 +140,7 @@ export class ReportsService {
         tables: [table('b2b', tables.b2b, documents(tables.b2b)), table('b2cl', tables.b2cl, documents(tables.b2cl)), table('b2cs', tables.b2cs), table('cdnr', tables.cdnr, documents(tables.cdnr)), table('cdnur', tables.cdnur, documents(tables.cdnur))],
         nil: { nilRated: sum(tables.nil, (n) => n.nilPaise) / 100, exempt: sum(tables.nil, (n) => n.exemptPaise) / 100 },
         hsn: tables.hsn.map((h) => ({ registered: h.registered, hsnCode: h.hsnCode, uqc: h.uqc, ratePercent: h.ratePercent, qty: h.qtyMilli / 1000, value: h.valuePaise / 100, ...rupees(h) })),
-        withoutHsn: sum(tables.hsn.filter((h) => !/^\d{4,8}$/.test(h.hsnCode ?? '')), (h) => h.valuePaise) / 100,
+        withoutHsn: sum(tables.hsn.filter((h) => !/^\d+$/.test(h.hsnCode ?? '') || (h.hsnCode as string).length < hsnDigits), (h) => h.valuePaise) / 100, hsnDigits,
         series: [...series.entries()].map(([key, of]) => {
           const inOrder = [...of].sort((a, b) => a.sequence - b.sequence);
           return { credit: of[0].type === 'C', first: inOrder[0].number, last: inOrder[inOrder.length - 1].number, count: of.length, missing: missing.get(key) ?? 0 };
@@ -205,7 +208,7 @@ function sheetsOf({ report: r, docs, tables: t, bought, summary: s3, credit }: G
     ...(sum(r.series, (s) => s.missing) ? [[`${sum(r.series, (s) => s.missing)} numbers were used at a counter and have not arrived: see sheet docs.`]] : []),
     ...(r.silent.length ? [[`Not heard of since the period ended, or for a while: counter ${r.silent.join(', ')}.`]] : []),
     ...(r.refused ? [[`${r.refused} messages of counters were not taken: see the page Bills.`]] : []),
-    ...(r.withoutHsn ? [[`Goods worth ${r.withoutHsn.toFixed(2)} were sold without an HSN code of 4 digits or more.`]] : []),
+    ...(r.withoutHsn ? [[`Goods worth ${r.withoutHsn.toFixed(2)} were sold without an HSN code of ${r.hsnDigits} digits or more.`]] : []),
     ['Advances, exports, amendments of earlier periods and sales through e-commerce operators are not in this file.'],
     ['To be checked by the accountant before filing. Goods at 0% count as nil rated or exempt by what the product says today.'],
   ];

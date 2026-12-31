@@ -44,6 +44,8 @@ export interface CounterHello {
   now: string;
   /** Does the cloud have the bill the counter named as the last it handed over? False: it lost some, as after a restored backup. */
   hasLast: boolean;
+  /** What follows from the shop's turnover (ADR-044); null: the owner has not said it yet. A cloud of before says nothing of it. */
+  turnover?: { hsnDigits: 4 | 6; eInvoice: boolean } | null;
   /** Goods of this counter's bills that came back at another one. A cloud of before says nothing of it. */
   returnedElsewhere?: CounterReturn[];
   /** The cloud's key for the second copy of bills that have not reached it (ADR-028). */

@@ -986,6 +986,103 @@ for (const lang of ['ta', 'en'] as const) {
 }
 
 for (const lang of ['ta', 'en'] as const) {
+  test(`what the turnover asks for: no taxed goods to a buyer with a GSTIN before the owner has answered or without an e-invoice, everybody else as usual, and six digits of the HSN code (${lang})`, async () => {
+    test.slow();
+    const t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, lang, key, params);
+    const cloud = await standIn();
+    try {
+      cloud.put(1, { hsnCode: '09023020' });
+      cloud.put(2, { hsnCode: '1006', taxClass: 'NIL' });
+      cloud.turnover = null;
+      const page = await start(lang, cloud.address);
+      const keys = page.keyboard;
+      await keys.press('F11');
+      await expect(page.locator('#code')).toBeFocused();
+      await keys.type('ABCD2345\n');
+      await expect(page.getByTestId('account')).toContainText('Kannan Stores');
+      await keys.press('Escape');
+      const [notice, label, due, line] = [page.getByTestId('notice'), page.locator('label[for=field]'), page.getByTestId('due'), page.getByTestId('line')];
+      const firm = async () => {
+        await keys.press('F4');
+        await expect(label).toHaveText(t('buyer.who'));
+        await keys.type('33AAAFA1234A1ZL\n');
+        // Known from the second time on, with name and address.
+        const asks = async () => (await label.textContent())?.trim();
+        await expect.poll(asks).not.toBe(t('buyer.who'));
+        for (const [step, text] of [['buyer.name', 'Karur Traders'], ['buyer.address', '1, Market Road, Karur']] as const) {
+          if ((await asks()) !== t(step)) continue;
+          await keys.type(`${text}\n`);
+          await expect.poll(asks).not.toBe(t(step));
+        }
+        await expect(label).toHaveText(t('buyer.goes'));
+        await keys.press('Enter');
+        await expect(page.getByTestId('buyer')).toContainText('GSTIN 33AAAFA1234A1ZL');
+      };
+      const scan = async (code: string) => {
+        await expect(page.locator('#field')).toBeFocused();
+        await keys.type(`${code}\n`);
+        await expect(line).toHaveCount(1);
+      };
+      /** The counter knows it, and the screen, which looks every five seconds, as well. */
+      const knows = async (what: 'E_INVOICE' | null) => {
+        await expect.poll(() => page.evaluate(() => window.counter.state().then((s) => s.account?.toBusinesses)), { timeout: 20_000 }).toBe(what);
+        await page.waitForTimeout(5_500);
+      };
+
+      // Not answered yet: said before any money is asked. The same goods to anybody else are no question.
+      await scan('771');
+      await firm();
+      await keys.press('F10');
+      await expect(notice).toHaveText(t('problem.TURNOVER'));
+      await expect(due).toHaveCount(0);
+      expect(await page.evaluate(() => window.counter.save([{ variantId: 'v1', qtyMilli: 1000 }], [{ mode: 'cash', amountPaise: 10_000 }], { name: 'Karur Traders', address: 'Karur', gstin: '33AAAFA1234A1ZL' }, null))).toEqual({ ok: false, problems: ['TURNOVER'] });
+      await keys.press('Delete');
+      await expect(line).toHaveCount(0);
+      await scan('771');
+      await pay(page);
+      await expect(notice).toContainText('000001');
+
+      // Below the line: a bill to the business, with four digits.
+      cloud.turnover = { hsnDigits: 4, eInvoice: false };
+      await knows(null);
+      await scan('771');
+      await firm();
+      await pay(page);
+      await expect(notice).toContainText('000002');
+      const receipt = async () => JSON.stringify((await page.evaluate(() => window.counter.sheet(null, 'en')))?.rows);
+      expect(await receipt()).toContain('"0902"');
+
+      // Above it: no such bill, and no credit note for the one that was made; goods without tax need no e-invoice.
+      cloud.turnover = { hsnDigits: 6, eInvoice: true };
+      await knows('E_INVOICE');
+      await scan('771');
+      await firm();
+      await keys.press('F10');
+      await expect(notice).toHaveText(t('problem.E_INVOICE'));
+      await expect(due).toHaveCount(0);
+      expect(await pastTheEdge(page)).toEqual([]);
+      // It can be read to its end on the smallest screen.
+      expect(await notice.evaluate((el) => el.getBoundingClientRect().bottom - innerHeight)).toBeLessThanOrEqual(0);
+      if (!process.env['CI']) await page.screenshot({ path: path.join(root, `dist/.playwright/pos-e-invoice-${lang}.png`) });
+      await keys.press('Delete');
+      await scan('772');
+      await firm();
+      await pay(page);
+      await expect(notice).toContainText('000001');
+      await scan('771');
+      await pay(page);
+      await expect(notice).toContainText('000003');
+      expect(await receipt()).toContain('"090230"');
+      const back = (number: string) => page.evaluate(async (n) => window.counter.giveBack({ billId: (await window.counter.findBills(n))[0].id, lines: [{ lineNo: 1, qtyMilli: 1_000 }], mode: 'cash', reason: 'Stale', restock: true, buyer: { name: 'Karur Traders', address: 'Karur' } }, null), number);
+      expect(await back('IKANK1/27/000002')).toEqual({ ok: false, problem: 'E_INVOICE' });
+      expect(await back('IKANK1/27/000001')).toMatchObject({ ok: true });
+    } finally {
+      await cloud.stop();
+    }
+  });
+}
+
+for (const lang of ['ta', 'en'] as const) {
   test(`kadan: a part of a bill on somebody's account, without a line too, over the limit only with a manager, paid back at the counter, and lowered by what comes back (${lang})`, async () => {
     test.slow();
     const t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, lang, key, params);
