@@ -4,6 +4,15 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — Kadan at the counter (WSO-059)
+
+- **Shift + F8** puts a bill, whole or in part, on a customer's account; on an empty screen it takes a payment, with a numbered receipt. Both work without internet.
+- **The counter knows what is owed**: the cloud's last figure and its own entries since, none counted twice.
+- **Over the limit** needs a manager's PIN; where nobody has one, the counter warns first.
+- **Drawer, shift and returns** follow: cash paid on accounts is expected in the drawer, and returned goods lower what is owed.
+- A flaw of the kadan book put right: the same new customer sent twice at once could end in an error.
+- Migration 0024. ADR-035, points 9 to 15.
+
 ## 2026-12-31 — The project's records brought up to date
 
 - M07 and M10 are in progress in the schedule and on the board, with their true first days; both stood in the backlog although much of the counter and the ledgers is built. WSO-058 belongs to M10, not M08.

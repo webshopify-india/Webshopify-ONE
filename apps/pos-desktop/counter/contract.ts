@@ -3,6 +3,7 @@ import type { ClockFault } from './clock';
 import type { Lang } from '@webshopify-one/i18n';
 import type { ReceiptRow } from '@webshopify-one/pos/receipt-row';
 import type { BillLine, BillProblem, Off, Payment } from '@webshopify-one/pos/bill';
+import type { KadanCustomer, KadanProblem, KadanReceipt } from '@webshopify-one/pos/kadan';
 import type { RefundMode, ReturnProblem, ReturnedLine } from '@webshopify-one/pos/credit';
 import type { OpenShift, ShiftReport } from '@webshopify-one/pos/shift';
 
@@ -102,6 +103,8 @@ export interface CounterState {
   held: number;
   /** Up to what discount the bill being made was allowed by a manager, in percent; 0: not at all. */
   allowedPercent: number;
+  /** On whose account the bill being made is to be. */
+  customer: KadanCustomer | null;
   people: Person[];
   /** Who has unlocked the counter; null: nobody, or it asks nobody. */
   who: Person | null;
@@ -127,6 +130,8 @@ export interface SoldBill extends Omit<FoundBill, 'buyer'> {
   lines: BillLine[];
   returned: ReturnedLine[];
   buyer: Buyer | null;
+  /** The bill was on somebody's account: what comes back can lower it. */
+  onAccount: { id: string; name: string; nameTa: string | null } | null;
   /** A registered shop names the buyer on every credit note. */
   buyerNeeded: boolean;
 }
@@ -144,6 +149,16 @@ export type GiveBackResult =
   | { ok: false; problem: ReturnProblem | 'LOCKED' | 'CLOCK' | 'REMOVED' | 'SHOP_GAPS' | 'NO_SHIFT' | 'NOT_SAVED' | 'APPROVER' }
   | { ok: false; problem: 'PIN'; pin: PinResult };
 
+/** A payment on an account. */
+export interface AccountPayment {
+  customerId: string;
+  amountPaise: number;
+  mode: KadanReceipt['mode'];
+}
+export type AccountResult = { ok: true; id: string; number: string; owedPaise: number } | { ok: false; problem: 'CUSTOMER' | 'LOCKED' | 'CLOCK' | 'REMOVED' | 'SHOP_GAPS' | 'NO_SHIFT' | 'NOT_SAVED' };
+/** `PHONE`: no mobile number. `TAKEN`: the number is that customer's. */
+export type AddResult = { ok: true; customer: KadanCustomer } | { ok: false; problem: 'NAME' | 'PHONE' | 'LOCKED' } | { ok: false; problem: 'TAKEN'; customer: KadanCustomer };
+
 /** What the page may know. What the drawer should hold is told only after it was counted. */
 export interface ShiftView {
   open: OpenShift | null;
@@ -152,7 +167,7 @@ export interface ShiftView {
 /** `DIFFERS`: it is not closed; a reason is wanted. `STATE`: a shift is open already, or none is. */
 export type ShiftResult = { ok: true } | { ok: false; problem: 'LOCKED' | 'CLOCK' | 'STATE' | 'REASON' } | { ok: false; problem: 'DIFFERS'; expectedPaise: number };
 
-export type SaveResult = { ok: true; id: string; number: string; grandPaise: number; waiting: number } | { ok: false; problems: Array<BillProblem | 'ITEM_GONE' | 'NOT_SAVED' | 'SHOP_GAPS' | 'REMOVED' | 'CLOCK' | 'DISCOUNT_LIMIT' | 'LOCKED' | 'NO_SHIFT'> };
+export type SaveResult = { ok: true; id: string; number: string; grandPaise: number; waiting: number } | { ok: false; problems: Array<BillProblem | 'ITEM_GONE' | 'NOT_SAVED' | 'SHOP_GAPS' | 'REMOVED' | 'CLOCK' | 'DISCOUNT_LIMIT' | 'LOCKED' | 'NO_SHIFT' | KadanProblem> };
 
 /** A saved bill's receipt. `rows` are there only when the printer cannot write them and the window has to draw them. */
 export interface ReceiptJob {
@@ -178,17 +193,25 @@ export interface CounterBridge {
   state(): Promise<CounterState>;
   scan(code: string): Promise<Item | null>;
   search(text: string): Promise<Item[]>;
-  draft(lines: Line[], buyer: Buyer | null, whole: Off | null): Promise<void>;
-  save(lines: Line[], payments: Payment[], buyer: Buyer | null, whole: Off | null): Promise<SaveResult>;
+  draft(lines: Line[], buyer: Buyer | null, whole: Off | null, customerId?: string | null): Promise<void>;
+  /** Kadan goes on the account of the customer named here. `over`: the person has seen that it goes beyond the limit; where there are managers their PIN is asked instead (`allowKadan`). */
+  save(lines: Line[], payments: Payment[], buyer: Buyer | null, whole: Off | null, customerId?: string | null, over?: boolean): Promise<SaveResult>;
   /** Put the bill being made aside. */
-  hold(lines: Line[], buyer: Buyer | null, whole: Off | null): Promise<void>;
+  hold(lines: Line[], buyer: Buyer | null, whole: Off | null, customerId?: string | null): Promise<void>;
   held(): Promise<Held[]>;
   /** Make this one the bill being made; `state` has it then. False: it is gone, or another one is on the screen. */
   resume(id: string): Promise<boolean>;
   unlock(id: string, pin: string): Promise<PinResult>;
   lock(): Promise<void>;
   /** A manager allows the discounts of this bill, which becomes the one being made. They reach as far as these need, and no further. */
-  approve(id: string, pin: string, lines: Line[], buyer: Buyer | null, whole: Off | null): Promise<PinResult>;
+  approve(id: string, pin: string, lines: Line[], buyer: Buyer | null, whole: Off | null, customerId?: string | null): Promise<PinResult>;
+  /** A manager allows this customer to owe so much in all, on the bill being made. */
+  allowKadan(id: string, pin: string, customerId: string, owedPaise: number): Promise<PinResult>;
+  /** Customers by name or number, with what they owe; the first ones for an empty text. */
+  findCustomers(text: string): Promise<KadanCustomer[]>;
+  addCustomer(name: string, phone: string): Promise<AddResult>;
+  /** Money a customer pays on their account. */
+  receive(payment: AccountPayment): Promise<AccountResult>;
   shift(): Promise<ShiftView>;
   openShift(cashPaise: number): Promise<ShiftResult>;
   /** Money put into the drawer, or, below zero, taken out. */
@@ -226,4 +249,4 @@ declare global {
   }
 }
 
-export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save', 'receipt', 'print', 'setup', 'usePrinter', 'testPage', 'printTest', 'join', 'refresh', 'copyTo', 'dateIsRight', 'hold', 'held', 'resume', 'unlock', 'lock', 'approve', 'shift', 'openShift', 'moveCash', 'closeShift', 'findBills', 'soldBill', 'giveBack'] as const satisfies ReadonlyArray<keyof CounterBridge>;
+export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save', 'receipt', 'print', 'setup', 'usePrinter', 'testPage', 'printTest', 'join', 'refresh', 'copyTo', 'dateIsRight', 'hold', 'held', 'resume', 'unlock', 'lock', 'approve', 'shift', 'openShift', 'moveCash', 'closeShift', 'findBills', 'soldBill', 'giveBack', 'allowKadan', 'findCustomers', 'addCustomer', 'receive'] as const satisfies ReadonlyArray<keyof CounterBridge>;

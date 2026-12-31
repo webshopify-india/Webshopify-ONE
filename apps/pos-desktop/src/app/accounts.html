@@ -1,0 +1,36 @@
+<main>
+  <div class="card">
+    <h1>{{ t(forBill() ? 'accounts.whose' : 'accounts.title') }}</h1>
+    <div aria-live="assertive">@if (told(); as n) { <div class="ws-banner ws-banner--error" data-testid="told">{{ n }}</div> }</div>
+    @if (customer(); as c) {
+      <form (submit)="$event.preventDefault(); receive()">
+        <p data-testid="account-of"><strong>{{ nameOf(c) }}</strong> <small>{{ c.phone }}</small></p>
+        <p class="back-sum">{{ t(c.balancePaise < 0 ? 'accounts.advance' : 'accounts.owed') }} <strong class="num" data-testid="owed">{{ inr(abs(c.balancePaise)) }}</strong></p>
+        <div class="field"><label for="paid-amount">{{ t('accounts.paid') }}</label><input id="paid-amount" type="text" class="ws-input num" inputmode="decimal" autocomplete="off" [value]="amount()" (input)="amount.set(value($event))" /></div>
+        <fieldset><legend>{{ t('accounts.how') }}</legend><div class="row">@for (m of modes; track m) { <label class="pick"><input type="radio" name="mode" [checked]="mode() === m" (change)="mode.set(m)" /> {{ t(m) }}</label> }</div></fieldset>
+        <div class="row"><button type="submit" class="ws-btn ws-btn--primary" [disabled]="busy()">{{ t('accounts.receive') }} <kbd>Enter</kbd></button><button type="button" class="ws-btn ws-btn--ghost back" (click)="list()">{{ t('accounts.other') }} <kbd>Esc</kbd></button></div>
+      </form>
+    } @else if (adding()) {
+      <form (submit)="$event.preventDefault(); add()">
+        <div class="field wide"><label for="new-name">{{ t('accounts.name') }}</label><input id="new-name" type="text" class="ws-input" maxlength="160" autocomplete="off" [value]="name()" (input)="name.set(value($event))" /></div>
+        <div class="field"><label for="new-phone">{{ t('accounts.phone') }}</label><input id="new-phone" type="text" class="ws-input num" inputmode="tel" maxlength="20" autocomplete="off" [value]="phone()" (input)="phone.set(value($event))" /></div>
+        <p class="hint">{{ t('accounts.privacy') }}</p>
+        <div class="row"><button type="submit" class="ws-btn ws-btn--primary" [disabled]="busy()">{{ t('accounts.save') }} <kbd>Enter</kbd></button><button type="button" class="ws-btn ws-btn--ghost back" (click)="list()">{{ t('accounts.other') }} <kbd>Esc</kbd></button></div>
+      </form>
+    } @else {
+      <form (submit)="$event.preventDefault(); pick()">
+        <div class="field wide"><label for="find-customer">{{ t('accounts.find') }}</label><input id="find-customer" type="text" class="ws-input" maxlength="100" autocomplete="off" spellcheck="false" [value]="text()" (input)="search(value($event))" /></div>
+        <ul class="bills" role="listbox" [attr.aria-label]="t('accounts.find')">
+          @for (c of found(); track c.id; let i = $index) {
+            <li role="option" [attr.aria-selected]="i === at()" (mousedown)="$event.preventDefault(); pick(i)" data-testid="found-customer"><span><strong>{{ nameOf(c) }}</strong> <small>{{ otherName(c) }} {{ c.phone }}</small></span><span class="num">@if (c.balancePaise) { <small>{{ t(c.balancePaise < 0 ? 'accounts.advance' : 'accounts.owed') }}</small> {{ inr(abs(c.balancePaise)) }} }</span></li>
+          } @empty { <li class="hint">{{ t('accounts.nobody') }}</li> }
+        </ul>
+        <div class="row">
+          <button type="submit" class="ws-btn ws-btn--primary">{{ t('accounts.pick') }} <kbd>Enter</kbd></button>
+          <button type="button" class="ws-btn ws-btn--secondary" (click)="write()">{{ t('accounts.new') }} <kbd>F2</kbd></button>
+          <button type="button" class="ws-btn ws-btn--ghost back" (click)="closed.emit()">{{ t('setup.back') }} <kbd>Esc</kbd></button>
+        </div>
+      </form>
+    }
+  </div>
+</main>

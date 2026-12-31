@@ -1,15 +1,16 @@
-import { createPrivateKey, generateKeyPairSync } from 'node:crypto';
+import { createPrivateKey, generateKeyPairSync, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { isLang, type Lang } from '@webshopify-one/i18n';
-import type { CounterHello, CounterPerson } from '@webshopify-one/contracts';
-import { BillRefused, CounterStore, ReturnRefused, billTotals, discounted, pullItems, push, tooMuchOff, PAPER, billTypeFor, isPlain, isWords, oneLine, seal, printPicture, printText, receiptRows, taxAsked, testRows, type BillLineInput, type Off, type CounterProduct, type Paper, type Payment, type TaxMode, type Terminal } from '@webshopify-one/pos';
+import type { CounterCustomers, CounterHello, CounterPerson } from '@webshopify-one/contracts';
+import { BillRefused, CounterStore, ReturnRefused, billTotals, discounted, pullItems, push, tooMuchOff, overLimit, type KadanCustomer, PAPER, billTypeFor, isPlain, isWords, oneLine, seal, printPicture, printText, receiptRows, taxAsked, testRows, type BillLineInput, type Off, type CounterProduct, type Paper, type Payment, type TaxMode, type Terminal } from '@webshopify-one/pos';
 import { TEST_SHOP, product } from '@webshopify-one/pos/testing';
 import { readAccount, writeAccount, type Account, type Vault } from './account';
 import { Clock } from './clock';
 import { SecondCopy } from './copy';
 import { CloudRefused, cloudAt, isServer, register } from './cloud';
-import type { AccountState, Buyer, FoundBill, GiveBack, GiveBackResult, Held, JoinResult, CounterBridge, CounterState, Item, Line, Person, PinAnswer, PinResult, ReceiptJob, PrinterChoice, SaveResult, Setup, ShiftResult, ShiftView, SoldBill } from './contract';
+import { Customers } from './customers';
+import type { AccountPayment, AccountResult, AccountState, AddResult, Buyer, FoundBill, GiveBack, GiveBackResult, Held, JoinResult, CounterBridge, CounterState, Item, Line, Person, PinAnswer, PinResult, ReceiptJob, PrinterChoice, SaveResult, Setup, ShiftResult, ShiftView, SoldBill } from './contract';
 import { People, mayApprove, type Guard } from './people';
 import { isAddress, printerAt, type Printer } from './printer';
 import { installedPrinters } from './windows-printer';
@@ -62,7 +63,7 @@ const linesOf = (value: unknown): Line[] => {
 const paymentsOf = (value: unknown): Payment[] => {
   if (!Array.isArray(value) || value.length > 10) throw new Error('not the payments of a bill');
   return value.map((p: Payment) => {
-    if (!['cash', 'upi', 'card'].includes(p?.mode)) throw new Error('not a way to pay here');
+    if (!['cash', 'upi', 'card', 'kadan'].includes(p?.mode)) throw new Error('not a way to pay here');
     const tendered = p.mode === 'cash' && p.tenderedPaise !== undefined ? { tenderedPaise: p.tenderedPaise } : {};
     // The shop's printed QR: no one has seen the money in the bank yet (Offline-Sync §9).
     return { mode: p.mode, amountPaise: p.amountPaise, ...tendered, ...(p.mode === 'upi' ? { unverified: true } : {}) };
@@ -82,9 +83,10 @@ interface Draft {
   whole: Off | null;
   /** Up to what discount a manager has allowed this bill, and who. */
   allowed: { percent: number; by: { id: string; name: string } } | null;
+  customerId: string | null;
 }
 /** A draft of an older build is the lines alone, or has no discounts. */
-const draftOf = (kept: unknown): Draft => ({ lines: [], buyer: null, whole: null, allowed: null, ...(Array.isArray(kept) ? { lines: kept as Line[] } : (kept as Draft | null)) });
+const draftOf = (kept: unknown): Draft => ({ lines: [], buyer: null, whole: null, allowed: null, customerId: null, ...(Array.isArray(kept) ? { lines: kept as Line[] } : (kept as Draft | null)) });
 const textOf = (value: unknown) => (typeof value === 'string' ? value.slice(0, 200) : '');
 const langOf = (value: unknown): Lang => (isLang(value as string) ? (value as Lang) : 'en');
 /** The PC's clock, and by how much a test sets it wrong. */
@@ -165,6 +167,14 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
   const locked = () => asks && who === null && !account?.removed;
   const plainPerson = ({ id, name, role }: CounterPerson): Person => ({ id, name, role });
 
+  // ---- customers and what they owe ----
+
+  /** Of the open store: a counter that becomes another shop's has other customers. The trial counter has only those it writes down. */
+  const openCustomers = () => new Customers(path.join(folder, `customers-${account?.terminalId ?? 'trial'}.sealed`), account ? vault : null, () => store.ownKadan(), () => store.ownCustomers());
+  let customers = openCustomers();
+  /** A manager let this customer owe so much, for the bill being made. */
+  let kadanAllowed: { customerId: string; owedPaise: number; by: { id: string; name: string } } | null = null;
+
   // ---- the second copy ----
 
   let copy: SecondCopy | null = null;
@@ -237,6 +247,7 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
       if (opens) {
         store.close();
         store = open();
+        customers = openCustomers();
         usePrinterOf(store);
         openCopy();
       } else if (canOpen(hello)) store.useShop(terminalOf(hello).shop);
@@ -244,6 +255,21 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
         terminal.shop = terminalOf(hello).shop;
         store.setRates(hello.rates);
         if (!(await pullItems(store, cloud, quiet))) return;
+        // Known before the question: whatever figure comes back has these in it.
+        const arrived = store.arrivedKadan();
+        const pages: CounterCustomers[] = [];
+        let next: string | null = null;
+        do {
+          const page: CounterCustomers | null = await cloud.customers(customers.bookmark, next);
+          if (!page || closed) break;
+          pages.push(page);
+          next = page.after;
+        } while (next !== null);
+        if (closed) return;
+        if (pages.length > 0) {
+          customers.apply(pages);
+          store.kadanSeen(arrived);
+        }
         store.saveSetting('upToDate', new Date(now()).toISOString());
       }
       line = 'ok';
@@ -315,6 +341,7 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
     if (before && canOpen(before.hello)) {
       store.close();
       store = open();
+      customers = openCustomers();
       usePrinterOf(store);
     }
     lastScan = 0;
@@ -366,9 +393,10 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
     return { plain: found.map(({ p, l }) => billLine(p as CounterProduct, l.qtyMilli)), offs: lines.map((l) => l.off ?? null) };
   };
   /** An approval goes with its bill, aside and back; an emptied bill has none. */
-  const keptDraft = (lines: unknown, buyer: unknown, whole: unknown): Draft => {
+  const keptDraft = (lines: unknown, buyer: unknown, whole: unknown, customerId: unknown): Draft => {
     const draft = { lines: linesOf(lines), buyer: buyerOf(buyer), whole: wholeOf(whole) };
-    return { ...draft, allowed: draft.lines.length > 0 ? draftOf(store.draft()).allowed : null };
+    if (draft.lines.length === 0) kadanAllowed = null;
+    return { ...draft, customerId: draft.lines.length > 0 && customerId ? textOf(customerId) : null, allowed: draft.lines.length > 0 ? draftOf(store.draft()).allowed : null };
   };
 
   /** What keeps a bill or a credit note from being made, whatever is on it. */
@@ -400,15 +428,59 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
   /** What the window asks to take back, read strictly: it names lines and quantities, never an amount. */
   const giveBackOf = (value: unknown): GiveBack => {
     const { billId, lines, mode, reason, restock, buyer } = (value ?? {}) as Partial<GiveBack>;
-    if (!Array.isArray(lines) || lines.length > 1000 || !lines.every((l) => Number.isSafeInteger(l?.lineNo) && Number.isSafeInteger(l?.qtyMilli)) || !['cash', 'upi', 'card'].includes(mode as string) || typeof restock !== 'boolean') throw new Error('not goods that come back');
+    if (!Array.isArray(lines) || lines.length > 1000 || !lines.every((l) => Number.isSafeInteger(l?.lineNo) && Number.isSafeInteger(l?.qtyMilli)) || !['cash', 'upi', 'card', 'kadan'].includes(mode as string) || typeof restock !== 'boolean') throw new Error('not goods that come back');
     return { billId: textOf(billId), lines: lines.map(({ lineNo, qtyMilli }) => ({ lineNo, qtyMilli })), mode: mode as GiveBack['mode'], reason: reasonOf(reason) ?? '', restock, buyer: buyerOf(buyer) };
   };
 
   const answers: Answers = {
+    findCustomers: (text): KadanCustomer[] => customers.find(textOf(text), 8),
+    addCustomer: (typedName, typedPhone): AddResult => {
+      if (locked()) return { ok: false, problem: 'LOCKED' };
+      const name = oneLine(textOf(typedName));
+      if (!isWords(name) || name.length > 160) return { ok: false, problem: 'NAME' };
+      const digits = textOf(typedPhone).replace(/[\s().-]/g, '').replace(/^(\+?91|0)(?=[6-9]\d{9}$)/, '');
+      if (digits && !/^[6-9]\d{9}$/.test(digits)) return { ok: false, problem: 'PHONE' };
+      const other = digits ? customers.byPhone(digits) : null;
+      if (other) return { ok: false, problem: 'TAKEN', customer: other };
+      // Where managers allow things, kadan for someone new is one of them until the owner sets a limit.
+      const customer = { id: randomUUID(), name, nameTa: null, phone: digits || null, address: null, limitPaise: people.some(mayApprove) ? 0 : null };
+      store.addCustomer(customer, by(), new Date(now()));
+      soon();
+      return { ok: true, customer: { ...customer, balancePaise: 0 } };
+    },
+    allowKadan: async (id, pin, customerId, owed): Promise<PinResult> => {
+      const person = people.find((p) => p.id === id);
+      const customer = customers.byId(textOf(customerId));
+      if (locked() || !customer || !Number.isSafeInteger(owed) || (person && !mayApprove(person))) throw new Error('nothing that can be allowed');
+      const answer = await pins.check(id, pin);
+      if (answer === 'ok' && person) kadanAllowed = { customerId: customer.id, owedPaise: owed as number, by: { id: person.id, name: person.name } };
+      return pinResult(answer);
+    },
+    receive: (sent): AccountResult => {
+      const { customerId, amountPaise, mode } = (sent ?? {}) as Partial<AccountPayment>;
+      if (!Number.isSafeInteger(amountPaise) || (amountPaise as number) <= 0 || (amountPaise as number) > 1_000_000_000 || !['cash', 'upi', 'card'].includes(mode as string)) throw new Error('not a payment');
+      const stands = billStands();
+      if (stands) return { ok: false, problem: stands };
+      const customer = customers.byId(textOf(customerId));
+      if (!customer) return { ok: false, problem: 'CUSTOMER' };
+      const owedPaise = customer.balancePaise - (amountPaise as number);
+      const maker = by();
+      try {
+        const receipt = store.receiveKadan({ customer: { id: customer.id, name: customer.name, nameTa: customer.nameTa, owedPaise }, amountPaise: amountPaise as number, mode: mode as AccountPayment['mode'] }, todayInIndia(), new Date(now()), maker ? { by: maker } : {});
+        passes(now());
+        const message = copy && store.message(receipt.id, 'KadanReceived');
+        if (message) void copy?.add(message);
+        soon();
+        return { ok: true, id: receipt.id, number: receipt.number, owedPaise };
+      } catch (error) {
+        console.error(error);
+        return { ok: false, problem: 'NOT_SAVED' };
+      }
+    },
     findBills: (text): FoundBill[] => store.findBills(textOf(text)),
     soldBill: (id): SoldBill | null => {
       const b = store.bill(textOf(id));
-      return b && { id: b.id, number: b.number, createdAt: b.createdAt, grandPaise: b.grandPaise, lines: b.lines, returned: store.returned(b.id), buyer: b.recipient && { name: b.recipient.name, address: b.recipient.address }, buyerNeeded: terminal.shop.taxMode !== 'unregistered' };
+      return b && { id: b.id, number: b.number, createdAt: b.createdAt, grandPaise: b.grandPaise, lines: b.lines, returned: store.returned(b.id), buyer: b.recipient && { name: b.recipient.name, address: b.recipient.address }, onAccount: b.customer && { id: b.customer.id, name: b.customer.name, nameTa: b.customer.nameTa }, buyerNeeded: terminal.shop.taxMode !== 'unregistered' };
     },
     giveBack: async (sent, approver): Promise<GiveBackResult> => {
       const r = giveBackOf(sent);
@@ -474,8 +546,8 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
     lock: (): void => {
       who = null;
     },
-    approve: async (id, pin, lines, buyer, whole): Promise<PinResult> => {
-      const draft = keptDraft(lines, buyer, whole);
+    approve: async (id, pin, lines, buyer, whole, customerId): Promise<PinResult> => {
+      const draft = keptDraft(lines, buyer, whole, customerId);
       const priced = pricesOf(draft.lines);
       let percent = Math.ceil(discountPercent());
       while (priced && percent <= MOST_PERCENT && tooMuchOff(priced.plain, priced.offs, draft.whole, percent)) percent++;
@@ -503,6 +575,7 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
       discountPercent: discountPercent(),
       held: store.heldCount(),
       allowedPercent: draft.allowed?.percent ?? 0,
+      customer: draft.customerId ? customers.byId(draft.customerId) : null,
       people: people.map(plainPerson),
       who: who && plainPerson(who),
       locked: locked(),
@@ -528,9 +601,10 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
       lastScan = performance.now();
       return store.search(textOf(text), 8).map((p) => itemOf(terminal.shop.taxMode, p));
     },
-    draft: (lines, buyer, whole) => store.saveDraft(keptDraft(lines, buyer, whole)),
-    hold: (lines, buyer, whole): void => {
-      const draft = keptDraft(lines, buyer, whole);
+    draft: (lines, buyer, whole, customerId) => store.saveDraft(keptDraft(lines, buyer, whole, customerId)),
+    hold: (lines, buyer, whole, customerId): void => {
+      const draft = keptDraft(lines, buyer, whole, customerId);
+      kadanAllowed = null;
       if (draft.lines.length === 0) throw new Error('nothing to put aside');
       store.hold(draft, new Date(now()));
     },
@@ -545,7 +619,7 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
         return { id, at, lines: d.lines.length, totalPaise: billTotals(discounted(there.map((x) => x.line), there.map((x) => x.off), d.whole), terminal.roundToRupee).grandPaise, who: d.buyer ? { name: d.buyer.name, nameTa: null } : { name: first?.name ?? '', nameTa: first?.nameTa ?? null } };
       }),
     resume: (id): boolean => draftOf(store.draft()).lines.length === 0 && store.resume(textOf(id)) !== null,
-    save: (sentLines, sentPayments, sentBuyer, sentWhole): SaveResult => {
+    save: (sentLines, sentPayments, sentBuyer, sentWhole, customerId, over): SaveResult => {
       const buyer = buyerOf(sentBuyer);
       const stands = billStands();
       if (stands) return { ok: false, problems: [stands] };
@@ -559,8 +633,16 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
       const allowed = beyond ? draftOf(store.draft()).allowed : null;
       if (beyond && (!allowed || tooMuchOff(plain, offs, whole, allowed.percent))) return { ok: false, problems: ['DISCOUNT_LIMIT'] };
       const lines = discounted(plain, offs, whole);
+      const kadan = payments.reduce((n, p) => n + (p.mode === 'kadan' ? p.amountPaise : 0), 0);
+      const customer = customerId ? customers.byId(textOf(customerId)) : null;
+      if (kadan > 0 && !customer) return { ok: false, problems: ['CUSTOMER'] };
+      const owedPaise = (customer?.balancePaise ?? 0) + kadan;
+      const beyondLimit = customer !== null && overLimit(customer.limitPaise, customer.balancePaise, kadan);
+      const kadanBy = beyondLimit && kadanAllowed?.customerId === customer?.id && (kadanAllowed?.owedPaise ?? 0) >= owedPaise ? kadanAllowed?.by : undefined;
+      if (beyondLimit && !kadanBy && (people.some(mayApprove) || over !== true)) return { ok: false, problems: ['KADAN_LIMIT'] };
       try {
-        const saved = store.commit({ type: billTypeFor(terminal.shop.taxMode, lines), billDate: todayInIndia(), lines, payments, recipient: buyer && { ...buyer, state, stateCode } }, new Date(now()), { ...(who ? { by: { id: who.id, name: who.name } } : {}), ...(allowed ? { approvedBy: allowed.by } : {}) });
+        const saved = store.commit({ type: billTypeFor(terminal.shop.taxMode, lines), billDate: todayInIndia(), lines, payments, recipient: buyer && { ...buyer, state, stateCode } }, new Date(now()), { ...(who ? { by: { id: who.id, name: who.name } } : {}), ...(allowed ? { approvedBy: allowed.by } : kadanBy ? { approvedBy: kadanBy } : {}) }, customer && kadan > 0 ? { id: customer.id, name: customer.name, nameTa: customer.nameTa, owedPaise } : null);
+        kadanAllowed = null;
         passes(now());
         const message = copy && store.message(saved.id);
         if (message) void copy?.add(message);
@@ -585,7 +667,7 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
       if (!to || !bill) return false;
       return sent(async () => {
         // The drawer opens for the bill's first receipt, and only when there is cash to put in it.
-        const options = { paper: choice.paper, openDrawer: bill.printed === 0 && (bill.type === 'C' ? bill.mode === 'cash' : bill.payments.some((p) => p.mode === 'cash')) };
+        const options = { paper: choice.paper, openDrawer: bill.printed === 0 && (bill.type === 'C' || bill.type === 'R' ? bill.mode === 'cash' : bill.payments.some((p) => p.mode === 'cash')) };
         await to.send(picture instanceof Uint8Array ? printPicture(picture, options) : printText(receiptRows(bill, langOf(lang)), options));
         store.receiptPrinted(bill.id, new Date(now()));
       });

@@ -2969,7 +2969,7 @@ describe.skipIf(!hasDb)('API end to end', () => {
       ]);
       expect(await rows(`SELECT count(*)::int AS n FROM sales.bill WHERE org_id = $1`)).toEqual([{ n: 8 }]);
       expect(await rows(`SELECT count(*)::int AS n FROM sales.bill WHERE org_id = $1 AND made_by IS NOT NULL`)).toEqual([{ n: 1 }]);
-      expect(await rows(`SELECT count(*)::int AS n FROM core.audit_log WHERE org_id = $1 AND action = 'discount_approved'`)).toEqual([{ n: 1 }]);
+      expect(await rows(`SELECT count(*)::int AS n FROM core.audit_log WHERE org_id = $1 AND action = 'bill_approved'`)).toEqual([{ n: 1 }]);
       expect(await rows(`SELECT count(*)::int AS n, count(body)::int AS kept FROM sales.counter_message WHERE org_id = $1 AND status = 'refused'`)).toEqual([{ n: 15, kept: 15 }]);
       // Whole: it may be the only copy.
       const [{ body }] = await rows(`SELECT body FROM sales.counter_message WHERE org_id = $1 AND key = '${damaged.key}'`);
@@ -3095,7 +3095,7 @@ describe.skipIf(!hasDb)('API end to end', () => {
       // Before the first is here the second is worked out differently, and is refused; so the counter's order matters. A lie of any kind is refused too.
       const lie = (over: Json, n: number) => { const id = ulid(); return { type: one.type, key: `${id}:CreditNoteCreated:1`, body: { ...one.body, id, number: first.number.replace('000001', String(n).padStart(6, '0')), ...over } }; };
       const more = first.lines.map((l) => ({ ...l, qtyMilli: l.qtyMilli * 2 }));
-      expect(await send(lie({ grandPaise: first.grandPaise + 100, roundOffPaise: first.roundOffPaise + 100 }, 11), lie({ lines: more }, 12), lie({ against: { ...first.against, id: ulid() } }, 13), lie({ against: { ...first.against, number: other.number } }, 14), lie({ number: 'CXXK1/27/000001' }, 0), lie({ mode: 'kadan' }, 15), lie({ reason: '' }, 16))).toEqual(
+      expect(await send(lie({ grandPaise: first.grandPaise + 100, roundOffPaise: first.roundOffPaise + 100 }, 11), lie({ lines: more }, 12), lie({ against: { ...first.against, id: ulid() } }, 13), lie({ against: { ...first.against, number: other.number } }, 14), lie({ number: 'CXXK1/27/000001' }, 0), lie({ mode: 'gift' }, 15), lie({ reason: '' }, 16))).toEqual(
         ['refused SUM', 'refused RETURNED', 'refused BILL', 'refused BILL', 'refused NUMBER', 'refused SHAPE', 'refused SHAPE']);
       expect((await onHand(milk))[0]).toBe(2);
       // The answer was lost: the same again, several at the same moment.
@@ -3226,6 +3226,84 @@ describe.skipIf(!hasDb)('API end to end', () => {
       await expect(owner.query(`INSERT INTO crm.kadan_entry (org_id, id, customer_id, entry_date, type, amount, mode) VALUES ($1, gen_random_uuid(), $2, now(), 'receipt', 5, 'cash')`, [orgId, mani])).rejects.toThrow(/kadan_entry_sign_ck/);
     } finally {
       await owner.end();
+    }
+  }, 60_000);
+
+  it('writes kadan from a counter into the book once, tells counters who changed, and loses no bill for want of its customer (ADR-035, WSO-059, AC-CRM-002, AC-POS-007)', async () => {
+    const alt = String((Number(suffix) + 59) % 100_000_000).padStart(8, '0');
+    const auth = { authorization: `Bearer ${(await signIn(`9${alt}0`)).token}` };
+    await call('POST', '/organisations', { legalName: 'Account Stores', tradeName: 'Account Stores', gstScheme: 'unregistered', ownerName: 'Devi' }, auth);
+    const branch = (((await call('GET', '/branches', undefined, auth)).json['branches'] as Json[])[0]) as { id: string; invoicePrefix: string };
+    const created = await call('POST', '/terminals', { branchId: branch.id, code: 'K1', name: 'Front' }, auth);
+    const device = { authorization: `Device ${(await call('POST', '/terminals/register', { code: created.json['registrationCode'], devicePublicKey: 'ed25519:test' })).json['deviceToken']}` };
+    const rice = (((await call('POST', '/catalogue/products', { name: 'Rice', selling_price: 1_000, tax_class: 'NIL' }, auth)).json['variant'] as Json)['id'] as string);
+    const send = async (...messages: unknown[]) => ((await call('POST', '/counter/messages', { messages }, device)).json['answers'] as Array<{ status: string; reason?: string }>).map((a) => (a.reason ? `${a.status} ${a.reason}` : a.status));
+    interface Feed { whole: boolean; customers: Array<{ id: string; name: string; phone: string | null; limitPaise: number | null; balancePaise: number }>; gone: string[]; bookmark: string }
+    const feed = async (since = '') => (await call('GET', `/counter/customers?since=${since}`, undefined, device)).json as unknown as Feed;
+    expect([(await call('GET', '/counter/customers')).status, (await call('GET', '/counter/customers', undefined, auth)).status, (await call('GET', '/counter/customers?after=x', undefined, device)).status]).toEqual([401, 403, 400]);
+    const selvi = randomUUID();
+    await call('POST', '/customers', { id: selvi, name: 'Selvi', phone: '9876543210', limit: 500, openingBalance: 100 }, auth);
+    const all = await feed();
+    expect(all).toMatchObject({ whole: true, customers: [{ id: selvi, name: 'Selvi', phone: '9876543210', limitPaise: 50_000, balancePaise: 10_000 }], gone: [] });
+
+    const room = resolve(__dirname, '../../../../tmp');
+    mkdirSync(room, { recursive: true });
+    const dir = mkdtempSync(join(room, 'api-kadan-'));
+    const shop = { name: 'Account Stores', nameTa: null, address: 'x', state: 'Tamil Nadu', stateCode: '33', phone: null, taxMode: 'unregistered' as const, gstin: null, fssai: null, hsnDigits: 4 as const, test: true };
+    const store = new CounterStore(join(dir, 'counter.db'), { branch: branch.invoicePrefix, counter: 'K1', roundToRupee: true, shop });
+    try {
+      const [anbu, bala] = ['Anbu', 'Bala'].map((name) => ({ id: randomUUID(), name }));
+      const sell = (customer: { id: string; name: string } | null, kadanPaise: number, restMode: 'cash' | 'upi' = 'cash') =>
+        store.commit({ type: 'S', billDate: todayInIndia(), lines: [{ variantId: rice, name: 'Rice', nameTa: null, unit: 'PCS', hsnCode: null, qtyMilli: 1_000, pricePaise: 100_000, mrpPaise: null, discountPaise: 0, ratePercent: 0, cessPercent: 0 }], payments: kadanPaise === 100_000 ? [{ mode: 'kadan', amountPaise: kadanPaise }] : [{ mode: 'cash', amountPaise: 40_000 }, { mode: restMode, amountPaise: 60_000 - kadanPaise, ...(restMode === 'upi' ? { unverified: true } : {}) }, ...(kadanPaise ? [{ mode: 'kadan' as const, amountPaise: kadanPaise }] : [])] }, new Date(), { by: anbu, approvedBy: bala }, customer && { ...customer, nameTa: null, owedPaise: 0 });
+      // ₹400 cash, ₹300 UPI, ₹300 kadan (AC-POS-007); someone new, whose number is Selvi's; a payment; and someone whose own message never came.
+      store.openShift(0, anbu);
+      const three = sell({ id: selvi, name: 'Selvi' }, 30_000, 'upi');
+      const [mani, lost] = [randomUUID(), randomUUID()];
+      store.addCustomer({ id: mani, name: 'Mani', nameTa: null, phone: '9876543210', address: null, limitPaise: 0 }, anbu);
+      sell({ id: mani, name: 'Mani' }, 100_000);
+      store.receiveKadan({ customer: { id: selvi, name: 'Selvi', nameTa: null, owedPaise: 0 }, amountPaise: 15_050, mode: 'cash' }, todayInIndia(), new Date(), { by: anbu });
+      sell({ id: lost, name: 'Lost' }, 100_000);
+      store.takeBack({ billId: three.id, lines: [{ lineNo: 1, qtyMilli: 100 }], mode: 'kadan', reason: 'Damp', restock: true, recipient: null }, todayInIndia(), new Date(), { by: anbu, approvedBy: bala });
+      expect(store.closeShift(40_000 + 15_050, null, anbu)).toMatchObject({ report: { reason: null, byMode: [{ mode: 'cash', amountPaise: 40_000 }, { mode: 'kadan', amountPaise: 230_000 }, { mode: 'upi', amountPaise: 30_000 }] } });
+      const messages = store.waiting();
+      expect(await send(...messages)).toEqual(messages.map(() => 'applied'));
+      expect((await Promise.all([send(...messages), send(...messages)])).flat().every((a) => a === 'duplicate')).toBe(true);
+
+      const book = async (id: string) => ((await call('GET', `/customers/${id}/statement`, undefined, auth)).json['entries'] as Json[]).map((e) => [e['type'], e['amount'], e['balance'], e['mode'], e['by'], e['approvedBy'], e['refNumber'] !== null]);
+      expect(await book(selvi)).toEqual([['opening', 100, 100, null, 'Devi', null, false], ['sale', 300, 400, null, 'Anbu', 'Bala', true], ['receipt', -150.5, 249.5, 'cash', 'Anbu', null, false], ['return', -100, 149.5, null, 'Anbu', 'Bala', true]]);
+      // The number stays Selvi's; Mani is there without it, and Lost by the name on the bill.
+      expect((await call('GET', `/customers/${mani}`, undefined, auth)).json).toMatchObject({ name: 'Mani', phone: null, limit: 0, balance: 1_000 });
+      expect((await call('GET', `/customers/${lost}`, undefined, auth)).json).toMatchObject({ name: 'Lost', balance: 1_000 });
+      const day = (await call('GET', '/sales/bills', undefined, auth)).json;
+      expect((day['totals'] as Json)['byMode']).toEqual([{ mode: 'cash', amount: 400, unverified: 0 }, { mode: 'upi', amount: 300, unverified: 300 }, { mode: 'kadan', amount: 2_300, unverified: 0 }]);
+      const billId = (day['bills'] as Json[]).find((b) => b['number'] === three.number)?.['id'];
+      expect((await call('GET', `/sales/bills/${billId}`, undefined, auth)).json).toMatchObject({ customer: { id: selvi, name: 'Selvi' }, approvedBy: 'Bala' });
+      expect((await call('GET', '/sales/shifts', undefined, auth)).json['shifts']).toMatchObject([{ received: 150.5, cashReceived: 150.5, expected: 550.5, counted: 550.5 }]);
+
+      // Only who changed, what they owe included; whoever was forgotten is gone.
+      const changed = await feed(all.bookmark);
+      expect([changed.whole, new Map(changed.customers.map((c) => [c.name, c.balancePaise]))]).toEqual([false, new Map([['Selvi', 14_950], ['Mani', 100_000], ['Lost', 100_000]])]);
+      expect((await feed(changed.bookmark)).customers.length).toBeLessThanOrEqual(3);
+      await call('POST', `/customers/${selvi}/receipts`, { id: randomUUID(), amount: 149.5, mode: 'upi' }, auth);
+      expect((await feed((await feed()).bookmark)).customers.find((c) => c.id === selvi)?.balancePaise ?? 0).toBe(0);
+      await call('POST', `/customers/${selvi}/erase`, {}, auth);
+      expect((await feed(changed.bookmark)).gone).toEqual([selvi]);
+      expect((await feed()).customers.map((c) => c.name).sort()).toEqual(['Lost', 'Mani']);
+
+      // Kadan that is nobody's, onto an account a bill never was on, and what is no payment.
+      const nobody = { ...messages[0].body, id: ulid() };
+      delete (nobody as Json)['customer'];
+      const cashBill = sell(null, 0);
+      const back = store.takeBack({ billId: cashBill.id, lines: [{ lineNo: 1, qtyMilli: 1_000 }], mode: 'cash', reason: 'Damp', restock: true, recipient: null }, todayInIndia());
+      const [bill, note] = store.waiting().slice(-2);
+      const paid = messages.find((m) => m.type === 'KadanReceived') as (typeof messages)[number];
+      const other = (body: Json) => { const id = ulid(); return { key: `${id}:KadanReceived:1`, type: 'KadanReceived', body: { ...paid.body, id, ...body } }; };
+      expect(await send({ key: `${nobody.id}:BillCreated:1`, type: 'BillCreated', body: nobody }, bill, { ...note, body: { ...note.body, mode: 'kadan' } }, other({ amountPaise: 0 }), other({ mode: 'kadan' }), other({ customer: { id: 'x', name: 'y' } }))).toEqual(['refused SHAPE', 'applied', 'refused BILL', 'refused SHAPE', 'refused SHAPE', 'refused SHAPE']);
+      expect(back.grandPaise).toBe(100_000);
+      expect((await call('POST', '/counter/hello', { lastBill: (paid.body as { id: string }).id }, device)).json['hasLast']).toBe(true);
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
     }
   }, 60_000);
 

@@ -1,6 +1,6 @@
 # ADR-035 — Customers, and kadan as a book of entries
 
-Status: Accepted · Date: 2026-12-31 · Deciders: engineering; Founder to confirm · Tasks: WSO-058 (the book), next: kadan at the counter · Features: F-CRM-001 to F-CRM-003, F-CRM-005 · Acceptance: AC-CRM-001 to AC-CRM-003, in part
+Status: Accepted · Date: 2026-12-31 · Deciders: engineering; Founder to confirm · Tasks: WSO-058 (the book), WSO-059 (at the counter) · Features: F-CRM-001 to F-CRM-003, F-CRM-005 · Acceptance: AC-CRM-001 to AC-CRM-003, AC-POS-007
 
 ## Decision: the book (built)
 
@@ -13,14 +13,19 @@ Status: Accepted · Date: 2026-12-31 · Deciders: engineering; Founder to confir
 7. **Consent to messages about offers** is asked apart, off at first, dated, and taken back with one click. Reminders of a balance do not hang on it.
 8. **A person can be forgotten** (DPDP Act; Compliance-Requirements §2.5) once nothing is owed: name, number, address and GSTIN go, the entries stay without a name. The audit log never holds these details, only which of them changed. A name on a bill already made stays, as part of a tax document.
 
-## Decision: at the counter (next)
+## Decision: at the counter (built by WSO-059)
 
-9. The counter keeps names, numbers, limits and last known balances of the customers, sealed as the PINs are (Security-Architecture §8), and finds them without internet.
-10. Kadan is a way to pay a bill, whole or in part; it needs a customer. Over the limit, by the last known balance and what this counter added since, a manager or the owner allows it with a PIN; the entry names both.
-11. The counter takes payments on an account into its drawer, and goods returned can lower what is owed. The entries go to the cloud with the bills, once each.
+9. **The counter keeps the shop's customers itself**, names, numbers, limits and what they owe, in one file sealed like its own secret (on Windows: DPAPI), and finds them without internet. It learns who changed as it learns of items (ADR-026).
+10. **What someone owes is the cloud's last figure and what this counter wrote since.** The counter notes which of its entries the cloud had taken before it asks for figures; those are in the answer and are counted no more, all others are added. So nothing is counted twice, and nothing is forgotten, in whatever order bills, answers and power cuts come. What another counter or the office wrote since the last figure it cannot know.
+11. **Kadan is a way to pay a bill, whole or in part, and it is somebody's.** Shift + F8 with a bill on the screen; without one, the same key takes a payment on an account. The receipt says what is owed in all.
+12. **Over the limit**, a manager or the owner allows it with a PIN, up to the sum shown, for this bill. Where nobody has a PIN the counter says it and takes it when told again: that is the owner's own counter. Someone new, written down at a counter with managers, has a limit of nothing until the owner sets one.
+13. **A payment gets a numbered receipt** (`RNR2/27/000001`), which is no bill. Cash goes into the drawer and into the shift (ADR-033).
+14. **Goods that come back** from a bill on an account are taken off that account first; cash is possible too.
+15. **No bill is refused for its customer.** If their own message was lost, they are written down with the name on the bill. A new customer whose number is already another's is kept without the number, and the log names both.
 
 ## What is left
 
-- Kadan cannot be given at the counter yet: today the book holds old balances, payments and corrections.
-- Interest and due dates are not kept.
-- What a person wrote into a note or a reason is not removed when the person is forgotten.
+- Two customers who are one person cannot be joined yet.
+- Two counters that are both without internet do not see each other's kadan; a limit can be passed that way. Both entries are in the book later.
+- The name of the customer stands in the counter's store of bills, as a buyer's does, and is not sealed there.
+- Interest and due dates are not kept. What a person wrote into a note or a reason is not removed when the person is forgotten.

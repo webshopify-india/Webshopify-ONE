@@ -101,8 +101,10 @@ export class CustomersService {
     const opening = given(body['openingBalance']) ? Number(body['openingBalance']) : 0;
     if (!Number.isFinite(opening) || Math.abs(opening) > 1e9 || !hasAtMostDecimals(opening, 2)) errors.push({ field: 'openingBalance', message: 'Rupees', code: 'AMOUNT' });
     if (errors.length) throw invalid(errors);
-    return this.sayingWhoHasThePhone(ctx, id, value.phone, () =>
+    return this.sayingWhoHasThePhone(ctx, value.phone, () =>
       withTenant(this.handle.db, ctx, async (tx) => {
+        // Two clicks at the same moment: one after the other. Side by side the two unique indexes (id and number) let them block each other.
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`customer:${ctx.orgId}:${id}`}, 0))`);
         const { rowCount } = await tx.execute(sql`
           INSERT INTO crm.customer (org_id, id, name, name_ta, phone, address, gstin, kadan_limit, language, marketing_consent_at, created_by)
           VALUES (${ctx.orgId}, ${id}, ${value.name}, ${value.name_ta ?? null}, ${value.phone ?? null}, ${value.address ?? null}, ${value.gstin ?? null}, ${value.kadan_limit ?? null}, ${value.language ?? 'ta'}, ${consent ? sql`now()` : null}, ${ctx.userId ?? null})
@@ -121,7 +123,7 @@ export class CustomersService {
     const { value, consent, errors } = read(body);
     if ('name' in value && !value.name) errors.push({ field: 'name', message: 'Required', code: 'WORDS' });
     if (errors.length) throw invalid(errors);
-    return this.sayingWhoHasThePhone(ctx, id, value.phone, () =>
+    return this.sayingWhoHasThePhone(ctx, value.phone, () =>
       withTenant(this.handle.db, ctx, async (tx) => {
         const before = await this.find(tx, ctx, id, true);
         if (before.erased) throw new ConflictException({ message: 'The details of this customer were removed', code: 'CUSTOMER_ERASED' });
@@ -229,15 +231,13 @@ export class CustomersService {
     return view(row);
   }
 
-  private async sayingWhoHasThePhone(ctx: TenantContext, id: string, phone: string | null | undefined, work: () => Promise<Customer>): Promise<Customer> {
+  private async sayingWhoHasThePhone(ctx: TenantContext, phone: string | null | undefined, work: () => Promise<Customer>): Promise<Customer> {
     try {
       return await work();
     } catch (error) {
       const cause = (error as { cause?: { constraint?: string } }).cause ?? (error as { constraint?: string });
       if (cause.constraint !== 'customer_phone_uq') throw error;
       const { rows: [other] } = await withTenant(this.handle.db, ctx, (tx) => tx.execute<Row>(sql`SELECT id, name FROM crm.customer WHERE org_id = ${ctx.orgId} AND phone = ${phone ?? ''}`));
-      // Two clicks at the same moment: the number was taken a moment ago by this very customer.
-      if (other?.['id'] === id) return withTenant(this.handle.db, ctx, (tx) => this.find(tx, ctx, id));
       throw new ConflictException({ message: 'Another customer has this phone number', code: 'CUSTOMER_PHONE', ...(other ? { customer: { id: other['id'], name: other['name'] } } : {}) });
     }
   }

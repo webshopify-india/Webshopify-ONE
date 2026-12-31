@@ -240,7 +240,7 @@ test('a bill that was being made is there again after the counter is cut off, an
   await expect(page.getByTestId('line')).toHaveCount(0);
 });
 
-test('the window reaches the counter by its twenty-eight questions and nothing else', async () => {
+test('the window reaches the counter by its thirty-two questions and nothing else', async () => {
   const page = await start('en');
   const seen = await page.evaluate(async () => {
     const out: Record<string, unknown> = { bridge: Object.keys(window.counter).sort(), node: typeof (window as unknown as { require?: unknown }).require, process: typeof (window as unknown as { process?: unknown }).process };
@@ -248,7 +248,7 @@ test('the window reaches the counter by its twenty-eight questions and nothing e
     out['web'] = await refused(() => fetch('https://example.com/'));
     out['price'] = await window.counter.save([{ variantId: 'V0000013', qtyMilli: 1000, pricePaise: 1 } as never], [{ mode: 'cash', amountPaise: 100 }], null, null);
     out['lines'] = await refused(() => window.counter.save([{ variantId: 'V0000013', qtyMilli: -1 }], [], null, null));
-    out['mode'] = await refused(() => window.counter.save([{ variantId: 'V0000013', qtyMilli: 1000 }], [{ mode: 'kadan', amountPaise: 13_400 }], null, null));
+    out['mode'] = await refused(() => window.counter.save([{ variantId: 'V0000013', qtyMilli: 1000 }], [{ mode: 'gift' as 'cash', amountPaise: 13_400 }], null, null));
     out['gone'] = await window.counter.save([{ variantId: 'nothing', qtyMilli: 1000 }], [], null, null);
     out['buyer'] = await refused(() => window.counter.save([{ variantId: 'V0000013', qtyMilli: 1000 }], [{ mode: 'cash', amountPaise: 13_400 }], { name: '8901030895494', address: 'x' }, null));
     out['outside'] = await refused(() => fetch('app://counter/..%2F..%2F..%2Fpackage.json'));
@@ -259,7 +259,7 @@ test('the window reaches the counter by its twenty-eight questions and nothing e
     return out;
   });
   expect(seen).toEqual({
-    bridge: ['approve', 'closeShift', 'copyTo', 'dateIsRight', 'draft', 'findBills', 'giveBack', 'held', 'hold', 'join', 'lock', 'moveCash', 'openShift', 'print', 'printTest', 'receipt', 'refresh', 'resume', 'save', 'scan', 'search', 'setup', 'shift', 'soldBill', 'state', 'testPage', 'unlock', 'usePrinter'], file: false, printer: null, node: 'undefined', process: 'undefined', web: 'refused',
+    bridge: ['addCustomer', 'allowKadan', 'approve', 'closeShift', 'copyTo', 'dateIsRight', 'draft', 'findBills', 'findCustomers', 'giveBack', 'held', 'hold', 'join', 'lock', 'moveCash', 'openShift', 'print', 'printTest', 'receipt', 'receive', 'refresh', 'resume', 'save', 'scan', 'search', 'setup', 'shift', 'soldBill', 'state', 'testPage', 'unlock', 'usePrinter'], file: false, printer: null, node: 'undefined', process: 'undefined', web: 'refused',
     price: { ok: false, problems: ['PAYMENT_TOTAL'] }, lines: 'refused', mode: 'refused', buyer: 'refused', gone: { ok: false, problems: ['ITEM_GONE'] }, outside: 'refused', bills: 0,
   });
 });

@@ -1,5 +1,6 @@
 export * from './lib/bill';
 export * from './lib/credit';
+export * from './lib/kadan';
 export * from './lib/shift';
 export * from './lib/store';
 export * from './lib/sync';

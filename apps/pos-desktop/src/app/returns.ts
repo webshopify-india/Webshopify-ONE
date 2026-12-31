@@ -25,7 +25,8 @@ export class ReturnsPage implements OnInit {
   readonly given = output<{ id: string; number: string; grandPaise: number; mode: RefundMode }>();
   private readonly page = inject(DOCUMENT);
   private readonly counter = this.page.defaultView?.counter as CounterBridge;
-  protected readonly modes: readonly RefundMode[] = ['cash', 'upi', 'card'];
+  /** Onto the account only where the bill was on one. */
+  protected readonly modes = computed((): readonly RefundMode[] => (this.bill()?.onAccount ? ['kadan', 'cash', 'upi', 'card'] : ['cash', 'upi', 'card']));
 
   protected readonly text = signal('');
   protected readonly found = signal<FoundBill[]>([]);
@@ -126,6 +127,7 @@ export class ReturnsPage implements OnInit {
     this.name.set(b.buyer?.name ?? '');
     this.address.set(b.buyer?.address ?? '');
     this.bill.set(b);
+    this.mode.set(b.onAccount ? 'kadan' : 'cash');
     this.focus('.came:not(:disabled)');
   }
 

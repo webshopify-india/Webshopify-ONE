@@ -11,7 +11,8 @@ import { AuditService } from '../platform/audit.service';
 import type { DeviceContext } from '../tenant/tenant-context';
 import { creditOf, type CreditTotals } from '@webshopify-one/pos/credit';
 import { cashOf, movedPaise, type ShiftReport } from '@webshopify-one/pos/shift';
-import { addsUp, isBill, isCredit, isShift, isUlid, personOf, sequenceOf, shiftAddsUp, uuidOf, type SentBill, type SentCredit } from './bill-message';
+import { KadanService } from './kadan.service';
+import { addsUp, isBill, isCredit, isNewCustomer, isReceipt, isShift, isUlid, personOf, sequenceOf, shiftAddsUp, uuidOf, type SentBill, type SentCredit } from './bill-message';
 
 /** Why a message was not taken. It is kept, and a person has to look at it. */
 export type Refusal = 'SHAPE' | 'SUM' | 'NUMBER' | 'NUMBER_IN_USE' | 'ITEM' | 'BILL' | 'RETURNED';
@@ -38,6 +39,7 @@ export class BillsService {
     @Inject(DB) private readonly handle: DbHandle,
     private readonly inventory: InventoryService,
     private readonly audit: AuditService,
+    private readonly kadan: KadanService,
   ) {}
 
   /** In the order sent. A message that fails for a reason of ours gets no answer, and the counter sends it again; the others go on. */
@@ -58,7 +60,8 @@ export class BillsService {
       return await withTenant(this.handle.db, device, async (tx) => {
         const before = await this.known(tx, device, m.key);
         if (before) return before;
-        const what = m.type === 'BillCreated' && isBill(m.body) ? { bill: m.body, id: m.body.id, right: addsUp(m.body) } : m.type === 'ShiftClosed' && isShift(m.body) ? { shift: m.body, id: m.body.id, right: shiftAddsUp(m.body) } : m.type === 'CreditNoteCreated' && isCredit(m.body) ? { credit: m.body, id: m.body.id, right: true } : null;
+        const what = m.type === 'BillCreated' && isBill(m.body) ? { bill: m.body, id: m.body.id, right: addsUp(m.body) } : m.type === 'ShiftClosed' && isShift(m.body) ? { shift: m.body, id: m.body.id, right: shiftAddsUp(m.body) } : m.type === 'CreditNoteCreated' && isCredit(m.body) ? { credit: m.body, id: m.body.id, right: true }
+          : m.type === 'CustomerCreated' && isNewCustomer(m.body) ? { customer: m.body, id: m.body.id, right: true } : m.type === 'KadanReceived' && isReceipt(m.body) ? { receipt: m.body, id: m.body.id, right: true } : null;
         if (!what || m.key !== `${what.id}:${m.type}:1`) throw new Refused('SHAPE');
         if (!what.right) throw new Refused('SUM');
         // The second of two that came at the same moment waits here for the first, and then finds the key.
@@ -66,6 +69,8 @@ export class BillsService {
         if (rowCount === 0) return (await this.known(tx, device, m.key)) as CounterAnswer;
         if (what.bill) await this.keep(tx, device, what.bill);
         else if (what.credit) await this.keepCredit(tx, device, what.credit);
+        else if (what.customer) await this.kadan.add(tx, device, what.customer);
+        else if (what.receipt) await this.kadan.receive(tx, device, what.receipt);
         else await this.keepShift(tx, device, what.shift);
         return { key: m.key, status: 'applied' };
       });
@@ -113,14 +118,17 @@ export class BillsService {
     if (items.size !== ids.length) throw new Refused('ITEM');
 
     const id = uuidOf(b.id);
+    if (b.customer) await this.kadan.ensure(tx, device, b.customer);
     const [by, approvedBy] = [personOf(b.by), personOf(b.approvedBy)];
     await tx.execute(sql`
-      INSERT INTO sales.bill (org_id, id, branch_id, terminal_id, doc_type, number, financial_year, sequence, bill_date, taxable_value, cgst, sgst, cess, round_off, grand_total, shop, recipient, made_at, made_by, made_by_name, approved_by, approved_by_name, shift_id)
+      INSERT INTO sales.bill (org_id, id, branch_id, terminal_id, doc_type, number, financial_year, sequence, bill_date, taxable_value, cgst, sgst, cess, round_off, grand_total, shop, recipient, made_at, made_by, made_by_name, approved_by, approved_by_name, shift_id, customer_id)
       VALUES (${device.orgId}, ${id}, ${device.branchId}, ${device.terminalId}, ${b.type}, ${b.number}, ${financialYear(b.billDate)}, ${sequence}, ${b.billDate}, ${rupees(b.taxablePaise)}, ${rupees(b.cgstPaise)}, ${rupees(b.sgstPaise)}, ${rupees(b.cessPaise)},
               ${rupees(b.roundOffPaise)}, ${rupees(b.grandPaise)}, ${JSON.stringify(b.shop)}::jsonb, ${b.recipient && JSON.stringify(b.recipient)}::jsonb, ${b.createdAt},
-              ${by?.id ?? null}, ${by?.name ?? null}, ${approvedBy?.id ?? null}, ${approvedBy?.name ?? null}, ${isUlid(b.shiftId) ? uuidOf(b.shiftId) : null})`);
+              ${by?.id ?? null}, ${by?.name ?? null}, ${approvedBy?.id ?? null}, ${approvedBy?.name ?? null}, ${isUlid(b.shiftId) ? uuidOf(b.shiftId) : null}, ${b.customer?.id ?? null})`);
+    const kadan = b.payments.reduce((n, p) => n + (p.mode === 'kadan' ? p.amountPaise : 0), 0);
+    if (b.customer && kadan > 0) await this.kadan.enter(tx, device, { customerId: b.customer.id, type: 'sale', paise: kadan, date: b.billDate, ref: { type: 'bill', id }, by: b.by, approvedBy: b.approvedBy });
     // Both persons, where the owner looks for what was out of the ordinary (AC-POS-004).
-    if (approvedBy) await this.audit.record(tx, device, { entity: 'bill', entityId: id, action: 'discount_approved', after: { number: b.number, by, approvedBy, discount: rupees(b.lines.reduce((n, l) => n + l.discountPaise, 0)) } });
+    if (approvedBy) await this.audit.record(tx, device, { entity: 'bill', entityId: id, action: 'bill_approved', after: { number: b.number, by, approvedBy, kadan: rupees(kadan), discount: rupees(b.lines.reduce((n, l) => n + l.discountPaise, 0)) } });
     await tx.execute(sql`INSERT INTO sales.bill_line (org_id, bill_id, line_no, variant_id, name, name_ta, unit, hsn_code, qty, unit_price, mrp, discount, tax_rate_percent, cess_percent, taxable_value, cgst, sgst, cess, line_total) VALUES ${sql.join(
       b.lines.map((l, i) => sql`(${device.orgId}, ${id}, ${i + 1}, ${l.variantId}, ${l.name}, ${l.nameTa}, ${l.unit}, ${l.hsnCode}, ${(l.qtyMilli / 1000).toFixed(3)}, ${rupees(l.pricePaise)}, ${l.mrpPaise === null ? null : rupees(l.mrpPaise)}, ${rupees(l.discountPaise)}, ${l.ratePercent}, ${l.cessPercent}, ${rupees(l.taxablePaise)}, ${rupees(l.cgstPaise)}, ${rupees(l.sgstPaise)}, ${rupees(l.cessPaise)}, ${rupees(l.totalPaise)})`),
       sql`, `,
@@ -146,8 +154,10 @@ export class BillsService {
     const [id, billId] = [uuidOf(c.id), uuidOf(c.against.id)];
     // Two credit notes of one bill at the same moment: the second is worked out from what the first left.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`credit:${device.orgId}:${billId}`}, 0))`);
-    const { rows: [bill] } = await tx.execute<{ number: string; day: string; grand: string }>(sql`SELECT number, bill_date::text AS day, grand_total AS grand FROM sales.bill WHERE org_id = ${device.orgId} AND id = ${billId} AND terminal_id = ${device.terminalId}`);
+    const { rows: [bill] } = await tx.execute<{ number: string; day: string; grand: string; customer_id: string | null }>(sql`SELECT number, bill_date::text AS day, grand_total AS grand, customer_id FROM sales.bill WHERE org_id = ${device.orgId} AND id = ${billId} AND terminal_id = ${device.terminalId}`);
     if (!bill || bill.number !== c.against.number || bill.day !== c.against.billDate) throw new Refused('BILL');
+    // Onto an account only where the bill was on one.
+    if (c.mode === 'kadan' && !bill.customer_id) throw new Refused('BILL');
     const { rows: sold } = await tx.execute<Record<string, string>>(sql`SELECT * FROM sales.bill_line WHERE org_id = ${device.orgId} AND bill_id = ${billId} ORDER BY line_no`);
     const { rows: before } = await tx.execute<{ line_no: number; qty: string }>(sql`SELECT line_no, qty FROM sales.credit_line WHERE org_id = ${device.orgId} AND bill_id = ${billId}`);
     const paise = (v: string) => Math.round(Number(v) * 100);
@@ -171,6 +181,8 @@ export class BillsService {
       sql`, `,
     )}`);
     await this.audit.record(tx, device, { entity: 'credit_note', entityId: id, action: 'goods_returned', reason: c.reason, after: { number: c.number, bill: bill.number, amount: rupees(c.grandPaise), mode: c.mode, restocked: c.restock, by, approvedBy } });
+
+    if (c.mode === 'kadan' && bill.customer_id) await this.kadan.enter(tx, device, { customerId: bill.customer_id, type: 'return', paise: -c.grandPaise, date: c.billDate, ref: { type: 'credit_note', id }, by: c.by, approvedBy: c.approvedBy });
 
     const came = new Map<string, number>();
     for (const l of right.lines) came.set(l.variantId, roundQty((came.get(l.variantId) ?? 0) + l.qtyMilli / 1000));
@@ -211,9 +223,9 @@ export class BillsService {
     const id = uuidOf(s.id);
     const [openedBy, closedBy] = [personOf(s.openedBy), personOf(s.closedBy)];
     await tx.execute(sql`
-      INSERT INTO sales.shift (org_id, id, branch_id, terminal_id, opened_at, opened_by_name, closed_at, closed_by_name, bills, sales, by_mode, opening, cash_sales, moved, expected, counted, first_count, reason, returns, returns_total, cash_returns)
+      INSERT INTO sales.shift (org_id, id, branch_id, terminal_id, opened_at, opened_by_name, closed_at, closed_by_name, bills, sales, by_mode, opening, cash_sales, moved, expected, counted, first_count, reason, returns, returns_total, cash_returns, received_total, cash_received)
       VALUES (${device.orgId}, ${id}, ${device.branchId}, ${device.terminalId}, ${s.openedAt}, ${openedBy?.name ?? null}, ${s.closedAt}, ${closedBy?.name ?? null}, ${s.bills}, ${rupees(s.salesPaise)},
-              ${JSON.stringify(s.byMode.map((m) => ({ mode: m.mode, amount: m.amountPaise / 100, unverified: m.unverifiedPaise / 100 })))}::jsonb, ${rupees(s.openingPaise)}, ${rupees(cashOf(s.byMode))}, ${rupees(movedPaise(s.moves))}, ${rupees(s.expectedPaise)}, ${rupees(s.countedPaise)}, ${rupees(s.firstCountPaise)}, ${s.reason}, ${s.returns ?? 0}, ${rupees(s.returnsPaise ?? 0)}, ${rupees(s.cashReturnsPaise ?? 0)})`);
+              ${JSON.stringify(s.byMode.map((m) => ({ mode: m.mode, amount: m.amountPaise / 100, unverified: m.unverifiedPaise / 100 })))}::jsonb, ${rupees(s.openingPaise)}, ${rupees(cashOf(s.byMode))}, ${rupees(movedPaise(s.moves))}, ${rupees(s.expectedPaise)}, ${rupees(s.countedPaise)}, ${rupees(s.firstCountPaise)}, ${s.reason}, ${s.returns ?? 0}, ${rupees(s.returnsPaise ?? 0)}, ${rupees(s.cashReturnsPaise ?? 0)}, ${rupees(s.receivedPaise ?? 0)}, ${rupees(s.cashReceivedPaise ?? 0)})`);
     if (s.moves.length > 0)
       await tx.execute(sql`INSERT INTO sales.cash_move (org_id, shift_id, line_no, at, by_name, amount, reason) VALUES ${sql.join(
         s.moves.map((m, i) => sql`(${device.orgId}, ${id}, ${i + 1}, ${m.at}, ${personOf(m.by)?.name ?? null}, ${rupees(m.amountPaise)}, ${m.reason})`),

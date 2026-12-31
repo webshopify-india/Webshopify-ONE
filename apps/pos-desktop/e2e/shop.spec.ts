@@ -757,6 +757,161 @@ for (const lang of ['ta', 'en'] as const) {
   });
 }
 
+for (const lang of ['ta', 'en'] as const) {
+  test(`kadan: a part of a bill on somebody's account, without a line too, over the limit only with a manager, paid back at the counter, and lowered by what comes back (${lang})`, async () => {
+    test.slow();
+    const t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, lang, key, params);
+    const cloud = await standIn();
+    const picture = (page: Page, name: string) => (process.env['CI'] ? Promise.resolve() : page.screenshot({ path: path.join(root, `dist/.playwright/pos-${name}-${lang}.png`) }).then(() => undefined));
+    try {
+      cloud.put(1);
+      cloud.customers.set('s1', { id: 's1', name: 'Selvi Raman', nameTa: 'செல்வி', phone: '9876543210', address: null, limitPaise: 30_000, balancePaise: 20_000, changed: 1 });
+      cloud.customers.set('m1', { id: 'm1', name: 'Mani', nameTa: null, phone: null, address: null, limitPaise: null, balancePaise: 0, changed: 1 });
+      let page = await start(lang, cloud.address);
+      let keys = page.keyboard;
+      await keys.press('F11');
+      await expect(page.locator('#code')).toBeFocused();
+      await keys.type('ABCD2345\n');
+      await expect(page.getByTestId('line-state')).toHaveText(t('shop.line.ok'));
+      await keys.press('Escape');
+      await expect(page.locator('#field')).toBeFocused();
+      // Names, numbers and what is owed lie nowhere open.
+      for (const file of readdirSync(path.join(dir, 'data')).filter((f) => f.startsWith('customers'))) expect(readFileSync(path.join(dir, 'data', file), 'utf8')).not.toMatch(/Selvi|98765|செல்வி/);
+
+      // A hundred: forty in cash, the rest on the account of someone found with two letters.
+      await keys.type('771\n');
+      await expect(page.getByTestId('line')).toHaveCount(1);
+      await keys.press('F6');
+      await expect(page.getByTestId('due')).toBeVisible();
+      await keys.type('40\n');
+      await expect(page.getByTestId('due')).toHaveText('₹60.00');
+      await keys.press('Shift+F8');
+      let find = page.locator('#find-customer');
+      let people = page.getByTestId('found-customer');
+      await expect(find).toBeFocused();
+      await expect(people).toHaveCount(2);
+      await find.fill(lang === 'ta' ? 'செ' : 'se');
+      await expect(people).toHaveCount(1);
+      await expect(people).toContainText('₹200.00');
+      await picture(page, 'accounts');
+      expect(await pastTheEdge(page)).toEqual([]);
+      await keys.press('Enter');
+      await expect(page.getByTestId('on-account')).toContainText(lang === 'ta' ? 'செல்வி' : 'Selvi Raman');
+      await expect(page.locator('#field')).toHaveValue('60.00');
+      await picture(page, 'kadan');
+      expect(await pastTheEdge(page)).toEqual([]);
+      await keys.press('Enter');
+      await expect(page.getByTestId('notice')).toContainText('000001');
+      await expect(page.getByTestId('on-account')).toHaveCount(0);
+      await expect.poll(() => cloud.customers.get('s1')?.balancePaise, { timeout: 20_000 }).toBe(26_000);
+      if (lang === 'en') await expect.poll(() => readPrinter(readFileSync(paper()), 48).lines.map((l) => l.text).join(' ').replace(/\s+/g, ' ')).toMatch(/Cash 40\.00 Credit \(kadan\) 60\.00 Customer: Selvi Raman Kadan owed in all 260\.00/);
+      const owed = () => page.evaluate(() => window.counter.findCustomers('').then((all) => Object.fromEntries(all.map((c) => [c.name, c.balancePaise]))));
+
+      // Without a line: over the limit, with nobody to ask, it is said once and taken when said again; and the counter still knows what is owed.
+      cloud.up = false;
+      await keys.type('771\n');
+      await expect(page.getByTestId('line')).toHaveCount(1);
+      await keys.press('Shift+F8');
+      await expect(find).toBeFocused();
+      await find.fill('9876');
+      await expect(people).toHaveCount(1);
+      await keys.press('Enter');
+      await expect(page.locator('#field')).toHaveValue('100.00');
+      expect(await page.evaluate(() => window.counter.save([{ variantId: 'v1', qtyMilli: 1000 }], [{ mode: 'kadan', amountPaise: 10_000 }], null, null, 's1'))).toEqual({ ok: false, problems: ['KADAN_LIMIT'] });
+      expect(await page.evaluate(() => window.counter.save([{ variantId: 'v1', qtyMilli: 1000 }], [{ mode: 'kadan', amountPaise: 10_000 }], null, null))).toEqual({ ok: false, problems: ['CUSTOMER'] });
+      await keys.press('Enter');
+      await expect(page.getByTestId('notice')).toHaveText(t('kadan.over', { name: lang === 'ta' ? 'செல்வி' : 'Selvi Raman', owed: '₹360.00', limit: '₹300.00' }));
+      await expect(page.getByTestId('due')).toHaveText('₹100.00');
+      await keys.press('Enter');
+      await expect(page.getByTestId('notice')).toContainText('000002');
+      expect(await owed()).toMatchObject({ 'Selvi Raman': 36_000 });
+      // Someone new, a payment, and a night without power: all of it is there the next day.
+      await keys.press('Shift+F8');
+      await expect(find).toBeFocused();
+      await keys.type('Devi');
+      await expect(people).toHaveCount(0);
+      await keys.press('F2');
+      await expect(page.locator('#new-name')).toHaveValue('Devi');
+      await expect(page.locator('#new-phone')).toBeFocused();
+      await keys.type('9876543210\n');
+      await expect(page.getByTestId('told')).toHaveText(t('accounts.taken', { name: lang === 'ta' ? 'செல்வி' : 'Selvi Raman' }));
+      await page.locator('#new-phone').fill('90000 00001');
+      await keys.press('Enter');
+      await expect(page.getByTestId('account-of')).toContainText('Devi');
+      await keys.press('Escape');
+      await expect(find).toBeFocused();
+      await find.fill('Selvi');
+      await expect(people).toHaveCount(1);
+      await keys.press('Enter');
+      await expect(page.getByTestId('owed')).toHaveText('₹360.00');
+      await expect(page.locator('#paid-amount')).toBeFocused();
+      await keys.press('Enter');
+      await expect(page.getByTestId('told')).toHaveText(t('amount.wrong'));
+      await page.locator('#paid-amount').fill('150');
+      await picture(page, 'account');
+      await keys.press('Enter');
+      await expect(page.getByTestId('notice')).toContainText('RKANK1/');
+      await expect(page.getByTestId('notice')).toContainText('₹210.00');
+      app.process().kill('SIGKILL');
+      await app.close().catch(() => undefined);
+      page = await start(lang, cloud.address);
+      keys = page.keyboard;
+      [find, people] = [page.locator('#find-customer'), page.getByTestId('found-customer')];
+      expect(await owed()).toEqual({ 'Selvi Raman': 21_000, Mani: 0, Devi: 0 });
+      cloud.up = true;
+      await expect.poll(() => [cloud.customers.get('s1')?.balancePaise, [...cloud.customers.values()].some((c) => c.name === 'Devi')], { timeout: 30_000 }).toEqual([21_000, true]);
+      await page.waitForTimeout(2_000);
+      expect(await owed()).toEqual({ 'Selvi Raman': 21_000, Mani: 0, Devi: 0 });
+      // Someone pays at the office: the counter learns of it.
+      cloud.owe('s1', -1_000);
+      await expect.poll(owed, { timeout: 20_000 }).toMatchObject({ 'Selvi Raman': 20_000 });
+
+      // With managers: a cashier alone does not go over the limit.
+      cloud.people = [{ id: 'a', name: 'Anbu', role: 'cashier', pin: hashOf('4821') }, { id: 'b', name: 'Bala', role: 'manager', pin: hashOf('730915') }];
+      await expect(page.locator('#pin')).toBeFocused({ timeout: 20_000 });
+      await keys.type('4821\n');
+      await expect(page.locator('#field')).toBeFocused();
+      await keys.type('771\n771\n');
+      await expect(page.getByTestId('line')).toContainText('₹200.00');
+      await keys.press('Shift+F8');
+      await expect(find).toBeFocused();
+      await find.fill('Selvi');
+      await expect(people).toHaveCount(1);
+      await keys.press('Enter');
+      await expect(page.locator('#field')).toHaveValue('200.00');
+      await keys.press('Enter');
+      await expect(page.locator('#pin')).toBeFocused();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('kadan.allow', { amount: '₹400.00' }));
+      expect(await page.evaluate(() => window.counter.save([{ variantId: 'v1', qtyMilli: 2000 }], [{ mode: 'kadan', amountPaise: 20_000 }], null, null, 's1', true))).toEqual({ ok: false, problems: ['KADAN_LIMIT'] });
+      await keys.type('730915\n');
+      await expect(page.getByTestId('notice')).toContainText('000003');
+      await expect.poll(() => cloud.customers.get('s1')?.balancePaise, { timeout: 20_000 }).toBe(40_000);
+      expect([...cloud.bills.values()].at(-1)).toMatchObject({ by: 'Anbu', approvedBy: 'Bala', customer: 's1' });
+
+      // One of the two comes back: off the account, not out of the drawer.
+      await expect(page.locator('#field')).toBeFocused();
+      await keys.press('Shift+F9');
+      await expect(page.locator('#find-bill')).toBeFocused();
+      await expect(page.getByTestId('found-bill').first()).toContainText('000003');
+      await keys.press('Enter');
+      await page.locator('.came').fill('1');
+      await page.locator('#why').fill('Sour');
+      await page.locator('#who').fill('Selvi');
+      await page.locator('#who-address').fill('Karur');
+      await expect(page.getByRole('radio', { name: t('kadan'), exact: true })).toBeChecked();
+      await page.locator('#who-address').press('Enter');
+      await expect(page.locator('#pin')).toBeFocused();
+      await keys.type('730915\n');
+      await expect(page.getByTestId('notice')).toContainText('₹100.00');
+      await expect.poll(() => cloud.customers.get('s1')?.balancePaise, { timeout: 20_000 }).toBe(30_000);
+      await expect.poll(owed, { timeout: 20_000 }).toMatchObject({ 'Selvi Raman': 30_000 });
+      expect(await pastTheEdge(page)).toEqual([]);
+    } finally {
+      await cloud.stop();
+    }
+  });
+}
+
 const api = process.env['WSO_API'];
 test('the same with the real cloud: a shop is made, its counter joins, and a changed price arrives', async () => {
   test.skip(!api, 'no API here');
@@ -805,6 +960,28 @@ test('the same with the real cloud: a shop is made, its counter joins, and a cha
   await pay(page);
   await expect(page.getByTestId('waiting')).toContainText('0', { timeout: 20_000 });
   await expect.poll(async () => ((await call('GET', `/sales/bills?branchId=${branch.id}`, undefined, token)) as unknown as { bills: Array<{ by: string | null }> }).bills.map((b) => b.by), { timeout: 20_000 }).toEqual(['Selvi', null]);
+  // The owner's kadan book and the counter are one: a customer from there, a bill on their account here, a payment here, all of it there.
+  const customerId = crypto.randomUUID();
+  await call('POST', '/customers', { id: customerId, name: 'Meena', phone: '9000000002', openingBalance: 100, limit: 120 }, token);
+  await expect.poll(() => page.evaluate(() => window.counter.findCustomers('me').then((all) => all.map((c) => [c.name, c.balancePaise, c.limitPaise]))), { timeout: 20_000 }).toEqual([['Meena', 10_000, 12_000]]);
+  await expect(page.locator('#field')).toBeFocused();
+  await page.keyboard.type('8901030895494\n');
+  await expect(page.getByTestId('line')).toHaveCount(1);
+  await page.keyboard.press('Shift+F8');
+  await expect(page.locator('#find-customer')).toBeFocused();
+  await expect(page.getByTestId('found-customer')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#field')).toHaveValue('36.00');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#pin')).toBeFocused();
+  await page.keyboard.type('730915\n');
+  await expect(page.getByTestId('notice')).toContainText('000003');
+  expect(await page.evaluate((id) => window.counter.receive({ customerId: id, amountPaise: 5_050, mode: 'cash' }), customerId)).toMatchObject({ ok: true, owedPaise: 8_550 });
+  await expect(page.getByTestId('waiting')).toContainText('0', { timeout: 20_000 });
+  const book = async () => ((await call('GET', `/customers/${customerId}/statement`, undefined, token)) as unknown as { entries: Array<{ type: string; amount: number; balance: number; by: string; approvedBy: string | null }> }).entries.map((e) => [e.type, e.amount, e.balance, e.by, e.approvedBy]);
+  await expect.poll(book, { timeout: 20_000 }).toEqual([['opening', 100, 100, 'Selvi', null], ['sale', 36, 136, 'Selvi', 'Selvi'], ['receipt', -50.5, 85.5, 'Selvi', null]]);
+  await page.waitForTimeout(2_000);
+  expect(await page.evaluate(() => window.counter.findCustomers('me').then((all) => all[0].balancePaise))).toBe(8_550);
   await call('PATCH', `/catalogue/products/${soap['id']}`, { selling_price: 37 }, token);
   await expect.poll(async () => (await page.evaluate(() => window.counter.scan('8901030895494')))?.pricePaise, { intervals: [4_000], timeout: 30_000 }).toBe(3_700);
 });
