@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import type { SalesDay, ShiftRow, ShiftsDay } from '@webshopify-one/contracts';
+import type { CustomerList, SalesDay, ShiftRow, ShiftsDay } from '@webshopify-one/contracts';
 import { formatInr } from '@webshopify-one/i18n';
 import { ApiService } from '../../core/api.service';
 import { BranchLineComponent } from '../../core/branch-line.component';
@@ -35,8 +35,12 @@ const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hourC
         </article>
         <article class="ws-card stat">
           <span class="stat__label">{{ t('dashboard.kadanDue') }}</span>
-          <span class="stat__value num">—</span>
-          <span class="stat__note">{{ t('dashboard.afterBilling') }}</span>
+          @if (owing(); as o) {
+            <span class="stat__value num" data-testid="kadan">{{ inr(o.amount) }}</span>
+            <span class="stat__note">{{ t(o.customers === 1 ? 'customers.countOne' : 'customers.count', { count: o.customers }) }} · <a routerLink="/app/customers">{{ t('nav.customers') }}</a></span>
+          } @else {
+            <span class="stat__value num">—</span>
+          }
         </article>
         <article class="ws-card stat">
           <span class="stat__label">{{ t('dashboard.lowStock') }}</span>
@@ -132,6 +136,8 @@ export class DashboardPage {
   protected readonly incoming = signal(0);
   /** Today's bills and closed shifts, for those who may see a day's takings; null for others, and until there is one. */
   protected readonly today = signal<{ takings: number; bills: number; returned: number; shifts: ShiftRow[] } | null>(null);
+  /** What all customers together owe; null for those who may not see it. */
+  protected readonly owing = signal<CustomerList['owing'] | null>(null);
   protected inr = (amount: number) => formatInr(amount);
   protected diff = (s: ShiftRow) => Math.abs(s.counted - s.expected);
   protected time = (iso: string) => clock.format(new Date(iso));
@@ -148,7 +154,9 @@ export class DashboardPage {
 
   private async loadToday(of: string): Promise<void> {
     this.today.set(null);
+    this.owing.set(null);
     if (!['owner', 'manager', 'accountant'].includes(this.session.selected()?.role ?? '')) return;
+    void this.api.get<CustomerList>('/customers').then(({ owing }) => this.owing.set(owing), () => undefined);
     try {
       const [{ totals }, { shifts }] = await Promise.all([this.api.get<SalesDay>(`/sales/bills${of}`), this.api.get<ShiftsDay>(`/sales/shifts${of}`)]);
       if (totals && (totals.bills > 0 || totals.returned.notes > 0 || shifts.length > 0)) this.today.set({ takings: totals.grandTotal, bills: totals.bills, returned: totals.returned.amount, shifts });

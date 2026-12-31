@@ -12,6 +12,7 @@ import { ObservabilityModule } from './observability/observability.module';
 import { OrganisationsModule } from './organisations/organisations.module';
 import { PlatformModule } from './platform/platform.module';
 import { SalesModule } from './sales/sales.module';
+import { CustomersModule } from './customers/customers.module';
 import { SettingsModule } from './settings/settings.module';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { TerminalsModule } from './terminals/terminals.module';
@@ -32,6 +33,7 @@ import { UsersModule } from './users/users.module';
     CounterModule,
     UsersModule,
     SettingsModule,
+    CustomersModule,
     CatalogueModule,
     InventoryModule,
     PurchasesModule,

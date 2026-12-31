@@ -4,6 +4,14 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — Customers and the kadan book (WSO-058)
+
+- **A Customers page**: who buys here and who owes how much, found by name in either language or by number. The old kadan book comes in as each customer's balance of today.
+- **An account for each**: payments, corrections by the owner, a limit, and a statement between two days that can be printed. Entries are never edited.
+- **Remind on WhatsApp** opens a prepared message with the balance in the customer's language; a person sends it.
+- **Privacy**: consent for offers apart and dated; the owner can remove a person's details once nothing is owed.
+- The first page shows the kadan outstanding. Migration 0023. Kadan at the counter is the next task (WSO-059); its design is in ADR-035.
+
 ## 2026-12-31 — Goods returned (WSO-057)
 
 - **Shift + F9 on an empty screen**: find the bill by its number, say what came back and why, and give the money back. The counter makes a credit note with its own number; the bill stays as it is.

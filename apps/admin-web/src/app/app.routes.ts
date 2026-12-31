@@ -52,6 +52,8 @@ export const appRoutes: Route[] = [
       { path: 'purchases/new', title: 'purchases.new', canActivate: [roleGuard(['owner', 'manager'])], loadComponent: () => import('./pages/purchases/purchase-new.page').then((m) => m.PurchaseNewPage) },
       { path: 'purchases/:id', title: 'nav.purchases', canActivate: [roleGuard(['owner', 'manager', 'accountant'])], loadComponent: () => import('./pages/purchases/purchase-detail.page').then((m) => m.PurchaseDetailPage) },
       { path: 'suppliers', title: 'nav.suppliers', canActivate: [roleGuard(['owner', 'manager', 'accountant'])], loadComponent: () => import('./pages/purchases/suppliers.page').then((m) => m.SuppliersPage) },
+      { path: 'customers', title: 'nav.customers', canActivate: [roleGuard(['owner', 'manager', 'accountant'])], loadComponent: () => import('./pages/customers/customers.page').then((m) => m.CustomersPage) },
+      { path: 'customers/:id', title: 'nav.customers', canActivate: [roleGuard(['owner', 'manager', 'accountant'])], loadComponent: () => import('./pages/customers/customer.page').then((m) => m.CustomerPage) },
       { path: 'subscription', title: 'nav.subscription', loadComponent: () => import('./pages/subscription/subscription.page').then((m) => m.SubscriptionPage) },
     ],
   },
