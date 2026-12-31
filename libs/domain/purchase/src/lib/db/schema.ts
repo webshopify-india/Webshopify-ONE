@@ -183,6 +183,8 @@ export const supplierPayment = purchase.table('supplier_payment', {
   billId: uuid('bill_id').references(() => purchaseBill.id),
   createdBy: uuid('created_by').references(() => user.id),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  /** Where it was paid; null: nobody said, and it belongs to the whole shop (ADR-040). */
+  branchId: uuid('branch_id').references(() => branch.id),
 });
 
 /** One row per event; the sum of a supplier's rows is what the shop owes them. */

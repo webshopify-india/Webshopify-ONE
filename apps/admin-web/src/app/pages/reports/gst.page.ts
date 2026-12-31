@@ -1,9 +1,10 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DOCUMENT, computed, inject, signal } from '@angular/core';
 import type { GstReport, GstSums } from '@webshopify-one/contracts';
 import { formatInr } from '@webshopify-one/i18n';
 import { ApiError, ApiService } from '../../core/api.service';
 import { I18nService } from '../../core/i18n.service';
 import { SessionStore } from '../../core/session.store';
+import { saveWorkbook } from './save-workbook';
 
 const thisMonth = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7);
 
@@ -139,6 +140,7 @@ export class GstPage {
   private readonly api = inject(ApiService);
   private readonly i18n = inject(I18nService);
   private readonly session = inject(SessionStore);
+  private readonly page = inject(DOCUMENT);
   protected readonly last = thisMonth();
   protected readonly month = signal(this.last);
   protected readonly quarter = signal(false);
@@ -188,11 +190,7 @@ export class GstPage {
     this.saving.set(true);
     this.error.set('');
     try {
-      const { name, base64 } = await this.api.post<{ name: string; base64: string }>(`/reports/gst/excel?${this.query()}`);
-      const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-      const link = Object.assign(document.createElement('a'), { href: url, download: name });
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      saveWorkbook(this.page, await this.api.post(`/reports/gst/excel?${this.query()}`));
     } catch (e) {
       this.error.set(e instanceof ApiError ? e.message : this.t('errors.generic'));
     } finally {

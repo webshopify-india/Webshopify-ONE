@@ -5,6 +5,7 @@ import { addDays, hasAtMostDecimals, isCalendarDay, todayInIndia } from '@websho
 import { isWords, oneLine } from '@webshopify-one/pos/bill';
 import { sql } from 'drizzle-orm';
 import { PermissionsService } from '../auth/permissions.service';
+import { BranchAccessService } from '../branches/branch-access.service';
 import { DB } from '../db/db.module';
 import { AuditService } from '../platform/audit.service';
 
@@ -68,6 +69,7 @@ export class CustomersService {
   constructor(
     @Inject(DB) private readonly handle: DbHandle,
     private readonly permissions: PermissionsService,
+    private readonly access: BranchAccessService,
     private readonly audit: AuditService,
   ) {}
 
@@ -181,14 +183,17 @@ export class CustomersService {
     if (mode !== null && !(RECEIPT_MODES as readonly string[]).includes(mode)) errors.push({ field: 'mode', message: 'Cash, UPI, card, bank or cheque', code: 'MODE' });
     const note = given(body['note']) ? oneLine(String(body['note'])) : null;
     if ((note?.length ?? 0) > 300 || (type === 'adjustment' && !(note && isWords(note)))) errors.push({ field: 'note', message: 'The reason, in words', code: 'WORDS' });
+    const branchId = type === 'receipt' && given(body['branchId']) ? String(body['branchId']) : null;
+    if (branchId && !UUID.test(branchId)) errors.push({ field: 'branchId', message: 'Branch id (UUID)', code: 'ID' });
     if (errors.length) throw invalid(errors);
     return withTenant(this.handle.db, ctx, async (tx) => {
+      if (branchId) await this.access.forEntry(tx, ctx, branchId);
       const customer = await this.find(tx, ctx, customerId, true);
       if (customer.erased) throw new ConflictException({ message: 'The details of this customer were removed', code: 'CUSTOMER_ERASED' });
       const signed = type === 'receipt' ? -amount : amount;
       const { rowCount } = await tx.execute(sql`
-        INSERT INTO crm.kadan_entry (org_id, id, customer_id, entry_date, type, amount, mode, note, created_by)
-        VALUES (${ctx.orgId}, ${id}, ${customerId}, ${date}, ${type}, ${rupees(signed)}, ${mode}, ${note}, ${ctx.userId ?? null}) ON CONFLICT (org_id, id) DO NOTHING`);
+        INSERT INTO crm.kadan_entry (org_id, id, customer_id, branch_id, entry_date, type, amount, mode, note, created_by)
+        VALUES (${ctx.orgId}, ${id}, ${customerId}, ${branchId}, ${date}, ${type}, ${rupees(signed)}, ${mode}, ${note}, ${ctx.userId ?? null}) ON CONFLICT (org_id, id) DO NOTHING`);
       if (rowCount === 0) {
         const { rows: [there] } = await tx.execute<Row>(sql`SELECT customer_id, type, amount FROM crm.kadan_entry WHERE org_id = ${ctx.orgId} AND id = ${id}`);
         // Known by its id, and yet something else: nothing was written, and it must not look as if it was.

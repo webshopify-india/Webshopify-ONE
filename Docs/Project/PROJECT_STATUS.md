@@ -8,7 +8,7 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 | --- | --- |
 | Stage | M05 Platform Core and M06 Catalogue and stock are built but for what waits on a decision or hardware. **M07, the billing counter, is well under way** since 2026-12-30, ahead of plan, and M10 has begun with credit notes and the kadan book. M00 discovery continues as it becomes possible |
 | Product home | **Live at `https://one.webshopify.in` since 2026-12-30** (OD-022): introduction, sign-in and the application, as one tile on the company's server behind the main website's Cloudflare Tunnel (OD-008, ADR-013, WSO-030). A visitor starts a 5-day demo or a paid account (OD-023). The pages follow the look of `www.webshopify.in` (OD-027, WSO-031). Checked on the server and from the internet (TEST_LOG). Not open to the public yet: search engines are told not to list it; sign-in codes are passed on by a person until the SMS sender exists (OD-029, ADR-014); legal texts (OD-026) and the opening date (OD-025) are open. Design: `Docs/Architecture/System-Design.md`; operation: `Docs/Operations/Runbooks/Deployment.md` |
-| Live version | `2026.12.31-0740b50` since 2026-12-31: up to the GST report with the tables of GSTR-1 (WSO-062). Built and not yet live: GSTR-3B and the purchase register (WSO-063), no migration |
+| Live version | `2026.12.31-1a6e3b4` since 2026-12-31: up to GSTR-3B and the purchase register (WSO-063). Built and not yet live: the day book with expenses (WSO-064), with migration 0027 |
 | Counter for Windows | A test installer exists and is not published (ADR-030); it is unsigned, so Windows warns. The last one (`0740b50`) has everything built for the counter so far |
 | Next release | 01012027 Foundation: documentation set (plus any M05 scaffold) on `main`, tagged `v01012027`; then 01062027 Retail Alpha |
 | Production development | Authorised early by OD-019 (2026-12-29); G10 recorded as passed; G01–G09 remain review checkpoints |
@@ -39,6 +39,7 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 | Returns with a credit note | Built, for bills of the same counter | WSO-057, ADR-034 |
 | Kadan at the counter, payments on accounts | Built | WSO-059, ADR-035 |
 | Buyers with a GSTIN, goods to another State (IGST) | Built; one question to the accountant | WSO-060, ADR-036 |
+| Day book with expenses | Built; no balances, no pictures of receipts | WSO-064, ADR-040 |
 | GST report: tables of GSTR-1 and GSTR-3B, Excel file, registers of sales and purchases | Built; an accountant has not compared it; no JSON | WSO-062, WSO-063, ADR-038, ADR-039 |
 | Bills on A4, as a PDF and as a link | Built; no real A4 printer tried | WSO-061, ADR-037 |
 | UPI with confirmation from the bank, e-invoices, quick keys, updates by themselves, weighing scale | Not begun | ISS-083, `Docs/Plan/milestones.json` |
@@ -64,12 +65,12 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 ## Next steps
 
-Tasks in `TASKS.md` on 2026-12-31: 63 in all; 24 completed (confirmed by the owner on 2026-12-30), 26 delivered and waiting for the owner's review, 1 in progress, 1 ready, 7 blocked on a decision or on hardware, 4 in the backlog.
+Tasks in `TASKS.md` on 2026-12-31: 64 in all; 24 completed (confirmed by the owner on 2026-12-30), 27 delivered and waiting for the owner's review, 1 in progress, 1 ready, 7 blocked on a decision or on hardware, 4 in the backlog.
 
 **For the owner, first of all**
 
 - **Try the counter** on a Windows PC with a receipt printer: it is the largest part that no person has used yet. The installer is handed over by file, not published.
-- **Confirm the tasks in review** (WSO-048 to WSO-063) and the decisions ADR-024 to ADR-039 behind them.
+- **Confirm the tasks in review** (WSO-048 to WSO-064) and the decisions ADR-024 to ADR-040 behind them.
 - **The accountant** (OD-014): questions 9 to 15 in `Docs/Research/Compliance-Requirements.md` §8 decide how receipts and credit notes look.
 - **A code-signing certificate**, so that Windows stops warning of the installer.
 

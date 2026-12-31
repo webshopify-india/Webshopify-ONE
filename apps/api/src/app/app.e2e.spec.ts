@@ -3511,6 +3511,117 @@ describe.skipIf(!hasDb)('API end to end', () => {
     }
   }, 60_000);
 
+  it('keeps the day book: every rupee of a day once, late bills too, money of a drawer when somebody says what it was for (ADR-040, WSO-064, AC-FIN-001)', async () => {
+    const alt = String((Number(suffix) + 87) % 100_000_000).padStart(8, '0');
+    const auth = { authorization: `Bearer ${(await signIn(`9${alt}0`)).token}` };
+    await call('POST', '/organisations', { legalName: 'Day Stores', tradeName: 'Day Stores', gstScheme: 'unregistered', ownerName: 'Devi' }, auth);
+    const orgId = ((await call('GET', '/organisations/current', undefined, auth)).json['organisation'] as Json)['id'] as string;
+    const branch = (((await call('GET', '/branches', undefined, auth)).json['branches'] as Json[])[0]) as { id: string; invoicePrefix: string };
+    const created = await call('POST', '/terminals', { branchId: branch.id, code: 'K1', name: 'Front' }, auth);
+    const device = { authorization: `Device ${(await call('POST', '/terminals/register', { code: created.json['registrationCode'], devicePublicKey: 'ed25519:test' })).json['deviceToken']}` };
+    const rice = (((await call('POST', '/catalogue/products', { name: 'Rice', selling_price: 1_000, tax_class: 'NIL' }, auth)).json['variant'] as Json)['id'] as string);
+    const selvi = randomUUID(), today = todayInIndia();
+    await call('POST', '/customers', { id: selvi, name: 'Selvi', phone: '9876543210', limit: 5_000 }, auth);
+    const balaji = (await call('POST', '/purchases/suppliers', { name: 'Balaji' }, auth)).json['id'] as string;
+    const send = async (messages: unknown[]) => ((await call('POST', '/counter/messages', { messages }, device)).json['answers'] as Array<{ status: string }>).map((a) => a.status);
+    const read = async (query = '', headers: Record<string, string> = auth) => call('GET', `/ledger/day-book?day=${today}${query}`, undefined, headers);
+    const modes = (r: Json) => Object.fromEntries((r['byMode'] as Json[]).map((m) => [m['mode'], [m['in'], m['out']]]));
+    const spend = async (over: Json, headers: Record<string, string> = auth) => call('POST', '/ledger/expenses', { id: randomUUID(), branchId: branch.id, category: 'rent', amount: 5_000, mode: 'bank', ...over }, headers);
+    const room = resolve(__dirname, '../../../../tmp');
+    mkdirSync(room, { recursive: true });
+    const dir = mkdtempSync(join(room, 'api-day-'));
+    const shop = { name: 'Day Stores', nameTa: null, address: 'x', state: 'Tamil Nadu', stateCode: '33', phone: null, taxMode: 'unregistered' as const, gstin: null, fssai: null, hsnDigits: 4 as const };
+    const store = new CounterStore(join(dir, 'counter.db'), { branch: branch.invoicePrefix, counter: 'K1', roundToRupee: true, shop });
+    try {
+      const anbu = { id: randomUUID(), name: 'Anbu' };
+      const sell = (payments: Array<{ mode: 'cash' | 'upi' | 'kadan'; amountPaise: number }>, customer: { id: string; name: string } | null = null) =>
+        store.commit({ type: 'S', billDate: today, lines: [{ variantId: rice, name: 'Rice', nameTa: null, unit: 'PCS', hsnCode: null, qtyMilli: 1_000, pricePaise: 100_000, mrpPaise: null, discountPaise: 0, ratePercent: 0, cessPercent: 0 }], payments, recipient: null }, new Date(), { by: anbu }, customer && { ...customer, nameTa: null, owedPaise: 0 });
+      store.openShift(0, anbu);
+      sell([{ mode: 'cash', amountPaise: 40_000 }, { mode: 'kadan', amountPaise: 60_000 }], { id: selvi, name: 'Selvi' });
+      const late = sell([{ mode: 'upi', amountPaise: 100_000 }]);
+      const back = sell([{ mode: 'cash', amountPaise: 100_000 }]);
+      store.takeBack({ billId: back.id, lines: [{ lineNo: 1, qtyMilli: 1_000 }], mode: 'cash', reason: 'Stones', restock: true, recipient: { name: 'Mani', address: 'Karur', state: 'Tamil Nadu', stateCode: '33' } }, today, new Date(), { by: anbu });
+      store.receiveKadan({ customer: { id: selvi, name: 'Selvi', nameTa: null, owedPaise: 0 }, amountPaise: 15_000, mode: 'cash' }, today, new Date(), { by: anbu });
+      for (const [amount, why] of [[-15_000, 'Milk'], [-50_000, 'To the bank'], [20_000, 'Change']] as const) store.moveCash(amount, why, anbu);
+      expect(store.closeShift(10_000, null, anbu)).toMatchObject({ report: { reason: null } });
+      const messages = store.waiting(), held = messages.filter((m) => m.key.startsWith(late.id));
+      expect(held).toHaveLength(1);
+      expect(new Set(await send(messages.filter((m) => !held.includes(m))))).toEqual(new Set(['applied']));
+
+      // Paid on the web: at a branch, and with none said. Rent; and tea that was entered twice.
+      expect((await call('POST', `/customers/${selvi}/receipts`, { id: randomUUID(), amount: 50, mode: 'upi' }, auth)).status).toBe(201);
+      expect((await call('POST', `/purchases/suppliers/${balaji}/payments`, { amount: 300, mode: 'bank', branchId: branch.id }, auth)).status).toBe(201);
+      expect((await call('POST', `/purchases/suppliers/${balaji}/payments`, { amount: 70, mode: 'cash' }, auth)).status).toBe(201);
+      expect((await call('POST', `/purchases/suppliers/${balaji}/payments`, { amount: 70, mode: 'cash', branchId: randomUUID() }, auth)).status).toBe(404);
+      const rent = randomUUID(), tea = randomUUID();
+      expect([(await spend({ id: rent })).status, (await spend({ id: rent })).status, (await spend({ id: rent, amount: 1 })).json['code']]).toEqual([201, 201, 'ENTRY_EXISTS']);
+      expect((await spend({ id: tea, category: 'tea', amount: 40.5, mode: 'cash' })).status).toBe(201);
+      const first = (await read()).json;
+      expect(modes(first)).toEqual({ cash: [1_550, 1_110.5], upi: [50, 0], bank: [0, 5_300] });
+      expect(first['trade']).toEqual({ sold: 2_000, returned: 1_000, onKadan: 600, bought: 0, sentBack: 0 });
+      // What came late is in it.
+      expect(await send(held)).toEqual(['applied']);
+      expect(modes((await read()).json)).toMatchObject({ upi: [1_050, 0] });
+
+      // Cancelled with a reason, once; it stays to be seen.
+      expect(((await call('POST', `/ledger/expenses/${tea}/cancel`, { reason: '' }, auth)).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['reason']);
+      expect([(await call('POST', `/ledger/expenses/${tea}/cancel`, { reason: 'Entered twice' }, auth)).status, (await call('POST', `/ledger/expenses/${tea}/cancel`, { reason: 'Entered twice' }, auth)).json['code'], (await spend({ id: tea, category: 'tea', amount: 40.5, mode: 'cash' })).json['code']]).toEqual([200, 'EXPENSE_CANCELLED', 'ENTRY_EXISTS']);
+
+      // The drawer: in no sum until somebody says what it was for, and then once.
+      const moves = ((await read()).json['moves'] as Json[]);
+      expect(moves.map((m) => [m['reason'], m['amount'], m['counter'], m['by'], m['setAside']])).toEqual([['Milk', -150, 'K1', 'Anbu', false], ['To the bank', -500, 'K1', 'Anbu', false], ['Change', 200, 'K1', 'Anbu', false]]);
+      const [milk, bank, change] = moves.map((m) => ({ shiftId: m['shiftId'], line: m['line'] }));
+      const milkId = randomUUID();
+      expect([(await spend({ id: milkId, category: 'tea', move: milk, amount: 9_999 })).status, (await spend({ category: 'tea', move: milk })).json['code'], (await spend({ category: 'tea', move: change })).json['code'], (await spend({ category: 'tea', move: { ...milk, line: 99 } })).status]).toEqual([201, 'MOVE_TAKEN', 'MOVE_IN', 404]);
+      expect((await call('POST', '/ledger/moves/set-aside', bank, auth)).status).toBe(200);
+      const book = (await read()).json;
+      expect(modes(book)).toEqual({ cash: [1_550, 1_220], upi: [1_050, 0], bank: [0, 5_300] });
+      expect((book['moves'] as Json[]).map((m) => [m['reason'], m['setAside']])).toEqual([['To the bank', true], ['Change', false]]);
+      expect(book['month']).toEqual([{ category: 'rent', amount: 5_000 }, { category: 'tea', amount: 150 }]);
+      expect((book['entries'] as Json[]).filter((e) => e['kind'] === 'expense').map((e) => [e['category'], e['amount'], e['note'], e['fromDrawer'], e['cancelled']]).sort()).toEqual([['rent', -5_000, null, false, null], ['tea', -150, 'Milk', true, null], ['tea', -40.5, null, false, 'Entered twice']]);
+      // Every line of money but the expenses; what was sold on kadan is no money yet.
+      expect((book['entries'] as Json[]).filter((e) => e['kind'] !== 'expense').map((e) => [e['kind'], e['mode'], e['amount'], e['count'], e['who']])).toEqual([['sale', 'cash', 1_400, 2, null], ['sale', 'upi', 1_000, 1, null], ['return', 'cash', -1_000, 1, null], ['kadan', 'cash', 150, null, 'Selvi'], ['kadan', 'upi', 50, null, 'Selvi'], ['supplier', 'bank', -300, null, 'Balaji'], ['supplier', 'cash', -70, null, 'Balaji']]);
+      expect(book['elsewhere']).toEqual({ count: 0, amount: 0 });
+      // Of one branch: without the two payments that name none, which are told.
+      const one = (await read(`&branchId=${branch.id}`)).json;
+      expect([modes(one), one['elsewhere']]).toEqual([{ cash: [1_550, 1_150], upi: [1_000, 0], bank: [0, 5_300] }, { count: 2, amount: -20 }]);
+      // A cancelled expense gives the money of the drawer back to be said again.
+      await call('POST', `/ledger/expenses/${milkId}/cancel`, { reason: 'Not tea' }, auth);
+      expect((await spend({ category: 'other', move: milk })).status).toBe(400);
+      expect((await spend({ category: 'packing', move: milk })).status).toBe(201);
+      expect(modes((await read()).json)).toMatchObject({ cash: [1_550, 1_220] });
+
+      const refused = async (over: Json) => ((await spend(over)).json['errors'] as Json[]).map((e) => e['field']);
+      expect([await refused({ amount: 0 }), await refused({ amount: 1.234 }), await refused({ mode: 'barter' }), await refused({ category: 'x' }), await refused({ category: 'other' }), await refused({ date: addDays(today, 1) })]).toEqual([['amount'], ['amount'], ['mode'], ['category'], ['note'], ['date']]);
+
+      const excel = await call('POST', `/ledger/day-book/excel?month=${today.slice(0, 7)}`, {}, auth);
+      expect([excel.status, excel.json['name']]).toEqual([200, `Day-book-${today.slice(0, 7)}.xlsx`]);
+      const parts = unzipped(Buffer.from(String(excel.json['base64']), 'base64'));
+      expect([...parts['xl/worksheets/sheet1.xml'].matchAll(/<v>(.*?)<\/v>/g)].map((m) => m[1])).toEqual(['1550.00', '1220.00', '1050.00', '0.00', '0.00', '5300.00', '2600.00', '6520.00', '5150.00']);
+
+      const may: Record<string, number[]> = { manager: [200, 201, 403], accountant: [200, 403, 200], cashier: [403, 403, 403] };
+      for (const [i, role] of Object.keys(may).entries()) {
+        expect((await call('POST', '/users', { name: role, phone: `9${alt}${i + 1}`, role }, auth)).status).toBe(201);
+        const theirs = { authorization: `Bearer ${(await signIn(`9${alt}${i + 1}`)).token}`, 'x-org-id': orgId };
+        expect([(await read('', theirs)).status, (await spend({ amount: 1 }, theirs)).status, (await call('POST', '/ledger/day-book/excel', {}, theirs)).status], role).toEqual(may[role]);
+      }
+      const stranger = { authorization: `Bearer ${(await signIn(`9${alt}5`)).token}` };
+      await call('POST', '/organisations', { legalName: 'Other', tradeName: 'Other', gstScheme: 'unregistered', ownerName: 'X' }, stranger);
+      expect((await read('', stranger)).json).toMatchObject({ entries: [], moves: [], byMode: [] });
+      expect([(await call('POST', `/ledger/expenses/${rent}/cancel`, { reason: 'Mine now' }, stranger)).status, (await call('POST', '/ledger/moves/set-aside', bank, stranger)).status, (await spend({}, stranger)).status, (await read('', device)).status]).toEqual([404, 404, 404, 403]);
+      const handle = createDb(process.env['DATABASE_URL'] as string, { max: 1 });
+      try {
+        await expect(withTenant(handle.db, { orgId }, (tx) => tx.execute(sql`UPDATE ledger.expense SET amount = 1 WHERE id = ${rent}`))).rejects.toThrow();
+        await expect(withTenant(handle.db, { orgId }, (tx) => tx.execute(sql`DELETE FROM ledger.expense WHERE id = ${rent}`))).rejects.toThrow();
+      } finally {
+        await handle.close();
+      }
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
   it('replaces the PC of a counter by a counter of its own, and takes the bills the old one could not send from its second copy, for whoever may bring them (ADR-028, ISS-078, ISS-081)', async () => {
     const alt = String((Number(suffix) + 11) % 100_000_000).padStart(8, '0');
     const shopOf = async (phone: string) => {

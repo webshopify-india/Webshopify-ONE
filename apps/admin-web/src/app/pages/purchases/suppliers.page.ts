@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { formatInr } from '@webshopify-one/i18n';
 import { ApiError, ApiService } from '../../core/api.service';
+import { BranchStore } from '../../core/branch.store';
 import { I18nService } from '../../core/i18n.service';
 import { SessionStore } from '../../core/session.store';
 import { todayInIndia, type GstScheme, type LedgerEntry, type Supplier } from './purchase.types';
@@ -212,6 +213,7 @@ export class SuppliersPage implements OnInit {
   protected readonly i18n = inject(I18nService);
   private readonly session = inject(SessionStore);
   private readonly api = inject(ApiService);
+  private readonly branches = inject(BranchStore);
 
   protected readonly modes = MODES;
   protected readonly schemes = SCHEMES;
@@ -319,7 +321,7 @@ export class SuppliersPage implements OnInit {
     this.busy.set(true);
     this.notice.set(null);
     try {
-      await this.api.post(`/purchases/suppliers/${s.id}/payments`, { amount: Number(this.payAmount()), paidOn: this.payDate(), mode: this.payMode(), reference: this.payReference() || undefined });
+      await this.api.post(`/purchases/suppliers/${s.id}/payments`, { amount: Number(this.payAmount()), paidOn: this.payDate(), mode: this.payMode(), reference: this.payReference() || undefined, branchId: this.branches.currentId() ?? undefined });
       this.paying.set(null);
       this.notice.set({ kind: 'success', text: this.t('payment.saved') });
       await this.refresh();

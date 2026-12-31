@@ -99,12 +99,12 @@ IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in t
 
 | ID | Feature | Release | Priority | AC |
 | --- | --- | --- | --- | --- |
-| F-FIN-001 | Day book and cash summary | R1 | P0 | AC-FIN-001 |
+| F-FIN-001 | Day book and cash summary. Built in WSO-064 (ADR-040), without balances | R1 | P0 | AC-FIN-001 |
 | F-FIN-002 | Sales and purchase registers. Built in WSO-062 and WSO-063 (ADR-038, ADR-039) | R1 | P0 | AC-FIN-001 |
 | F-FIN-003 | Credit and debit notes | R1 | P0 | AC-POS-006 |
 | F-FIN-004 | GSTR-1 tables (B2B, B2CS, HSN summary) as Excel and JSON. Excel built in WSO-062 (ADR-038); JSON open | R1 | P0 | AC-FIN-002 |
 | F-FIN-005 | GSTR-3B summary. Built in WSO-063 (ADR-039) | R1 | P0 | AC-FIN-002 |
-| F-FIN-006 | Expenses with categories and attachments | R1 | P1 | AC-FIN-003 |
+| F-FIN-006 | Expenses with categories and attachments. Built in WSO-064 (ADR-040), without attachments | R1 | P1 | AC-FIN-003 |
 | F-FIN-007 | Cash and bank accounts | R1 | P1 | AC-FIN-003 |
 | F-FIN-008 | Simple profit and loss | R1 | P1 | AC-FIN-004 |
 | F-FIN-009 | Tally-compatible and Excel exports | R1 | P0 | AC-FIN-005 |
