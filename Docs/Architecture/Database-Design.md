@@ -184,7 +184,7 @@ As built by WSO-038 (migration `0008_purchases.sql`, ADR-015). Purchase document
 
 - Continuous WAL archiving to object storage plus nightly base backups; point-in-time recovery to any minute within 30 days.
 - Monthly restore drill into staging with a checksum comparison; recorded in `Docs/Project/TEST_LOG.md`.
-- Single-tenant logical export runbook for support and for data-portability requests.
+- Data-portability: an owner downloads every table of the shop (`core.export_ticket`, migration 0030, ADR-045). A new table with an `org_id` goes into `apps/api/src/app/exports/export-tables.ts`, or a test fails.
 
 ## 8. Open items for M03
 

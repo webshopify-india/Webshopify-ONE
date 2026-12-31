@@ -5,6 +5,7 @@ import type { AccountView, CheckoutStarted, PlanOffer, PlansOffer, SubscriptionV
 import { ApiError, ApiService } from '../../core/api.service';
 import { I18nService } from '../../core/i18n.service';
 import { SessionStore } from '../../core/session.store';
+import { ExportComponent } from './export.component';
 
 /**
  * `/app/subscription` (ADR-012): the shop's plan, what the account may do
@@ -16,6 +17,7 @@ import { SessionStore } from '../../core/session.store';
  */
 @Component({
   selector: 'ws-subscription-page',
+  imports: [ExportComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ws-page">
@@ -93,6 +95,8 @@ import { SessionStore } from '../../core/session.store';
           <p class="ws-help" aria-busy="true">{{ t('common.loading') }}</p>
         }
       </section>
+
+      @if (isOwner()) { <ws-export /> }
     </div>
   `,
   styles: `

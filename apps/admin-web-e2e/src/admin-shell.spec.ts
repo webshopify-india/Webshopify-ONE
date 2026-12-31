@@ -2726,6 +2726,20 @@ for (const lang of LANGS) {
         await expect(phone.getByText(t('shared.gone'), { exact: true })).toBeVisible();
         await visitor.close();
 
+        // ---- everything to take away ----
+        await page.getByRole('link', { name: t('nav.subscription'), exact: true }).click();
+        const [zip] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: t('export.take'), exact: true }).click()]);
+        expect(zip.suggestedFilename()).toMatch(/^Webshopify-One-\d{4}-\d\d-\d\d\.zip$/);
+        await zip.saveAs(test.info().outputPath(`all-${lang}.zip`));
+        expect(await zip.failure()).toBeNull();
+        await expect(page.getByTestId('export-told')).toHaveText(t('export.started'));
+        await expect(page.getByTestId('export')).toContainText(t('export.last'), { timeout: 10_000 });
+        await expect(page.getByTestId('export')).not.toContainText(t('export.broken'));
+        await page.screenshot({ path: test.info().outputPath(`50k-export-${lang}.png`), fullPage: true });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expectNoSidewaysScroll(page);
+        await page.setViewportSize({ width: 1280, height: 800 });
+
         // ---- the day book: money of the drawer counts once it is said what it was for ----
         await page.getByRole('link', { name: t('dayBook.title'), exact: true }).click();
         const drawer = page.getByTestId('unsorted');

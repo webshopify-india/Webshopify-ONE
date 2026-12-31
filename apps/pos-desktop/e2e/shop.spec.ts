@@ -260,7 +260,15 @@ for (const lang of ['ta', 'en'] as const) {
     const stick = path.join(dir, 'usb');
     mkdirSync(stick);
     const file = path.join(stick, 'Webshopify One KANK1.bills');
-    const onStick = () => (existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : []);
+    // In one step: the file goes the moment the cloud has every bill, also between a look and a reading.
+    const onStick = () => {
+      try {
+        return readFileSync(file, 'utf8').split('\n').filter(Boolean);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+        throw error;
+      }
+    };
     const numbers = () => onStick().map((l) => (unseal(readLine(l) as Sealed, cloud.key.privateKey, publicKeyFrom(cloud.counterKey))?.body as { number: string }).number.slice(-6));
     try {
       cloud.put(1);

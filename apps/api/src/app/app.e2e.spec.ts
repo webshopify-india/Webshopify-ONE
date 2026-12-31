@@ -16,11 +16,12 @@ import pg from 'pg';
 import { billNumber, billTotals, financialYear, type BillLineInput, type BillType } from '@webshopify-one/pos/bill';
 import { CounterStore, sheetOf, ulid, type KeptBill, type KeptCredit } from '@webshopify-one/pos';
 import { publicKeyFrom, readLine, seal, spkiOf } from '@webshopify-one/pos/rescue';
-import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Writable } from 'node:stream';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { EXPORTED, NOT_EXPORTED } from './exports/export-tables';
 import { fastifyOptions, installRequestHooks } from './observability/fastify-setup';
 
 const hasDb = Boolean(process.env['DATABASE_URL']);
@@ -3870,6 +3871,88 @@ describe.skipIf(!hasDb)('API end to end', () => {
     const x1 = await call('POST', '/terminals', { branchId: theirs.id, code: 'X1', name: 'X' }, small);
     const x = { authorization: `Device ${(await call('POST', '/terminals/register', { code: x1.json['registrationCode'], devicePublicKey: 'ed25519:test' })).json['deviceToken']}` };
     expect((await call('POST', '/counter/hello', {}, x)).json['turnover']).toEqual({ hsnDigits: 4, eInvoice: false });
+  }, 60_000);
+
+  it('gives an owner all data of the shop in one zip, once for each ticket, without secrets and without anything of another shop, and leaves no table out unsaid (ADR-045, WSO-069, AC-ADMIN-007)', async () => {
+    const alt = String((Number(suffix) + 107) % 100_000_000).padStart(8, '0');
+    const shopOf = async (phone: string, name: string) => {
+      const auth = { authorization: `Bearer ${(await signIn(phone)).token}` };
+      const orgId = ((await call('POST', '/organisations', { legalName: name, tradeName: name, gstScheme: 'unregistered', ownerName: 'Devi' }, auth)).json['organisation'] as Json)['id'] as string;
+      const branch = (((await call('GET', '/branches', undefined, auth)).json['branches'] as Json[])[0]) as { id: string; invoicePrefix: string };
+      const created = await call('POST', '/terminals', { branchId: branch.id, code: 'K1', name: 'Front' }, auth);
+      const device = { authorization: `Device ${(await call('POST', '/terminals/register', { code: created.json['registrationCode'], devicePublicKey: 'ed25519:test' })).json['deviceToken']}` };
+      const rice = (((await call('POST', '/catalogue/products', { name: `Rice of ${name}`, name_ta: 'அரிசி, "பழைய"', selling_price: 1_000, tax_class: 'NIL' }, auth)).json['variant'] as Json)['id'] as string);
+      await call('POST', '/customers', { id: randomUUID(), name: `=HYPERLINK("${name}")`, phone: '9876543210' }, auth);
+      return { auth, orgId, branch, device, rice };
+    };
+    const [one, two] = [await shopOf(`9${alt}0`, 'Export One'), await shopOf(`9${alt}5`, 'Export Two')];
+    const id = ulid(), billDate = todayInIndia();
+    const totals = billTotals([{ variantId: one.rice, name: 'Rice', nameTa: 'அரிசி', unit: 'PCS', hsnCode: null, qtyMilli: 1000, pricePaise: 100_050, mrpPaise: null, discountPaise: 0, ratePercent: 0, cessPercent: 0 }], false);
+    const body = { id, number: billNumber('S', one.branch.invoicePrefix, 'K1', financialYear(billDate), 1), type: 'S', billDate, createdAt: new Date().toISOString(), recipient: null, payments: [{ mode: 'cash', amountPaise: 100_050 }], shop: { name: 'Export One', nameTa: null, address: 'x', state: 'Tamil Nadu', stateCode: '33', phone: null, taxMode: 'unregistered', gstin: null, fssai: null, hsnDigits: 4 }, ...totals };
+    expect((await call('POST', '/counter/messages', { messages: [{ key: `${id}:BillCreated:1`, type: 'BillCreated', body }] }, one.device)).json['answers']).toMatchObject([{ status: 'applied' }]);
+    const share = await call('POST', `/sales/bills/${((await call('GET', '/sales/bills', undefined, one.auth)).json['bills'] as Json[])[0]['id']}/share`, {}, one.auth);
+    const link = createHash('sha256').update(String(share.json['path']).slice(3)).digest('hex');
+
+    const fetchZip = async (ticket: unknown) => app.inject({ method: 'POST', url: '/api/v1/exports/file', headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: `ticket=${encodeURIComponent(String(ticket))}` });
+    const asked = await call('POST', '/exports', {}, one.auth);
+    expect(asked.status, JSON.stringify(asked.json)).toBe(201);
+    const ticket = asked.json['ticket'];
+    const answer = await fetchZip(ticket);
+    expect([answer.statusCode, answer.headers['content-type'], answer.headers['content-disposition']]).toEqual([200, 'application/zip', expect.stringMatching(/^attachment; filename="Webshopify-One-\d{4}-\d\d-\d\d\.zip"$/)]);
+    const files = unzipped(answer.rawPayload);
+    const table = (name: string) => JSON.parse(files[`json/${name}.json`]) as Json[];
+
+    // Each table of the database that belongs to a shop is in it, or is named with its reason.
+    const owner = new pg.Client({ connectionString: process.env['DATABASE_OWNER_URL'] });
+    await owner.connect();
+    try {
+      const { rows } = await owner.query<{ name: string }>(`SELECT n.nspname || '.' || c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'org_id' WHERE c.relkind IN ('r', 'p') AND n.nspname NOT LIKE 'pg\\_%' ORDER BY 1`);
+      expect(rows.map((r) => r.name)).toEqual([...EXPORTED.map((t) => t.name), ...Object.keys(NOT_EXPORTED)].sort());
+      const secrets = await owner.query<{ s: string }>(`SELECT token_hash AS s FROM core.device_session WHERE org_id = $1 UNION ALL SELECT code_hash FROM core.terminal_registration WHERE org_id = $1 UNION ALL SELECT token_hash FROM core.export_ticket WHERE org_id = $1`, [one.orgId]);
+      expect(secrets.rows.length).toBeGreaterThan(2);
+      const everything = Object.values(files).join('\n');
+      for (const secret of [link, ticket as string, ...secrets.rows.map((r) => r.s)]) expect(everything.includes(secret)).toBe(false);
+      expect(/token_hash|pin_hash|code_hash|password/.test(everything)).toBe(false);
+      expect([everything.includes(two.orgId), everything.includes('Export Two'), everything.includes(two.rice)]).toEqual([false, false, false]);
+    } finally {
+      await owner.end();
+    }
+
+    // Exactly what is there, in both forms, with as many rows as the list says.
+    const manifest = JSON.parse(files['manifest.json']) as { complete: boolean; tables: Array<{ table: string; rows: number }> };
+    expect(manifest.complete).toBe(true);
+    for (const { table: name, rows } of manifest.tables) expect([name, table(name).length]).toEqual([name, rows]);
+    expect(table('sales.bill')).toMatchObject([{ number: body.number, grand_total: 1_000.5, org_id: one.orgId }]);
+    expect(table('sales.bill_line')).toMatchObject([{ name_ta: 'அரிசி', qty: 1 }]);
+    expect(table('crm.customer')).toMatchObject([{ name: '=HYPERLINK("Export One")', phone: '9876543210' }]);
+    expect(files['csv/crm.customer.csv']).toContain(`"'=HYPERLINK(""Export One"")"`);
+    expect(files['csv/catalogue.product.csv'].startsWith('\ufeffid,org_id,')).toBe(true);
+    expect(files['csv/catalogue.product.csv']).toContain('"அரிசி, ""பழைய"""');
+    expect(table('tax.tax_rate').length).toBeGreaterThan(5);
+    expect(JSON.parse(files['json/people.json'])).toMatchObject([{ name: 'Devi', role: 'owner' }]);
+    expect(files['README.txt']).toContain('உங்கள் கடையின்');
+
+    // Once, and only for a while; and only an owner gets a ticket.
+    expect([(await fetchZip(ticket)).statusCode, (await fetchZip('x')).statusCode, (await fetchZip(undefined)).statusCode]).toEqual([404, 404, 404]);
+    expect((await call('GET', '/exports', undefined, one.auth)).json).toMatchObject({ last: [{ by: 'Devi', whole: true }] });
+    const late = (await call('POST', '/exports', {}, one.auth)).json['ticket'];
+    const again = new pg.Client({ connectionString: process.env['DATABASE_OWNER_URL'] });
+    await again.connect();
+    await again.query(`UPDATE core.export_ticket SET requested_at = now() - interval '1 hour', expires_at = now() - interval '1 second' WHERE org_id = $1 AND used_at IS NULL`, [one.orgId]);
+    expect((await fetchZip(late)).statusCode).toBe(404);
+    for (const [i, role] of ['manager', 'accountant'].entries()) {
+      expect((await call('POST', '/users', { name: role, phone: `9${alt}${i + 1}`, role }, one.auth)).status).toBe(201);
+      const theirs = { authorization: `Bearer ${(await signIn(`9${alt}${i + 1}`)).token}`, 'x-org-id': one.orgId };
+      expect([(await call('POST', '/exports', {}, theirs)).status, (await call('GET', '/exports', undefined, theirs)).status], role).toEqual([403, 403]);
+    }
+    expect([(await call('POST', '/exports', {})).status, (await call('POST', '/exports', {}, one.device)).status]).toEqual([401, 403]);
+    // The account has run out: the data is the shop's all the same.
+    await again.query(`UPDATE core.subscription SET period_start = now() - interval '40 days', period_end = now() - interval '20 days', access_until = now() - interval '10 days' WHERE org_id = $1`, [one.orgId]);
+    await again.query(`UPDATE core.entitlement SET effective_to = now() - interval '10 days' WHERE org_id = $1`, [one.orgId]);
+    await again.end();
+    expect((await call('POST', '/customers', { id: randomUUID(), name: 'X' }, one.auth)).json['code']).toBe('ACCOUNT_READ_ONLY');
+    const last = await call('POST', '/exports', {}, one.auth);
+    expect([last.status, (await fetchZip(last.json['ticket'])).statusCode]).toEqual([201, 200]);
   }, 60_000);
 
   it('replaces the PC of a counter by a counter of its own, and takes the bills the old one could not send from its second copy, for whoever may bring them (ADR-028, ISS-078, ISS-081)', async () => {
