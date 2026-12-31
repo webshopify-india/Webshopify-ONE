@@ -4,6 +4,7 @@ import type { AccountView } from './account.types';
 import { ApiError, ApiService } from './api.service';
 import { I18nService } from './i18n.service';
 import { OrgContext } from './org-context';
+import { LostPage } from './lost';
 import { SessionHint } from './session-hint';
 
 export interface SessionUser {
@@ -36,6 +37,7 @@ export class SessionStore {
   private readonly org = inject(OrgContext);
   private readonly i18n = inject(I18nService);
   private readonly hint = inject(SessionHint);
+  private readonly lost = inject(LostPage);
 
   readonly user = signal<SessionUser | null>(null);
   readonly memberships = signal<Membership[]>([]);
@@ -110,12 +112,19 @@ export class SessionStore {
     return this.i18n.lang() === 'ta' && m.tradeNameTa ? m.tradeNameTa : m.tradeName;
   }
 
-  async signOut(): Promise<void> {
+  /** False: the server was not reached, and the person is still signed in. */
+  async signOut(): Promise<boolean> {
     try {
       await this.api.post('/auth/logout');
-    } finally {
-      this.clear();
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 401)) {
+        this.lost.stillSignedIn.set(true);
+        return false;
+      }
     }
+    this.lost.stillSignedIn.set(false);
+    this.clear();
+    return true;
   }
 
   private async savePreferredLanguage(lang: Lang): Promise<void> {

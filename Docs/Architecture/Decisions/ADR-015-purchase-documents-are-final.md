@@ -64,7 +64,7 @@ One row per event; positive raises what the shop owes, negative lowers it. The d
 | --- | --- | --- |
 | A regular GST taxpayer | The taxable value of the line divided by the quantity (tax left out) | The shop takes credit for the tax it paid, so the tax is not a cost |
 | Under the composition scheme | The line total divided by the quantity (tax included) | A composition taxpayer has no input tax credit (`Compliance-Requirements.md` §1.3) |
-| Not registered | The line total divided by the quantity (tax included) | `[UNVERIFIED: only a person registered under GST may take input tax credit (CGST Act 2017, s.16(1)); the official text could not be fetched on 2026-12-30, see Research-Verification-Log RC-072]` |
+| Not registered | The line total divided by the quantity (tax included) | Only a person registered under GST may take input tax credit (CGST Act 2017, s.16(1); RC-072, read 2026-12-31) |
 
 This figure is kept on the purchase line and on the stock ledger row to four decimals, and becomes the item's cost price (two decimals), which is therefore "what it was last bought for".
 

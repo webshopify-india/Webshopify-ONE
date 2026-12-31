@@ -1,4 +1,4 @@
-/** What a shop sold in a month or a quarter, in the tables of FORM GSTR-1 (ADR-038). Amounts are rupees. */
+/** What a shop sold and bought in a month or a quarter, in the tables of FORM GSTR-1 and GSTR-3B (ADR-038, ADR-039). Amounts are rupees. */
 export interface GstSums { taxableValue: number; igst: number; cgst: number; sgst: number; cess: number }
 export interface GstTable extends GstSums { table: 'b2b' | 'b2cl' | 'b2cs' | 'cdnr' | 'cdnur'; /** Documents; for b2cs, lines of the table. */ count: number }
 
@@ -29,6 +29,17 @@ export interface GstReport {
   withoutHsn: number;
   /** Table 13: the numbers used, by series. */
   series: Array<{ credit: boolean; first: string; last: string; count: number; /** Used at the counter and not arrived here. */ missing: number }>;
+  /** From the shop's own books, to compare with what the portal fills in; null for a shop that files none. */
+  summary: {
+    outward: GstSums;
+    untaxed: number;
+    interState: Array<{ stateCode: string; state: string; taxableValue: number; igst: number }>;
+    /** Null: these bills were not made under the registration the shop has now. */
+    credit: GstSums | null;
+    inwardUntaxed: { interState: number; intraState: number };
+  } | null;
+  /** Suppliers' bills by their date, without cancelled ones. */
+  purchases: { count: number; amount: number; returns: { count: number; amount: number }; /** Tax on bills of suppliers whose GSTIN is not known here: no credit. */ taxWithoutGstin: number };
   /** Counters that have not been heard of since the period ended. */
   silent: string[];
   /** Messages of counters that were not taken, whatever their day. */

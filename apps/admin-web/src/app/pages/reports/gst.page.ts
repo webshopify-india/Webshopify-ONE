@@ -8,8 +8,8 @@ import { SessionStore } from '../../core/session.store';
 const thisMonth = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7);
 
 /**
- * GST for the accountant (WSO-062, ADR-038): what was sold in a month or a quarter in the tables of GSTR-1, what is
- * missing from it, and the same as an Excel file with a register of the sales.
+ * GST for the accountant (ADR-038, ADR-039): what was sold and bought in a month or a quarter in the tables of GSTR-1
+ * and GSTR-3B, what is missing from it, and the same as an Excel file with registers of sales and purchases.
  */
 @Component({
   selector: 'ws-gst-page',
@@ -57,14 +57,16 @@ const thisMonth = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolka
         @if (missing(); as n) { <div class="ws-banner ws-banner--error" data-testid="missing">{{ t('gst.missing', { count: n }) }}</div> }
         @if (v.silent.length) { <div class="ws-banner ws-banner--warn">{{ t('gst.silent', { counters: v.silent.join(', ') }) }}</div> }
         @if (v.refused) { <div class="ws-banner ws-banner--error">{{ t('bills.refused', { count: v.refused }) }}</div> }
+        @if (v.purchases.taxWithoutGstin) { <div class="ws-banner ws-banner--warn">{{ t('gst.taxNoGstin', { amount: inr(v.purchases.taxWithoutGstin) }) }}</div> }
         @if (v.withoutHsn) { <div class="ws-banner ws-banner--warn" data-testid="no-hsn">{{ t('gst.withoutHsn', { amount: inr(v.withoutHsn) }) }}</div> }
 
-        @if (!v.bills.count && !v.notes.count) {
+        @if (!v.bills.count && !v.notes.count && !v.purchases.count && !v.purchases.returns.count) {
           <p class="ws-card">{{ t('gst.empty') }}</p>
         } @else {
           <section class="ws-grid" data-testid="sold">
             <article class="ws-card stat"><span class="ws-help">{{ t('gst.sold', { count: v.bills.count }) }}</span><strong class="num">{{ inr(v.bills.amount) }}</strong></article>
             <article class="ws-card stat"><span class="ws-help">{{ t('gst.back', { count: v.notes.count }) }}</span><strong class="num">{{ inr(v.notes.amount) }}</strong></article>
+            <article class="ws-card stat"><span class="ws-help">{{ t('gst.bought', { count: v.purchases.count }) }}</span><strong class="num">{{ inr(v.purchases.amount) }}</strong>@if (v.purchases.returns.count) { <span class="ws-help">{{ t('gst.sentBack', { amount: inr(v.purchases.returns.amount) }) }}</span> }</article>
           </section>
           @if (!v.files) {
             <p class="ws-banner">{{ t('gst.noReturn') }}</p>
@@ -89,6 +91,22 @@ const thisMonth = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolka
                   @for (h of v.hsn; track $index) {
                     <tr><th scope="row" class="num">{{ h.hsnCode ?? '—' }}</th><td>{{ t(h.registered ? 'gst.registered' : 'gst.unregistered') }}</td><td class="is-numeric num">{{ h.ratePercent }}%</td><td class="is-numeric num one-line">{{ h.qty }} {{ h.uqc }}</td><td class="is-numeric num one-line">{{ inr(h.taxableValue) }}</td><td class="is-numeric num one-line">{{ inr(taxOf(h)) }}</td></tr>
                   }
+                </tbody>
+              </table>
+            </div>
+          }
+          @if (v.summary; as s) {
+            <h2>{{ t('gst.summary') }}</h2>
+            <p class="ws-help">{{ t('gst.summaryHelp') }}</p>
+            <div class="ws-table-wrap" tabindex="0" role="region" [attr.aria-label]="t('gst.summary')">
+              <table class="ws-table" data-testid="summary">
+                <thead><tr><th scope="col">{{ t('gst.table') }}</th><th scope="col" class="is-numeric">{{ t('gst.taxable') }}</th><th scope="col" class="is-numeric">IGST</th><th scope="col" class="is-numeric">CGST</th><th scope="col" class="is-numeric">SGST</th>@if (cess()) { <th scope="col" class="is-numeric">{{ t('gst.cess') }}</th> }</tr></thead>
+                <tbody>
+                  <tr data-testid="outward"><th scope="row">{{ t('gst.outward') }}</th>@for (n of figures(s.outward); track $index) { <td class="is-numeric num one-line">{{ inr(n) }}</td> }</tr>
+                  <tr><th scope="row">{{ t('gst.outwardNil') }}</th><td class="is-numeric num one-line">{{ inr(s.untaxed) }}</td><td [attr.colspan]="cess() ? 4 : 3"></td></tr>
+                  @for (p of s.interState; track p.stateCode) { <tr><th scope="row">{{ t('gst.toState', { state: p.state }) }}</th><td class="is-numeric num one-line">{{ inr(p.taxableValue) }}</td><td class="is-numeric num one-line">{{ inr(p.igst) }}</td><td [attr.colspan]="cess() ? 3 : 2"></td></tr> }
+                  @if (s.credit; as c) { <tr data-testid="credit"><th scope="row">{{ t('gst.credit') }}</th>@for (n of figures(c); track $index) { <td class="is-numeric num one-line">{{ inr(n) }}</td> }</tr> }
+                  <tr><th scope="row">{{ t('gst.inwardNil') }}</th><td class="is-numeric num one-line">{{ inr(s.inwardUntaxed.interState + s.inwardUntaxed.intraState) }}</td><td [attr.colspan]="cess() ? 4 : 3"></td></tr>
                 </tbody>
               </table>
             </div>
@@ -132,7 +150,7 @@ export class GstPage {
   protected readonly error = signal('');
   protected readonly exports = computed(() => ['owner', 'accountant'].includes(this.session.selected()?.role ?? ''));
   protected readonly missing = computed(() => this.view()?.series.reduce((n, s) => n + s.missing, 0) ?? 0);
-  protected readonly cess = computed(() => this.view()?.tables.some((r) => r.cess !== 0) ?? false);
+  protected readonly cess = computed(() => { const v = this.view(); return v ? [...v.tables, v.summary?.credit].some((r) => (r?.cess ?? 0) !== 0) : false; });
   private asked = 0;
 
   constructor() { void this.load(); }

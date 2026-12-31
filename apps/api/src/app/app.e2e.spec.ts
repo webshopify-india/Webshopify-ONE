@@ -3454,15 +3454,40 @@ describe.skipIf(!hasDb)('API end to end', () => {
       const withTest = (await read(`month=${month}&test=1`)).json;
       expect([withTest['test'], rows(withTest)['b2cs']]).toEqual([{ documents: 1, included: true }, [1, 300, 0, 27, 27]]);
 
+      // What was bought: tax of a supplier with a GSTIN is credit, less what goes back; a cancelled bill is none, nor one of another month.
+      const from = async (name: string, over: object) => (await call('POST', '/purchases/suppliers', { name, ...over }, auth)).json['id'] as string;
+      const balaji = await from('Balaji', { gstin: '33AABCB1234D1Z9' }), away = await from('Kochi Oils', { gstin: '32AABCK1234D1Z5' }), farmer = await from('Farmer', {});
+      const buy = async (supplierId: string, no: string, variantId: string, qty: number, over: object = {}) => {
+        const made = await call('POST', '/purchases/bills', { branchId: branch.id, supplierId, supplierInvoiceNo: no, billDate: todayInIndia(), lines: [{ variantId, qty, unitCost: 100 }], ...over }, auth);
+        expect(made.status, JSON.stringify(made.json)).toBe(201);
+        return made.json;
+      };
+      const first1 = await buy(balaji, 'B-1', oil, 10);
+      await buy(away, 'K-1', oil, 5);
+      await buy(balaji, 'B-2', rice, 3);
+      await buy(farmer, 'F-1', rice, 2);
+      await buy(balaji, 'OLD', oil, 7, { billDate: addDays(`${month}-01`, -1) });
+      const wrong = await buy(balaji, 'B-3', oil, 50);
+      expect((await call('POST', `/purchases/bills/${wrong['id']}/cancel`, { reason: 'Entered twice' }, auth)).status).toBeLessThan(300);
+      expect((await call('POST', `/purchases/bills/${first1['id']}/returns`, { returnDate: todayInIndia(), reference: 'DN-1', lines: [{ lineId: (first1['lines'] as Json[])[0]['id'], qty: 2 }] }, auth)).status).toBe(201);
+      const third = (await read()).json;
+      expect(third['summary']).toEqual({
+        outward: { taxableValue: 90500, igst: 16254, cgst: 18, sgst: 18, cess: 0 }, untaxed: 295, interState: [{ stateCode: '32', state: 'Kerala', taxableValue: 90000, igst: 16200 }],
+        credit: { taxableValue: 1300, igst: 90, cgst: 72, sgst: 72, cess: 0 }, inwardUntaxed: { interState: 0, intraState: 300 },
+      });
+      expect(third['purchases']).toEqual({ count: 4, amount: 2270, returns: { count: 1, amount: 236 }, taxWithoutGstin: 0 });
+
       // The Excel file: the same figures, and a line for every document.
       const excel = await call('POST', `/reports/gst/excel?month=${month}`, {}, auth);
-      expect([excel.status, excel.json['name']]).toEqual([200, `GST-sales-33AAAAA0000A1Z0-${month}.xlsx`]);
+      expect([excel.status, excel.json['name']]).toEqual([200, `GST-33AAAAA0000A1Z0-${month}.xlsx`]);
       const parts = unzipped(Buffer.from(String(excel.json['base64']), 'base64'));
       const cells = (n: number) => [...parts[`xl/worksheets/sheet${n}.xml`].matchAll(/<row [^>]*>(.*?)<\/row>/g)].map((r) => [...r[1].matchAll(/<c [^>]*>(?:<is><t[^>]*>(.*?)<\/t><\/is>|<v>(.*?)<\/v>)<\/c>/g)].map((c) => c[1] ?? c[2]));
       const names = [...parts['xl/workbook.xml'].matchAll(/<sheet name="([^"]+)"/g)].map((m) => m[1]);
-      expect(names).toEqual(['Summary', 'b2b', 'b2cl', 'b2cs', 'cdnr', 'cdnur', 'exemp', 'hsn(b2b)', 'hsn(b2c)', 'docs', 'Sales register']);
-      expect(cells(2)[2]).toEqual(['32AAAFA1234A1ZN', 'Kochi Traders', expect.stringMatching(/000001$/), todayInIndia().split('-').reverse().join('-'), '354.00', '32-Kerala', 'N', '18', '300.00', '54.00', '0.00', '0.00', '0.00']);
-      const register = cells(11).slice(2);
+      expect(names).toEqual(['Summary', 'GSTR-3B', 'b2b', 'b2cl', 'b2cs', 'cdnr', 'cdnur', 'exemp', 'hsn(b2b)', 'hsn(b2c)', 'docs', 'Sales register', 'Purchase register']);
+      expect(cells(3)[2]).toEqual(['32AAAFA1234A1ZN', 'Kochi Traders', expect.stringMatching(/000001$/), todayInIndia().split('-').reverse().join('-'), '354.00', '32-Kerala', 'N', '18', '300.00', '54.00', '0.00', '0.00', '0.00']);
+      expect(cells(13).slice(2).map((r) => r[r.length - 1])).toEqual(expect.arrayContaining(['1180.00', '590.00', '300.00', '200.00', '-236.00']));
+      expect(cells(2).find((r) => r[0].startsWith('4(A)(5)'))?.slice(1)).toEqual(['1300.00', '90.00', '72.00', '72.00', '0.00']);
+      const register = cells(12).slice(2);
       expect(register).toHaveLength(5);
       expect(register.reduce((n, r) => n + Math.round(Number(r[r.length - 1]) * 100), 0)).toBe(Math.round((second['bills'] as Json)['amount'] as number * 100) - 11_800);
 
@@ -3478,7 +3503,7 @@ describe.skipIf(!hasDb)('API end to end', () => {
       }
       const stranger = { authorization: `Bearer ${(await signIn(`9${alt}5`)).token}` };
       await call('POST', '/organisations', { legalName: 'Other', tradeName: 'Other', gstScheme: 'unregistered', ownerName: 'X' }, stranger);
-      expect((await read(undefined, stranger)).json).toMatchObject({ files: false, gstin: null, bills: { count: 0, amount: 0 }, series: [] });
+      expect((await read(undefined, stranger)).json).toMatchObject({ files: false, gstin: null, bills: { count: 0, amount: 0 }, series: [], summary: null, purchases: { count: 0 } });
       expect([(await call('GET', '/reports/gst')).status, (await read(undefined, device)).status]).toEqual([401, 403]);
     } finally {
       store.close();

@@ -762,8 +762,16 @@ for (const lang of LANGS) {
       await expect(cashierRow).toContainText(t('users.pinSet'));
       await page.screenshot({ path: test.info().outputPath(`07-people-${lang}.png`), fullPage: true });
 
+      // A sign-out that does not reach the server is no sign-out, and is said (ISS-085).
+      await page.route('**/api/v1/auth/logout', (route) => route.abort('connectionreset'), { times: 1 });
+      await page.getByRole('button', { name: t('common.signOut'), exact: true }).click();
+      await expect(page.getByTestId('still-signed-in')).toHaveText(t('lost.stillSignedIn'));
+      await page.reload();
+      await expectPath(page, '/app/users');
+
       // The cashier signs in: dashboard, no People, and the People address sends them home.
       await page.getByRole('button', { name: t('common.signOut'), exact: true }).click();
+      await expectPath(page, '/sign-in');
       await signIn(page, cashierPhone);
       await expectPath(page, '/app');
       await expect(page.locator('.shell__orgname')).toHaveText(shopName(lang));
@@ -830,6 +838,33 @@ for (const lang of LANGS) {
         await page.screenshot({ path: test.info().outputPath(`entry-products-${lang}.png`) });
         await page.getByLabel(t('products.search'), { exact: true }).fill('பருப்பு');
         await expect(page.getByRole('row').filter({ hasText: 'Toor Dal' })).toHaveCount(1);
+      });
+
+      test('a line that is lost on the way leaves no empty page: it is said, and one press opens it (ISS-085)', async ({ page }) => {
+        const once = async (url: string | RegExp) => page.route(url, (route) => route.abort('connectionreset'), { times: 1 });
+        const nav = page.getByRole('link', { name: t('nav.stock'), exact: true });
+        const lost = page.getByTestId('lost');
+        // The first question to the server.
+        await once('**/api/v1/auth/me');
+        await page.goto('/app');
+        await expect(lost).toContainText(t('lost.text'));
+        await lost.getByRole('button', { name: t('lost.again'), exact: true }).click();
+        await expect(nav).toBeVisible();
+        // A part of the program, with the application open: the address wanted is the one that opens.
+        await once(/\.js(\?|$)/);
+        await nav.click();
+        await expect(lost).toBeVisible();
+        await lost.getByRole('button', { name: t('lost.again'), exact: true }).click();
+        await expectPath(page, '/app/stock');
+        await expect(page.getByRole('heading', { level: 1, name: t('nav.stock'), exact: true })).toBeVisible();
+        // The program itself.
+        await once(/\/main[^/]*\.js(\?|$)/);
+        await page.goto('/app');
+        const box = page.locator('#not-loaded');
+        await expect(box).toBeVisible();
+        await page.screenshot({ path: test.info().outputPath(`09-not-loaded-${lang}.png`) });
+        await box.getByRole('button').click();
+        await expect(nav).toBeVisible();
       });
 
       test('the owner records opening stock, wastage and a count; low and negative stock are visible', async ({ page }) => {
@@ -2698,11 +2733,13 @@ for (const lang of LANGS) {
         await page.getByRole('link', { name: t('nav.reports'), exact: true }).click();
         await expect(page.getByRole('heading', { level: 1, name: t('gst.title'), exact: true })).toBeVisible();
         // The bills of a test counter are no bills: nothing is shown until they are asked for.
-        await expect(page.getByText(t('gst.empty'), { exact: true })).toBeVisible();
+        await expect(page.getByTestId('sold')).toContainText(t('gst.sold', { count: 0 }));
+        await expect(page.getByTestId('b2b')).toHaveCount(0);
         await page.getByRole('button', { name: t('gst.testShow'), exact: true }).click();
         await expect(page.getByTestId('b2b')).toHaveText(/₹100\.00.*₹2\.50.*₹2\.50/);
         await expect(page.getByTestId('b2cs')).toHaveText(/₹200\.00.*₹5\.00.*₹5\.00/);
         await expect(page.getByTestId('hsn')).toContainText('0902');
+        await expect(page.getByTestId('outward')).toHaveText(/₹300\.00.*₹7\.50.*₹7\.50/);
         await expect(page.getByTestId('missing')).toBeVisible();
         // What the shop sold before it had a GSTIN is said, and not mixed in.
         await expect(page.getByTestId('outside')).toBeVisible();
@@ -2710,7 +2747,7 @@ for (const lang of LANGS) {
         expect(await page.locator('.ws-table-wrap').evaluateAll((frames) => frames.map((el) => el.scrollWidth - el.clientWidth).filter((px) => px > 1))).toEqual([]);
         await page.screenshot({ path: test.info().outputPath(`50g-gst-${lang}.png`), fullPage: true });
         const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: t('gst.excel'), exact: true }).click()]);
-        expect(file.suggestedFilename()).toBe(`TEST-GST-sales-33AAAAA0000A1Z0-${billDate.slice(0, 7)}.xlsx`);
+        expect(file.suggestedFilename()).toBe(`TEST-GST-33AAAAA0000A1Z0-${billDate.slice(0, 7)}.xlsx`);
         await file.saveAs(test.info().outputPath(`gst-${lang}.xlsx`));
         await page.getByLabel(t('gst.span'), { exact: true }).selectOption('3');
         await expect(page.getByTestId('b2b')).toBeVisible();
