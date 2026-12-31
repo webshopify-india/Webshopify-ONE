@@ -9,7 +9,7 @@ export async function standIn() {
   const cloud = {
     code: 'ABCD2345', secret: 'the-secret-of-this-counter', up: true, known: true, removed: false,
     /** By how many milliseconds the cloud's clock is before the PC's; the PC's is the one that is wrong. */
-    ahead: 0, id: '00000000-0000-4000-8000-000000000001', letter: 'K1', key: generateKeyPairSync('x25519'), counterKey: '', gaps: [] as CounterGap[], clock: 1,
+    ahead: 0, discountPercent: 0, id: '00000000-0000-4000-8000-000000000001', letter: 'K1', key: generateKeyPairSync('x25519'), counterKey: '', gaps: [] as CounterGap[], clock: 1,
     items: new Map<string, { item: CounterItem; changed: number }>(), wrong: [] as string[], versions: [] as string[],
     /** Bills by id, each with how often it came; the answer to the next so many batches is lost on the line. */
     bills: new Map<string, { number: string; times: number; shop: string }>(), lose: 0, refuse: '',
@@ -54,7 +54,7 @@ export async function standIn() {
         return say(200, {
           rescueKey: spkiOf(cloud.key.publicKey),
           hasLast: !sent['lastBill'] || cloud.bills.has(sent['lastBill']),
-          terminalId: cloud.id, branchCode: 'KAN', counterCode: cloud.letter, counterName: 'Front', branchName: 'Karur', gaps: cloud.gaps, now: new Date(Date.now() + cloud.ahead).toISOString(),
+          terminalId: cloud.id, branchCode: 'KAN', counterCode: cloud.letter, counterName: 'Front', branchName: 'Karur', gaps: cloud.gaps, discountPercent: cloud.discountPercent, now: new Date(Date.now() + cloud.ahead).toISOString(),
           shop: { name: 'Kannan Stores', nameTa: 'கண்ணன் ஸ்டோர்ஸ்', address: '4, Car Street, Karur 639001', state: 'Tamil Nadu', stateCode: '33', taxMode: 'regular', gstin: '33AAAAA0000A1Z0', fssai: null },
           rates: [{ taxClassCode: 'GST5', ratePercent: 5, cessPercent: 0, effectiveFrom: '2017-07-01', effectiveTo: null }],
         });

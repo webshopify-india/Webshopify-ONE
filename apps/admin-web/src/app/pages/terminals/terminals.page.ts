@@ -3,6 +3,7 @@ import { apiMessage } from '@webshopify-one/i18n';
 import { ApiError, ApiService } from '../../core/api.service';
 import { BranchStore } from '../../core/branch.store';
 import { I18nService } from '../../core/i18n.service';
+import { SessionStore } from '../../core/session.store';
 
 interface Branch {
   id: string;
@@ -42,6 +43,17 @@ interface Created {
 
       @if (notice(); as n) {
         <div class="ws-banner" [class.ws-banner--error]="n.kind === 'error'" [class.ws-banner--success]="n.kind === 'success'">{{ n.text }}</div>
+      }
+
+      @if (discountShown()) {
+        <form class="ws-card ws-row limit" (submit)="saveDiscount($event)">
+          <div class="ws-field">
+            <label class="ws-label" for="discount">{{ t('terminals.discount') }}</label>
+            <div class="ws-row"><input id="discount" class="ws-input num" inputmode="numeric" maxlength="2" aria-describedby="discount-help" [value]="discount()" (input)="discount.set(value($event))" /> <span>%</span>
+              <button type="submit" class="ws-btn ws-btn--secondary" [disabled]="busy()">{{ t('terminals.discountSave') }}</button></div>
+          </div>
+          <p id="discount-help" class="ws-help">{{ t('terminals.discountHelp') }}</p>
+        </form>
       }
 
       @if (created(); as c) {
@@ -154,6 +166,9 @@ interface Created {
     .code-card__code { font-family: var(--font-mono); font-size: 40px; line-height: 48px; font-weight: 600; letter-spacing: 0.08em; }
     .code-card__help { font-size: 14px; line-height: 20px; color: #a3b0bd; max-width: 560px; }
     .code-card__close { color: var(--ink-inverse); }
+    .limit { align-items: center; }
+    .limit .ws-input { width: 72px; }
+    .limit .ws-help { flex: 1 1 320px; margin: 0; }
     .detail td { background: var(--surface-2); }
     .detail p { margin: 0 0 var(--space-2); max-width: 760px; }
     .empty { text-align: center; color: var(--ink-subtle); padding: var(--space-8) var(--space-4); }
@@ -162,11 +177,15 @@ interface Created {
 export class TerminalsPage implements OnInit {
   protected readonly i18n = inject(I18nService);
   private readonly api = inject(ApiService);
+  private readonly session = inject(SessionStore);
 
   protected readonly branches = signal<Branch[]>([]);
   protected readonly terminals = signal<Terminal[]>([]);
   protected readonly loading = signal(true);
   protected readonly busy = signal(false);
+  /** The owner alone says how much a counter may take off. */
+  protected readonly discountShown = computed(() => this.session.selected()?.role === 'owner');
+  protected readonly discount = signal('');
   protected readonly adding = signal(false);
   protected readonly created = signal<Created | null>(null);
   protected readonly copied = signal(false);
@@ -211,6 +230,7 @@ export class TerminalsPage implements OnInit {
       ]);
       this.branches.set(current.branches);
       this.terminals.set(list);
+      if (this.discountShown()) this.discount.set(String((await this.api.get<Record<string, unknown>>('/settings'))['bills.discount_percent'] ?? 0));
     } catch (error) {
       this.notice.set({ kind: 'error', text: this.messageFor(error) });
     } finally {
@@ -242,6 +262,22 @@ export class TerminalsPage implements OnInit {
     this.reason.set('');
     this.replacing.set(null);
     this.deactivating.set(id);
+  }
+
+  protected async saveDiscount(event: Event): Promise<void> {
+    event.preventDefault();
+    const percent = Number(this.discount());
+    if (!/^\d{1,2}$/.test(this.discount().trim()) || percent > 90) return this.notice.set({ kind: 'error', text: this.t('terminals.discountWrong') });
+    this.busy.set(true);
+    this.notice.set(null);
+    try {
+      await this.api.put('/settings/bills.discount_percent', { value: percent });
+      this.notice.set({ kind: 'success', text: this.t(percent === 0 ? 'terminals.discountNone' : 'terminals.discountSaved', { percent }) });
+    } catch (error) {
+      this.notice.set({ kind: 'error', text: this.messageFor(error) });
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   protected askReplace(id: string): void {

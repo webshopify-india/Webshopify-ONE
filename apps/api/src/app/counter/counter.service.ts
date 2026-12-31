@@ -6,6 +6,7 @@ import { eq, sql } from 'drizzle-orm';
 import { DB } from '../db/db.module';
 import { uuidOf } from './bill-message';
 import { RescueKey } from './rescue-key';
+import { SettingsService } from '../settings/settings.service';
 import type { DeviceContext } from '../tenant/tenant-context';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -30,6 +31,7 @@ export class CounterService {
   constructor(
     @Inject(DB) private readonly handle: DbHandle,
     private readonly rescue: RescueKey,
+    private readonly settings: SettingsService,
   ) {}
 
   async hello(device: DeviceContext, appVersion?: string, lastBill?: string): Promise<CounterHello> {
@@ -65,6 +67,7 @@ export class CounterService {
         terminalId: t.id, branchCode: b.invoicePrefix, counterCode: t.code, counterName: t.name, branchName: b.name,
         shop: { name: org.tradeName, nameTa: org.tradeNameTa, address, state: state ?? '', stateCode: b.stateCode, taxMode: org.gstScheme, gstin: org.gstScheme === 'unregistered' ? null : org.gstin, fssai: b.fssaiNumber },
         gaps,
+        discountPercent: Number(await this.settings.getIn(tx, device.orgId, 'bills.discount_percent')),
         rates: rates.rows.map((r): CounterRate => ({ taxClassCode: r.code, ratePercent: Number(r.rate), cessPercent: Number(r.cess), effectiveFrom: r.from, effectiveTo: r.to })),
         now: new Date().toISOString(),
       };

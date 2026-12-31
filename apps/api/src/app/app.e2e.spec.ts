@@ -2698,6 +2698,12 @@ describe.skipIf(!hasDb)('API end to end', () => {
     expect(await call('PATCH', `/branches/${branch['id']}`, { address: { line1: '4, Car Street', line2: 'Near the temple', city: 'Karur', pincode: '639001' }, fssaiNumber: '10012345678901' }, auth)).toMatchObject({ status: 200 });
     const hello = await call('POST', '/counter/hello', {}, device);
     expect(hello.json).toMatchObject({ gaps: [], shop: { address: '4, Car Street, Near the temple, Karur 639001', fssai: '10012345678901' } });
+    // Discounts: none until the owner allows them, and then no more than that.
+    expect(hello.json['discountPercent']).toBe(0);
+    for (const wrong of [91, -1, 5.5, '10', null]) expect((await call('PUT', '/settings/bills.discount_percent', { value: wrong }, auth)).status, String(wrong)).toBe(400);
+    expect((await call('PUT', '/settings/bills.discount_percent', { value: 15 }, auth)).status).toBe(200);
+    expect((await call('PUT', '/settings/bills.discount_percent', { value: 90 }, device)).status).toBe(403);
+    expect((await call('POST', '/counter/hello', {}, device)).json['discountPercent']).toBe(15);
     // Rates come with their days, the closed ones too: a counter without a line changes over by itself.
     expect((hello.json['rates'] as Json[]).filter((r) => ['GST5', 'GST12'].includes(r['taxClassCode'] as string))).toMatchObject([{ ratePercent: 12, effectiveTo: '2025-09-21' }, { ratePercent: 5, cessPercent: 0, effectiveTo: null }]);
     expect((await call('GET', '/terminals', undefined, auth)).json as unknown as Json[]).toMatchObject([{ appVersion: '1.2.3', lastSyncAt: expect.any(String) }]);

@@ -86,6 +86,21 @@ describe('the store of a counter', () => {
     store.close();
   });
 
+  it('puts a bill aside and takes it back, on the screen or aside and never both, also after it was off', () => {
+    let store = open();
+    store.saveDraft({ lines: [1] });
+    const first = store.hold({ lines: [1] });
+    expect([store.draft(), store.heldCount()]).toEqual([null, 1]);
+    store.saveDraft({ lines: [2] });
+    const second = store.hold({ lines: [2] });
+    store.close();
+    store = open();
+    expect(store.held().map((h) => [h.id, h.draft])).toEqual([[first, { lines: [1] }], [second, { lines: [2] }]]);
+    expect(store.resume(first)).toEqual({ lines: [1] });
+    expect([store.draft(), store.heldCount(), store.resume(first)]).toEqual([{ lines: [1] }, 1, null]);
+    store.close();
+  });
+
   it('gives a bill back as it was, whatever the shop and the catalogue say later', () => {
     let store = open();
     store.putProducts([product(13), product(10)]);

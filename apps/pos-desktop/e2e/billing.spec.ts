@@ -240,17 +240,17 @@ test('a bill that was being made is there again after the counter is cut off, an
   await expect(page.getByTestId('line')).toHaveCount(0);
 });
 
-test('the window reaches the counter by its fifteen questions and nothing else', async () => {
+test('the window reaches the counter by its eighteen questions and nothing else', async () => {
   const page = await start('en');
   const seen = await page.evaluate(async () => {
     const out: Record<string, unknown> = { bridge: Object.keys(window.counter).sort(), node: typeof (window as unknown as { require?: unknown }).require, process: typeof (window as unknown as { process?: unknown }).process };
     const refused = async (work: () => Promise<unknown>) => work().then(() => 'let through', () => 'refused');
     out['web'] = await refused(() => fetch('https://example.com/'));
-    out['price'] = await window.counter.save([{ variantId: 'V0000013', qtyMilli: 1000, pricePaise: 1 } as never], [{ mode: 'cash', amountPaise: 100 }], null);
-    out['lines'] = await refused(() => window.counter.save([{ variantId: 'V0000013', qtyMilli: -1 }], [], null));
-    out['mode'] = await refused(() => window.counter.save([{ variantId: 'V0000013', qtyMilli: 1000 }], [{ mode: 'kadan', amountPaise: 13_400 }], null));
-    out['gone'] = await window.counter.save([{ variantId: 'nothing', qtyMilli: 1000 }], [], null);
-    out['buyer'] = await refused(() => window.counter.save([{ variantId: 'V0000013', qtyMilli: 1000 }], [{ mode: 'cash', amountPaise: 13_400 }], { name: '8901030895494', address: 'x' }));
+    out['price'] = await window.counter.save([{ variantId: 'V0000013', qtyMilli: 1000, pricePaise: 1 } as never], [{ mode: 'cash', amountPaise: 100 }], null, null);
+    out['lines'] = await refused(() => window.counter.save([{ variantId: 'V0000013', qtyMilli: -1 }], [], null, null));
+    out['mode'] = await refused(() => window.counter.save([{ variantId: 'V0000013', qtyMilli: 1000 }], [{ mode: 'kadan', amountPaise: 13_400 }], null, null));
+    out['gone'] = await window.counter.save([{ variantId: 'nothing', qtyMilli: 1000 }], [], null, null);
+    out['buyer'] = await refused(() => window.counter.save([{ variantId: 'V0000013', qtyMilli: 1000 }], [{ mode: 'cash', amountPaise: 13_400 }], { name: '8901030895494', address: 'x' }, null));
     out['outside'] = await refused(() => fetch('app://counter/..%2F..%2F..%2Fpackage.json'));
     // A file is no printer the window may name: it could write anywhere.
     out['file'] = await window.counter.usePrinter({ address: 'file:/tmp/x', paper: 80 });
@@ -259,7 +259,7 @@ test('the window reaches the counter by its fifteen questions and nothing else',
     return out;
   });
   expect(seen).toEqual({
-    bridge: ['copyTo', 'dateIsRight', 'draft', 'join', 'print', 'printTest', 'receipt', 'refresh', 'save', 'scan', 'search', 'setup', 'state', 'testPage', 'usePrinter'], file: false, printer: null, node: 'undefined', process: 'undefined', web: 'refused',
+    bridge: ['copyTo', 'dateIsRight', 'draft', 'held', 'hold', 'join', 'print', 'printTest', 'receipt', 'refresh', 'resume', 'save', 'scan', 'search', 'setup', 'state', 'testPage', 'usePrinter'], file: false, printer: null, node: 'undefined', process: 'undefined', web: 'refused',
     price: { ok: false, problems: ['PAYMENT_TOTAL'] }, lines: 'refused', mode: 'refused', buyer: 'refused', gone: { ok: false, problems: ['ITEM_GONE'] }, outside: 'refused', bills: 0,
   });
 });
@@ -271,6 +271,12 @@ const pay = async (page: Page, ...codes: number[]) => {
   await expect(page.getByTestId('due')).toBeVisible();
   await page.keyboard.press('F10');
   await expect(page.getByTestId('notice')).toContainText('TST1/27/');
+};
+/** The bill on the screen, paid in cash to the paisa. */
+const cash = async (page: Page) => {
+  await page.keyboard.press('F10');
+  await expect(page.getByTestId('due')).toBeVisible();
+  await page.keyboard.press('F10');
 };
 const receipts = (paper: string) => (existsSync(paper) ? readFileSync(paper) : Buffer.alloc(0));
 
@@ -432,6 +438,142 @@ for (const lang of ['ta', 'en'] as const) {
     await expect(page.getByTestId('due')).toBeVisible();
     await page.keyboard.press('F10');
     await expect(notice()).toContainText('ITST1/27/000002');
+  });
+}
+
+for (const lang of ['ta', 'en'] as const) {
+  test(`discounts on an item and on the bill lower value and tax, stay within the limit, and are on the receipt (${lang})`, async () => {
+    const t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, lang, key, params);
+    const paper = path.join(dir, 'paper.bin');
+    const page = await start(lang, `--printer=file:${paper}`);
+    const keys = page.keyboard;
+    const label = page.locator('label[for=field]');
+    const lines = page.getByTestId('line');
+    const notice = page.getByTestId('notice');
+    // Soap at 134.47 with 5%, sugar at 292.90 with 5%... each its own; the first is chosen again.
+    await keys.type(`${code(13)}\n${code(17)}\n`);
+    await expect(lines).toHaveCount(2);
+    await keys.press('ArrowUp');
+    await keys.press('F3');
+    await expect(label).toContainText(t('off.ask', { name: '' }).trim());
+    // Nonsense, a barcode, and more than is allowed.
+    for (const wrong of ['ten', code(14)]) {
+      await keys.type(`${wrong}\n`);
+      await expect(notice).toHaveText(t('off.wrong'));
+      await page.locator('#field').fill('');
+    }
+    await keys.type('10.01%\n');
+    await expect(notice).toHaveText(t('problem.DISCOUNT_LIMIT', { percent: 10 }));
+    await page.locator('#field').fill('');
+    await keys.type('10%\n');
+    await expect(lines.first().getByTestId('off')).toHaveText('−10%');
+    await expect(lines.first()).toContainText(rupees(13_447 - 1_345));
+    await expect(page.getByTestId('off-all')).toContainText(rupees(1_345));
+    // Ten rupees off all of it: shared by what is left.
+    await keys.press('Shift+F3');
+    await expect(label).toHaveText(t('off.askWhole'));
+    await keys.type('10\n');
+    await expect(page.getByTestId('off-all')).toContainText(rupees(2_345));
+    await capture(page, `discount-${lang}`);
+    expect(await pastTheEdge(page)).toEqual([]);
+    // Again: it stands there to be changed. Emptied, it goes; another one comes.
+    await keys.press('Shift+F3');
+    await expect(page.locator('#field')).toHaveValue('10.00');
+    await page.locator('#field').fill('');
+    await keys.press('Enter');
+    await expect(page.getByTestId('off-all')).toContainText(rupees(1_345));
+    await keys.press('Shift+F3');
+    await keys.type('5%\n');
+    const [soap, other] = [13_447 - 1_345, 500 + ((17 * 7919) % 90_000)];
+    const cut = 1_345 + Math.round((soap + other) * 0.05);
+    await expect(page.getByTestId('off-all')).toContainText(rupees(cut));
+    // More of the soap: a part of more is more.
+    await keys.press('ArrowUp');
+    await keys.press('F2');
+    await keys.type('2\n');
+    const all = 2_689 + Math.round((26_894 - 2_689 + other) * 0.05);
+    await expect(page.getByTestId('off-all')).toContainText(rupees(all));
+    await cash(page);
+    const total = Math.round((26_894 + other - all) / 100) * 100;
+    await expect(notice).toContainText('/000001');
+    await expect.poll(() => receipts(paper).length).toBeGreaterThan(0);
+    if (lang === 'en') {
+      const text = readPrinter(receipts(paper), 48).lines.map((l) => l.text).join(' ').replace(/\s+/g, ' ');
+      expect(text).toContain(`Discount given in all ${(all / 100).toFixed(2)}`);
+      expect(text).toContain(`Rs ${(total / 100).toFixed(2)}`);
+    }
+    // Neither discount stays for the next buyer.
+    await keys.type(`${code(13)}\n`);
+    await expect(lines).toContainText(rupees(13_447));
+    await expect(page.getByTestId('off-all')).toHaveCount(0);
+    // The counter itself lets no more through, whatever the window says.
+    const bill = (off: object | null, whole: object | null) => page.evaluate(([o, w]) => window.counter.save([{ variantId: 'V0000013', qtyMilli: 1000, off: o as never }], [{ mode: 'cash', amountPaise: 100 }], null, w as never).catch(() => 'refused'), [off, whole] as const);
+    expect(await bill({ percent: 1_100 }, null)).toEqual({ ok: false, problems: ['DISCOUNT_LIMIT'] });
+    expect(await bill(null, { paise: 5_000 })).toEqual({ ok: false, problems: ['DISCOUNT_LIMIT'] });
+    for (const wrong of [{ percent: -5 }, { paise: 1.5 }, { percent: 5, paise: 5 }, {}]) expect(await bill(wrong, null)).toBe('refused');
+  });
+
+  test(`a bill is put aside for the next buyer and taken back whole, also after the counter was off (${lang})`, async () => {
+    const t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, lang, key, params);
+    let page = await start(lang);
+    const lines = () => page.getByTestId('line');
+    const notice = () => page.getByTestId('notice');
+    await page.keyboard.press('F5');
+    await expect(notice()).toHaveText(t('held.none'));
+    // A buyer's name, a discount: all of it goes aside.
+    await page.keyboard.type(`${code(13)}\n${code(15)}\n`);
+    await expect(lines()).toHaveCount(2);
+    await page.keyboard.press('F4');
+    await page.keyboard.type('Selvi\n');
+    await expect(page.locator('label[for=field]')).toHaveText(t('buyer.address', { state: 'Tamil Nadu' }));
+    await page.keyboard.type('Karur\n');
+    await page.keyboard.press('Shift+F3');
+    await page.keyboard.type('5%\n');
+    await expect(page.getByTestId('off-all')).toBeVisible();
+    const total = (await page.getByTestId('total').textContent()) as string;
+    // The next buyer's scan comes right behind the key: it is on the new bill, and the old one is whole.
+    await page.evaluate((c) => {
+      const f = document.querySelector('#field') as HTMLInputElement;
+      f.dispatchEvent(new KeyboardEvent('keydown', { key: 'F5', bubbles: true, cancelable: true }));
+      f.value = c;
+      f.dispatchEvent(new Event('input', { bubbles: true }));
+      f.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    }, code(14));
+    await expect(lines()).toHaveCount(1);
+    await expect(lines()).toContainText(rupees(500 + ((14 * 7919) % 90_000)));
+    await expect(page.getByTestId('buyer')).toHaveCount(0);
+    await expect(page.getByTestId('off-all')).toHaveCount(0);
+    await page.keyboard.press('F5');
+    await expect(lines()).toHaveCount(0);
+    await expect(notice()).toHaveText(t('held.done'));
+
+    app.process().kill('SIGKILL');
+    await app.close().catch(() => undefined);
+    page = await start(lang);
+    await expect(page.getByRole('button', { name: t('key.held', { count: 2 }) })).toBeEnabled();
+    await page.keyboard.press('F5');
+    const held = page.getByTestId('held');
+    await expect(held).toHaveCount(2);
+    await expect(held.first()).toContainText('Selvi');
+    await expect(held.first()).toContainText(total);
+    await capture(page, `held-${lang}`);
+    expect(await pastTheEdge(page)).toEqual([]);
+    await page.keyboard.press('ArrowDown');
+    await expect(held.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter');
+    await expect(lines()).toHaveCount(2);
+    await expect(page.getByTestId('buyer')).toContainText('Selvi Karur');
+    await expect(page.getByTestId('total')).toHaveText(total);
+    await cash(page);
+    await expect(notice()).toContainText('/000001');
+    // A scan while the list is open is the first item of a new bill.
+    await page.keyboard.press('F5');
+    await expect(held).toHaveCount(1);
+    await page.keyboard.type(`${code(15)}\n`);
+    await expect(lines()).toHaveCount(1);
+    await expect(held).toHaveCount(0);
+    expect(await page.evaluate(() => window.counter.state().then((s) => [s.held, s.waiting]))).toEqual([1, 1]);
   });
 }
 

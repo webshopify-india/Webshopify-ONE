@@ -1972,7 +1972,10 @@ for (const lang of LANGS) {
           await expect(page.getByText(t('expiry.summary.expired'), { exact: true })).toBeVisible();
           await expect(page.getByRole('columnheader', { name: t('expiry.value'), exact: true })).toHaveCount(0);
           await expect(page.locator('main')).not.toContainText('₹');
-          // Nor are a day's takings.
+          // Nor are a day's takings, nor what a counter may take off.
+          await page.goto('/app/terminals');
+          await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('terminals.title'));
+          await expect(page.getByLabel(t('terminals.discount'), { exact: true })).toHaveCount(0);
           await expect(page.getByRole('link', { name: t('nav.bills'), exact: true })).toHaveCount(0);
           await page.getByRole('link', { name: t('nav.labels'), exact: true }).click();
           await expectPath(page, '/app/labels');
@@ -2507,6 +2510,18 @@ for (const lang of LANGS) {
 
         // ---- its PC breaks down: a new one takes its place ----
         await page.getByRole('link', { name: t('nav.terminals'), exact: true }).click();
+        // How much a counter may take off is the owner's to say.
+        const most = page.getByLabel(t('terminals.discount'), { exact: true });
+        await expect(most).toHaveValue('0');
+        await most.fill('95');
+        await page.getByRole('button', { name: t('terminals.discountSave'), exact: true }).click();
+        await expect(page.locator('.ws-banner--error')).toHaveText(t('terminals.discountWrong'));
+        await most.fill('15');
+        await page.getByRole('button', { name: t('terminals.discountSave'), exact: true }).click();
+        await expect(page.locator('.ws-banner--success')).toHaveText(t('terminals.discountSaved', { percent: 15 }));
+        expect((await json<{ discountPercent: number }>(await page.request.post('/api/v1/counter/hello', { ...device, data: {} }))).discountPercent).toBe(15);
+        await page.reload();
+        await expect(most).toHaveValue('15');
         const old = page.getByRole('row').filter({ hasText: 'B1' }).first();
         await old.getByRole('button', { name: t('terminals.replace'), exact: true }).click();
         const before = page.getByTestId('before');

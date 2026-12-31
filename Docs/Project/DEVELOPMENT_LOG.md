@@ -4,6 +4,13 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — Discounts and bills put aside (WSO-054)
+
+- **F3** takes something off an item, **Shift + F3** off the whole bill, as `10%` or as rupees. The taxable value goes down with it, and the receipt shows it.
+- **The owner sets the most** a counter may take off, on the counters' page. Until then there are no discounts.
+- **F5** puts a bill aside for the next buyer and brings it back, with its buyer and discounts, also after a power cut.
+- Not yet: more than the limit with a manager's PIN (ADR-031).
+
 ## 2026-12-31 — An installer for the counter (WSO-053)
 
 - **One file, one double click.** It installs the billing counter for the person signed in to Windows, without an administrator, with links on the desktop and in the start menu. Until it joins a shop it has a hundred made-up goods to try.

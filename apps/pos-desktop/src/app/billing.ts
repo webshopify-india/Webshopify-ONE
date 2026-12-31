@@ -1,18 +1,19 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnInit, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
-import { billTotals, isWords, needsRecipient, oneLine, type BillLineInput, type Payment } from '@webshopify-one/pos/bill';
+import { billTotals, discounted, isWords, needsRecipient, oneLine, tooMuchOff, type Off, type BillLineInput, type Payment } from '@webshopify-one/pos/bill';
 import { formatInr, isLang, posDictionaries, translate, type Lang } from '@webshopify-one/i18n';
 import type { ClockFault } from '../../counter/clock';
-import type { AccountState, Buyer, CounterBridge, Item } from '../../counter/contract';
+import type { AccountState, Buyer, CounterBridge, CounterState, Held, Item, Line } from '../../counter/contract';
 import { drawReceipt } from './draw';
 import { PrinterSetup } from './setup';
 import { ShopSetup } from './shop';
 import { indianTime } from './time';
-import { amountPaise, qtyMilli, qtyText, soldInParts } from './typed';
+import { amountPaise, discountText, discountTyped, qtyMilli, qtyText, soldInParts } from './typed';
 
 interface ShownLine {
   item: Item;
   qtyMilli: number;
+  off: Off | null;
 }
 type Mode = Payment['mode'] & ('cash' | 'upi' | 'card');
 const MODES: ReadonlyArray<{ mode: Mode; key: string }> = [{ mode: 'cash', key: 'F6' }, { mode: 'upi', key: 'F7' }, { mode: 'card', key: 'F8' }];
@@ -58,6 +59,17 @@ export class BillingScreen implements OnInit {
   /** The buyer's name is being asked, or, with the name known, the address. `then` is the payment that waits for it. */
   protected readonly naming = signal<{ name: string | null; then: Mode | null } | null>(null);
   protected readonly state = signal('');
+  /** A discount is being asked: for the line at that place, or for the whole bill. */
+  protected readonly cutting = signal<{ line: number | null } | null>(null);
+  /** The discount on the whole bill. */
+  protected readonly whole = signal<Off | null>(null);
+  protected readonly discountPercent = signal(0);
+  /** Bills put aside, while one is being chosen; and how many there are. */
+  protected readonly aside = signal<Held[] | null>(null);
+  protected readonly asideAt = signal(0);
+  protected readonly held = signal(0);
+  /** Something other than the next item is being asked. */
+  protected readonly special = computed(() => !!this.asking() || !!this.naming() || !!this.cutting() || !!this.aside());
   protected readonly payments = signal<Payment[]>([]);
   protected readonly typed = signal('');
   protected readonly notice = signal<{ kind: 'error' | 'done' | 'info'; text: string; change?: number } | null>(null);
@@ -72,7 +84,8 @@ export class BillingScreen implements OnInit {
   /** Told when the question for a quantity is answered or dropped: scans behind it wait. */
   private answered: (() => void) | null = null;
 
-  protected readonly totals = computed(() => billTotals(this.lines().map(lineOf), this.roundToRupee()));
+  protected readonly totals = computed(() => billTotals(discounted(this.lines().map(lineOf), this.offs(), this.whole()), this.roundToRupee()));
+  protected readonly offPaise = computed(() => this.totals().lines.reduce((n, l) => n + l.discountPaise, 0));
   protected readonly duePaise = computed(() => this.totals().grandPaise - this.payments().reduce((n, p) => n + p.amountPaise, 0));
   /** What goes back to the buyer for the cash typed; null while there is none to give. */
   protected readonly changePaise = computed(() => {
@@ -84,6 +97,9 @@ export class BillingScreen implements OnInit {
     if (asking) return this.t('qty.ask', { unit: this.unit(asking.item), name: this.nameOf(asking.item) });
     const naming = this.naming();
     if (naming) return naming.name === null ? this.t('buyer.name') : this.t('buyer.address', { state: this.state() });
+    const cutting = this.cutting();
+    if (cutting) return cutting.line === null ? this.t('off.askWhole') : this.t('off.ask', { name: this.nameOf(this.lines()[cutting.line].item) });
+    if (this.aside()) return this.t('held.choose');
     return this.paying() ? this.t('tendered') : this.t('findShort');
   });
 
@@ -94,7 +110,7 @@ export class BillingScreen implements OnInit {
     });
     // The field is always ready: whatever was clicked, the next scan lands in it.
     effect(() => {
-      for (const changed of [this.lines, this.paying, this.asking, this.naming, this.notice, this.lang, this.busy, this.field]) changed();
+      for (const changed of [this.lines, this.paying, this.asking, this.naming, this.cutting, this.aside, this.notice, this.lang, this.busy, this.field]) changed();
       untracked(() => queueMicrotask(() => this.focus()));
     });
   }
@@ -106,6 +122,7 @@ export class BillingScreen implements OnInit {
       this.account.set(s.account);
       this.clock.set(s.clock);
       this.waiting.set(s.waiting);
+      this.discountPercent.set(s.discountPercent);
       // Its shop's details came only now: from here on it numbers its bills as that shop's counter.
       if (s.counter !== this.name() && this.lines().length === 0 && !this.busy()) void this.look();
     }, () => undefined), 5_000);
@@ -123,13 +140,26 @@ export class BillingScreen implements OnInit {
     this.state.set(s.state);
     this.account.set(s.account);
     this.clock.set(s.clock);
-    this.buyer.set(s.buyer);
-    if (s.draft.length > 0) {
-      this.lines.set(s.draft);
-      this.at.set(s.draft.length - 1);
-      this.notice.set({ kind: 'info', text: this.t('recovered') });
-    }
+    this.discountPercent.set(s.discountPercent);
+    if (this.show(s)) this.notice.set({ kind: 'info', text: this.t('recovered') });
   }
+
+  /** The bill the counter has: kept while the program was off, or taken back. */
+  private show(s: CounterState): boolean {
+    this.held.set(s.held);
+    this.buyer.set(s.buyer);
+    this.whole.set(s.whole);
+    this.lines.set(s.draft);
+    this.at.set(Math.max(0, s.draft.length - 1));
+    return s.draft.length > 0;
+  }
+
+  private readonly offs = computed(() => this.lines().map((l) => l.off));
+  /** The bill as the counter is told it: items, quantities and discounts, never a price. */
+  private sent(): Line[] {
+    return this.lines().map(({ item, qtyMilli: qty, off }) => ({ variantId: item.variantId, qtyMilli: qty, ...(off ? { off } : {}) }));
+  }
+  protected offText = discountText;
 
   protected t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, this.lang(), key, params);
   protected when = indianTime;
@@ -146,7 +176,7 @@ export class BillingScreen implements OnInit {
   protected qty(line: ShownLine): string {
     return qtyText(line.qtyMilli);
   }
-  protected totalOf = (line: ShownLine) => this.inr(billTotals([lineOf(line)], false).grandPaise);
+  protected totalOf = (line: ShownLine) => this.inr(billTotals(discounted([lineOf(line)], [line.off], null), false).grandPaise);
 
   protected switchLang(): void {
     this.lang.update((l) => (l === 'ta' ? 'en' : 'ta'));
@@ -157,7 +187,7 @@ export class BillingScreen implements OnInit {
   protected type(value: string): void {
     this.typed.set(value);
     if (this.notice()?.kind === 'error') this.notice.set(null);
-    if (this.asking() || this.paying() || this.naming()) return;
+    if (this.special() || this.paying()) return;
     // A name is looked for as it is typed; a barcode only when it is whole.
     const no = ++this.searchNo;
     if (!/\p{L}/u.test(value)) return this.found.set([]);
@@ -177,6 +207,10 @@ export class BillingScreen implements OnInit {
     const asking = this.asking();
     if (asking) return this.answerQty(asking, value);
     if (this.naming()) return this.answerBuyer(value);
+    if (this.cutting()) return this.answerOff(value);
+    // With the list of bills open, Enter alone takes one; a scan is the first item of a new bill.
+    if (this.aside() && !value) return void this.resume();
+    this.aside.set(null);
     if (!value) return;
     this.clearField();
     if (chosen) return this.add(chosen);
@@ -207,7 +241,7 @@ export class BillingScreen implements OnInit {
     if (same >= 0) {
       this.lines.update((all) => all.map((l, i) => (i === same ? { ...l, qtyMilli: l.qtyMilli + 1000 } : l)));
       this.at.set(same);
-    } else this.append({ item, qtyMilli: 1000 });
+    } else this.append({ item, qtyMilli: 1000, off: null });
     this.keep();
   }
 
@@ -215,7 +249,7 @@ export class BillingScreen implements OnInit {
     const qty = qtyMilli(value, asking.item.unit);
     if (qty === null) return this.notice.set({ kind: 'error', text: this.t('qty.wrong', { unit: this.unit(asking.item) }) });
     this.notice.set(null);
-    if (asking.line === null) this.append({ item: asking.item, qtyMilli: qty });
+    if (asking.line === null) this.append({ item: asking.item, qtyMilli: qty, off: null });
     else this.lines.update((all) => all.map((l, i) => (i === asking.line ? { ...l, qtyMilli: qty } : l)));
     this.endAsking();
     this.clearField();
@@ -229,7 +263,7 @@ export class BillingScreen implements OnInit {
 
   /** The bill as it stands goes to the disk: a power cut loses no line. */
   private keep(): void {
-    void this.counter.draft(this.lines().map(({ item, qtyMilli: qty }) => ({ variantId: item.variantId, qtyMilli: qty })), this.buyer()).catch(() => this.stopped());
+    void this.counter.draft(this.sent(), this.buyer(), this.whole()).catch(() => this.stopped());
   }
 
   /** The store did not answer: nothing on this screen can be trusted to be kept. */
@@ -247,20 +281,22 @@ export class BillingScreen implements OnInit {
     if (!this.busy()) act();
   }
 
-  /** What was scanned before the key belongs to the bill. */
-  private afterScans(work: () => void): void {
+  /** What was scanned before the key belongs to the bill; what is scanned after it waits until the work is done. */
+  private afterScans(work: () => void | Promise<void>): void {
     this.queue = this.queue.then(work);
   }
 
   private actionFor(event: KeyboardEvent): (() => void) | null {
-    const idle = !this.asking() && !this.paying() && !this.naming();
+    const idle = !this.special() && !this.paying();
     const mode = MODES.find((m) => m.key === event.key)?.mode;
-    if (mode) return this.lines().length > 0 && !this.asking() && !this.naming() ? () => this.afterScans(() => this.startPaying(mode)) : null;
+    if (mode) return this.lines().length > 0 && !this.special() ? () => this.afterScans(() => this.startPaying(mode)) : null;
     switch (event.key) {
       case 'Enter': return (event.target as HTMLElement).tagName === 'BUTTON' ? null : () => this.enter();
       case 'Escape': return () => this.escape();
       case 'F1': return () => this.back();
       case 'F2': return idle ? () => this.afterScans(() => this.askQty()) : null;
+      case 'F3': return idle ? () => this.afterScans(() => this.askOff(event.shiftKey)) : null;
+      case 'F5': return idle ? () => this.afterScans(() => this.holdOrTake()) : () => undefined;
       case 'F4': return idle ? () => this.afterScans(() => this.askBuyer()) : null;
       case 'F9': return () => void this.printAgain();
       case 'F10': return () => (this.paying() ? void this.pay() : this.afterScans(() => this.startPaying('cash')));
@@ -275,8 +311,10 @@ export class BillingScreen implements OnInit {
 
   private move(by: number): void {
     const within = (n: number, length: number) => Math.max(0, Math.min(length - 1, n));
-    if (this.found().length > 0) this.foundAt.update((n) => within(n + by, this.found().length));
-    else if (!this.paying() && !this.asking() && !this.naming()) this.at.update((n) => within(n + by, this.lines().length));
+    const aside = this.aside();
+    if (aside) this.asideAt.update((n) => within(n + by, aside.length));
+    else if (this.found().length > 0) this.foundAt.update((n) => within(n + by, this.found().length));
+    else if (!this.paying() && !this.special()) this.at.update((n) => within(n + by, this.lines().length));
   }
 
   protected askQty(): void {
@@ -291,7 +329,7 @@ export class BillingScreen implements OnInit {
     this.lines.update((all) => all.filter((_, i) => i !== this.at()));
     this.at.update((n) => Math.max(0, Math.min(n, this.lines().length - 1)));
     // An emptied bill belongs to nobody: the next buyer must not get the name of the last.
-    if (this.lines().length === 0) this.buyer.set(null);
+    if (this.lines().length === 0) this.empty();
     this.keep();
   }
 
@@ -303,7 +341,7 @@ export class BillingScreen implements OnInit {
 
   protected escape(): void {
     // Paying or asking is left first; messages that must not be missed go with an Esc of their own.
-    if (!this.paying() && !this.asking() && !this.naming() && !this.typed()) {
+    if (!this.paying() && !this.special() && !this.typed()) {
       if (this.missed().length > 0) this.missed.set([]);
       else this.unprinted.set([]);
     }
@@ -313,6 +351,8 @@ export class BillingScreen implements OnInit {
   protected back(): void {
     this.endAsking();
     this.naming.set(null);
+    this.cutting.set(null);
+    this.aside.set(null);
     this.paying.set(null);
     this.payments.set([]);
     this.clearField();
@@ -322,7 +362,7 @@ export class BillingScreen implements OnInit {
   // ---- the printer's page and the shop's ----
 
   protected openSetup(what: 'printer' | 'shop'): void {
-    if (this.asking() || this.paying() || this.naming() || this.busy()) return;
+    if (this.special() || this.paying() || this.busy()) return;
     this.clearField();
     this.settingUp.set(what);
   }
@@ -342,7 +382,7 @@ export class BillingScreen implements OnInit {
   // ---- the buyer ----
 
   protected askBuyer(then: Mode | null = null): void {
-    if (this.lines().length === 0 || this.asking() || this.naming()) return;
+    if (this.lines().length === 0 || this.special()) return;
     this.found.set([]);
     this.notice.set(then ? { kind: 'info', text: this.t('problem.RECIPIENT') } : null);
     this.naming.set({ name: null, then });
@@ -374,16 +414,114 @@ export class BillingScreen implements OnInit {
     if (naming.then) this.startPaying(naming.then);
   }
 
+  // ---- discounts ----
+
+  /** What belongs to one bill goes with it: the next buyer gets neither the name nor the discount of the last. */
+  private empty(): void {
+    this.buyer.set(null);
+    this.whole.set(null);
+  }
+
+  private tooMuch(offs: ReadonlyArray<Off | null>, whole: Off | null): boolean {
+    return tooMuchOff(this.lines().map(lineOf), offs, whole, this.discountPercent());
+  }
+
+  protected askOff(whole: boolean): void {
+    if (this.lines().length === 0 || this.special() || this.paying()) return;
+    if (this.discountPercent() === 0) return this.notice.set({ kind: 'info', text: this.t('off.none') });
+    this.found.set([]);
+    this.notice.set(null);
+    const line = whole ? null : this.at();
+    this.cutting.set({ line });
+    const now = line === null ? this.whole() : this.lines()[line].off;
+    this.fill(now ? discountText(now).replace('₹', '') : '');
+    this.field()?.nativeElement.select();
+  }
+
+  /** An emptied field takes the discount away. */
+  private answerOff(value: string): void {
+    const cutting = this.cutting();
+    if (!cutting) return;
+    const off = value === '' ? null : discountTyped(value);
+    if (value !== '' && !off) return this.notice.set({ kind: 'error', text: this.t('off.wrong') });
+    const offs = this.offs().map((o, i) => (i === cutting.line ? off : o));
+    const whole = cutting.line === null ? off : this.whole();
+    if (off && this.tooMuch(offs, whole)) return this.notice.set({ kind: 'error', text: this.t('problem.DISCOUNT_LIMIT', { percent: this.discountPercent() }) });
+    this.notice.set(null);
+    this.whole.set(whole);
+    this.lines.update((all) => all.map((l, i) => ({ ...l, off: offs[i] })));
+    this.cutting.set(null);
+    this.clearField();
+    this.keep();
+  }
+
+  // ---- bills put aside ----
+
+  /** With a bill on the screen: aside with it. Without: which one is to come back? */
+  protected async holdOrTake(): Promise<void> {
+    if (this.special() || this.paying() || this.busy()) return;
+    this.busy.set(true);
+    try {
+      if (this.lines().length > 0) {
+        await this.counter.hold(this.sent(), this.buyer(), this.whole());
+        this.lines.set([]);
+        this.empty();
+        this.at.set(0);
+        this.clearField();
+        this.held.update((n) => n + 1);
+        this.notice.set({ kind: 'info', text: this.t('held.done') });
+        return;
+      }
+      const all = await this.counter.held();
+      this.held.set(all.length);
+      if (all.length === 0) return this.notice.set({ kind: 'info', text: this.t('held.none') });
+      this.clearField();
+      this.notice.set(null);
+      this.asideAt.set(0);
+      this.aside.set(all);
+    } catch {
+      this.stopped();
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** The button does what the key does, after the scans before it. */
+  protected holdKey(): void {
+    this.afterScans(() => this.holdOrTake());
+  }
+
+  protected async resume(at = this.asideAt()): Promise<void> {
+    const chosen = this.aside()?.[at];
+    if (!chosen || this.busy()) return;
+    if (this.lines().length > 0) return this.aside.set(null);
+    this.busy.set(true);
+    try {
+      if (!(await this.counter.resume(chosen.id))) return this.stopped();
+      this.show(await this.counter.state());
+      this.aside.set(null);
+      this.clearField();
+      // Something it held may not be sold any more.
+      this.notice.set(this.lines().length < chosen.lines ? { kind: 'error', text: this.t('held.less', { count: chosen.lines - this.lines().length }) } : null);
+    } catch {
+      this.stopped();
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected whoOf = (h: Held) => (this.lang() === 'ta' && h.who.nameTa ? h.who.nameTa : h.who.name);
+
   // ---- the money ----
 
   protected startPaying(mode: Mode): void {
-    if (this.lines().length === 0 || this.asking() || this.naming()) return;
+    if (this.lines().length === 0 || this.special()) return;
     // What would refuse the bill is said before the money is taken. The counter looks again when it saves.
     const [a, clock] = [this.account(), this.clock()];
-    const stands = a?.removed ? 'REMOVED' : clock && clock.kind !== 'off' ? 'CLOCK' : a?.gaps.length ? 'SHOP_GAPS' : null;
-    if (stands) return this.notice.set({ kind: 'error', text: this.t(`problem.${stands}`) });
+    const stands = a?.removed ? 'REMOVED' : clock && clock.kind !== 'off' ? 'CLOCK' : a?.gaps.length ? 'SHOP_GAPS' : this.tooMuch(this.offs(), this.whole()) ? 'DISCOUNT_LIMIT' : null;
+    if (stands) return this.notice.set({ kind: 'error', text: this.t(`problem.${stands}`, { percent: this.discountPercent() }) });
     // The law asks who buys before the money is taken, not after.
-    if (!this.buyer() && needsRecipient(this.lines().map(lineOf))) return this.askBuyer(mode);
+    if (!this.buyer() && needsRecipient(this.totals().lines)) return this.askBuyer(mode);
     this.paying.set(mode);
     this.found.set([]);
     this.notice.set(null);
@@ -410,14 +548,14 @@ export class BillingScreen implements OnInit {
     }
     this.busy.set(true);
     try {
-      const result = await this.counter.save(this.lines().map(({ item, qtyMilli: qty }) => ({ variantId: item.variantId, qtyMilli: qty })), payments, this.buyer());
+      const result = await this.counter.save(this.sent(), payments, this.buyer(), this.whole());
       if (!result.ok) {
-        const known = ['REMOVED', 'CLOCK', 'SHOP_GAPS', 'ABOVE_MRP', 'ITEM_GONE', 'RECIPIENT', 'PAYMENT_TOTAL'].find((p) => (result.problems as string[]).includes(p));
+        const known = ['REMOVED', 'CLOCK', 'SHOP_GAPS', 'DISCOUNT_LIMIT', 'ABOVE_MRP', 'ITEM_GONE', 'RECIPIENT', 'PAYMENT_TOTAL'].find((p) => (result.problems as string[]).includes(p));
         this.back();
-        return this.notice.set({ kind: 'error', text: this.t(`problem.${known ?? 'other'}`) });
+        return this.notice.set({ kind: 'error', text: this.t(`problem.${known ?? 'other'}`, { percent: this.discountPercent() }) });
       }
       this.lines.set([]);
-      this.buyer.set(null);
+      this.empty();
       this.missed.set([]);
       this.at.set(0);
       this.back();
