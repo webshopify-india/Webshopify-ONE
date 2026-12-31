@@ -16,6 +16,8 @@
 <ws-shop-setup [lang]="lang()" (closed)="closeSetup()" />
 } @else if (settingUp() === 'shift') {
 <ws-shift [lang]="lang()" [billWaits]="lines().length > 0" (closed)="closeSetup()" />
+} @else if (settingUp() === 'returns') {
+<ws-returns [lang]="lang()" [approvers]="approvers()" (closed)="closeSetup()" (given)="gaveBack($event)" />
 } @else if (settingUp()) {
 <ws-printer-setup [lang]="lang()" (closed)="closeSetup()" />
 } @else {
@@ -121,6 +123,7 @@
 
     @if (!lines().length) {
       <button type="button" class="ws-btn ws-btn--secondary drawer" [disabled]="special() || busy()" (click)="openSetup('shift')" data-testid="drawer"><span>{{ shiftSince() ? t('shift.isOpen', { when: when(shiftSince()!) }) : t('shift.isClosed') }}</span> <kbd>F6</kbd></button>
+      <button type="button" class="ws-btn ws-btn--secondary drawer" [disabled]="special() || busy()" (click)="openReturns()" data-testid="returns"><span>{{ t('returns.title') }}</span> <kbd>Shift F9</kbd></button>
     }
     <div class="modes" role="group" [attr.aria-label]="t('key.pay')">
       @for (m of modes; track m.mode) {

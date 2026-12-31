@@ -2,6 +2,7 @@ import type { CounterItem, CounterRate } from '@webshopify-one/contracts';
 import { rateOn } from '@webshopify-one/tax';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { billNumber, billProblems, billTotals, documentProblems, financialYear, type BillLine, type BillLineInput, type BillProblem, type BillTotals, type BillType, type Payment, type Recipient, type Shop } from './bill';
+import { creditOf, returnProblem, type CreditNote, type RefundMode, type ReturnProblem, type ReturnedLine } from './credit';
 import { expectedPaise, type CashMove, type OpenShift, type Person, type ShiftReport } from './shift';
 import { ulid } from './ulid';
 
@@ -61,9 +62,31 @@ export interface BillPeople {
 export type OutboxEvent = { seq: number; key: string } & (
   /** With the shop as the receipt names it: the cloud keeps the shop's own copy of the document. */
   | { type: 'BillCreated'; body: SavedBill & { shop: Shop; shiftId?: string } & BillPeople }
-  /** Goes after the bills of the shift. */
+  | { type: 'CreditNoteCreated'; body: CreditNote & { shop: Shop; shiftId?: string } & BillPeople }
+  /** Goes after the bills and credit notes of the shift. */
   | { type: 'ShiftClosed'; body: ShiftReport }
 );
+
+/** A credit note with the shop as it was that day. */
+export interface KeptCredit extends CreditNote {
+  shop: Shop;
+  printed: number;
+}
+
+export interface NewReturn {
+  billId: string;
+  lines: ReturnedLine[];
+  mode: RefundMode;
+  reason: string;
+  restock: boolean;
+  recipient: Recipient | null;
+}
+
+export class ReturnRefused extends Error {
+  constructor(readonly problem: ReturnProblem) {
+    super(`the goods cannot be taken back: ${problem}`);
+  }
+}
 
 export class BillRefused extends Error {
   constructor(readonly problems: BillProblem[]) {
@@ -116,8 +139,16 @@ CREATE TABLE IF NOT EXISTS cash_move (id INTEGER PRIMARY KEY, shift_id TEXT NOT 
 CREATE TRIGGER IF NOT EXISTS shift_closed BEFORE UPDATE ON shift WHEN OLD.report IS NOT NULL BEGIN SELECT RAISE(ABORT, 'a closed shift is final'); END;
 CREATE TRIGGER IF NOT EXISTS shift_no_delete BEFORE DELETE ON shift BEGIN SELECT RAISE(ABORT, 'a shift is final'); END;
 ${['UPDATE', 'DELETE'].map((what) => `CREATE TRIGGER IF NOT EXISTS cash_move_no_${what.toLowerCase()} BEFORE ${what} ON cash_move BEGIN SELECT RAISE(ABORT, 'money moved stays written'); END;`).join('\n')}
+-- Goods that came back. The bill is not touched; how much of a line came back is the sum of these.
+CREATE TABLE IF NOT EXISTS credit_note (
+  id TEXT PRIMARY KEY, bill_id TEXT NOT NULL REFERENCES bill (id), shop_id INTEGER NOT NULL REFERENCES shop (id), number TEXT NOT NULL UNIQUE, fy TEXT NOT NULL, sequence INTEGER NOT NULL,
+  grand INTEGER NOT NULL CHECK (grand > 0), mode TEXT NOT NULL, shift_id TEXT, body TEXT NOT NULL, UNIQUE (fy, sequence)
+) STRICT;
+CREATE INDEX IF NOT EXISTS credit_note_bill ON credit_note (bill_id);
+CREATE TABLE IF NOT EXISTS credit_line (note_id TEXT NOT NULL REFERENCES credit_note (id), line_no INTEGER NOT NULL, qty_milli INTEGER NOT NULL CHECK (qty_milli > 0), PRIMARY KEY (note_id, line_no)) STRICT, WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS credit_print (note_id TEXT NOT NULL REFERENCES credit_note (id), at TEXT NOT NULL) STRICT;
 -- A saved bill is final: a correction is another document (ADR-004).
-${['shop', 'bill', 'bill_line', 'bill_payment'].flatMap((t) => ['UPDATE', 'DELETE'].map((what) => `CREATE TRIGGER IF NOT EXISTS ${t}_no_${what.toLowerCase()} BEFORE ${what} ON ${t} BEGIN SELECT RAISE(ABORT, 'a saved bill is final'); END;`)).join('\n')}
+${['shop', 'bill', 'bill_line', 'bill_payment', 'credit_note', 'credit_line'].flatMap((t) => ['UPDATE', 'DELETE'].map((what) => `CREATE TRIGGER IF NOT EXISTS ${t}_no_${what.toLowerCase()} BEFORE ${what} ON ${t} BEGIN SELECT RAISE(ABORT, 'a saved bill is final'); END;`)).join('\n')}
 `;
 
 /**
@@ -369,9 +400,64 @@ export class CounterStore {
     };
   }
 
-  /** The printer took the receipt: the next one of this bill is a copy. */
+  /** The printer took the receipt: the next one of this document is a copy. */
   receiptPrinted(id: string, now: Date = new Date()): void {
+    if (this.sql('SELECT 1 FROM credit_note WHERE id = ?').get(id)) return void this.sql('INSERT INTO credit_print VALUES (?, ?)').run(id, now.toISOString());
     this.sql('INSERT INTO receipt_print VALUES (?, ?)').run(id, now.toISOString());
+  }
+
+  // ---- goods that come back ----
+
+  /** Bills of this counter whose number has these letters and figures in it, the latest first; without any, the latest. */
+  findBills(text: string, limit = 8): Array<{ id: string; number: string; createdAt: string; grandPaise: number; buyer: string | null }> {
+    const like = text.toUpperCase().replace(/[^A-Z0-9/]/g, '');
+    if (!like && text.trim()) return [];
+    return this.sql("SELECT id, number, created_at AS createdAt, grand AS grandPaise, recipient ->> 'name' AS buyer FROM bill WHERE instr(number, ?) > 0 ORDER BY rowid DESC LIMIT ?").all(like, limit) as Array<{ id: string; number: string; createdAt: string; grandPaise: number; buyer: string | null }>;
+  }
+
+  /** What came back of a bill until now. */
+  returned(billId: string): ReturnedLine[] {
+    return this.sql('SELECT l.line_no AS lineNo, l.qty_milli AS qtyMilli FROM credit_note n JOIN credit_line l ON l.note_id = n.id WHERE n.bill_id = ?').all(billId) as unknown as ReturnedLine[];
+  }
+
+  /**
+   * Takes goods back: the credit note with its number, what it says and its message to the cloud in one commit. When it
+   * throws, nothing came back and no number was used.
+   */
+  takeBack(r: NewReturn, date: string, now: Date = new Date(), people: BillPeople = {}): CreditNote {
+    return this.transaction(() => {
+      const bill = this.bill(r.billId);
+      if (!bill) throw new ReturnRefused('BILL_GONE');
+      const problem = returnProblem(bill, date, this.terminal.shop.taxMode !== 'unregistered', r.recipient, r.reason);
+      if (problem) throw new ReturnRefused(problem);
+      const totals = creditOf(bill, this.returned(bill.id), r.lines);
+      if (typeof totals === 'string') throw new ReturnRefused(totals);
+      const fy = financialYear(date);
+      const { last } = this.sql("INSERT INTO series VALUES ('C', ?, 1) ON CONFLICT (type, fy) DO UPDATE SET last = last + 1 RETURNING last").get(fy) as { last: number };
+      const id = ulid(now.getTime());
+      const shiftId = this.openShiftId();
+      const note: CreditNote = {
+        id, number: billNumber('C', this.terminal.branch, this.terminal.counter, fy, last), type: 'C', billDate: date, createdAt: now.toISOString(), against: { id: bill.id, number: bill.number, billDate: bill.billDate },
+        mode: r.mode, reason: r.reason, restock: r.restock, recipient: r.recipient, ...totals,
+      };
+      this.sql('INSERT INTO credit_note VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, bill.id, this.shopId, note.number, fy, last, note.grandPaise, note.mode, shiftId, JSON.stringify(note));
+      for (const l of note.lines) this.sql('INSERT INTO credit_line VALUES (?, ?, ?)').run(id, l.lineNo, l.qtyMilli);
+      this.sql("INSERT INTO outbox (key, type, body) VALUES (?, 'CreditNoteCreated', ?)").run(`${id}:CreditNoteCreated:1`, JSON.stringify({ ...note, shop: this.terminal.shop, ...people, ...(shiftId ? { shiftId } : {}) }));
+      return note;
+    });
+  }
+
+  credit(id: string): KeptCredit | null {
+    const n = this.sql('SELECT n.body, s.body AS shop, (SELECT count(*) FROM credit_print p WHERE p.note_id = n.id) AS printed FROM credit_note n JOIN shop s ON s.id = n.shop_id WHERE n.id = ?').get(id) as { body: string; shop: string; printed: number } | undefined;
+    return n ? { ...(JSON.parse(n.body) as CreditNote), shop: JSON.parse(n.shop) as Shop, printed: n.printed } : null;
+  }
+
+  /** What was handed out last, or the one named: a bill or a credit note. */
+  document(id?: string): KeptBill | KeptCredit | null {
+    if (id !== undefined) return this.bill(id) ?? this.credit(id);
+    const last = this.sql('SELECT id FROM credit_note ORDER BY rowid DESC LIMIT 1').get() as { id: string } | undefined;
+    const [bill, note] = [this.bill(), last ? this.credit(last.id) : null];
+    return bill && note ? (note.createdAt >= bill.createdAt ? note : bill) : (bill ?? note);
   }
 
   // ---- shifts ----
@@ -412,9 +498,10 @@ export class CounterStore {
       const { first_count: firstCountPaise } = this.sql('SELECT first_count FROM shift WHERE id = ?').get(open.id) as { first_count: number };
       const { bills, sales } = this.sql('SELECT count(*) AS bills, coalesce(sum(grand), 0) AS sales FROM bill WHERE shift_id = ?').get(open.id) as { bills: number; sales: number };
       const byMode = (this.sql('SELECT p.mode, sum(p.amount) AS amount, sum(p.amount * p.unverified) AS unverified FROM bill b JOIN bill_payment p ON p.bill_id = b.id WHERE b.shift_id = ? GROUP BY p.mode ORDER BY p.mode').all(open.id) as Array<{ mode: Payment['mode']; amount: number; unverified: number }>).map((m) => ({ mode: m.mode, amountPaise: m.amount, unverifiedPaise: m.unverified }));
-      const expected = expectedPaise({ ...open, byMode });
+      const back = this.sql("SELECT count(*) AS returns, coalesce(sum(grand), 0) AS returnsPaise, coalesce(sum(grand) FILTER (WHERE mode = 'cash'), 0) AS cashReturnsPaise FROM credit_note WHERE shift_id = ?").get(open.id) as { returns: number; returnsPaise: number; cashReturnsPaise: number };
+      const expected = expectedPaise({ ...open, byMode, ...back });
       if (countedPaise !== expected && !reason) return { expectedPaise: expected };
-      const report: ShiftReport = { ...open, closedAt: now.toISOString(), closedBy: by, bills, salesPaise: sales, byMode, expectedPaise: expected, countedPaise, firstCountPaise, reason: countedPaise === expected ? null : reason };
+      const report: ShiftReport = { ...open, closedAt: now.toISOString(), closedBy: by, bills, salesPaise: sales, byMode, ...back, expectedPaise: expected, countedPaise, firstCountPaise, reason: countedPaise === expected ? null : reason };
       this.sql('UPDATE shift SET report = ? WHERE id = ?').run(JSON.stringify(report), open.id);
       this.sql("INSERT INTO outbox (key, type, body) VALUES (?, 'ShiftClosed', ?)").run(`${open.id}:ShiftClosed:1`, JSON.stringify(report));
       return { report };
@@ -489,11 +576,15 @@ export class CounterStore {
     };
     const whole = (this.db.prepare('PRAGMA integrity_check').get() as { integrity_check: string }).integrity_check;
     if (whole !== 'ok') out.push(`the file is damaged: ${whole}`);
-    count('series whose bills are not 1, 2, 3 up to the last number', 'SELECT count(*) AS n FROM series s WHERE s.last <> (SELECT count(*) FROM bill b WHERE b.type = s.type AND b.fy = s.fy) OR s.last <> (SELECT max(sequence) FROM bill b WHERE b.type = s.type AND b.fy = s.fy)');
+    count('series whose bills are not 1, 2, 3 up to the last number', "SELECT count(*) AS n FROM series s WHERE s.type <> 'C' AND (s.last <> (SELECT count(*) FROM bill b WHERE b.type = s.type AND b.fy = s.fy) OR s.last <> (SELECT max(sequence) FROM bill b WHERE b.type = s.type AND b.fy = s.fy))");
+    count('credit notes that are not 1, 2, 3 up to the last number', "SELECT count(*) AS n FROM series s WHERE s.type = 'C' AND (s.last <> (SELECT count(*) FROM credit_note c WHERE c.fy = s.fy) OR s.last <> (SELECT max(sequence) FROM credit_note c WHERE c.fy = s.fy))");
+    count('lines of which more came back than was sold', 'SELECT count(*) AS n FROM bill_line b WHERE b.qty_milli < (SELECT coalesce(sum(l.qty_milli), 0) FROM credit_note c JOIN credit_line l ON l.note_id = c.id WHERE c.bill_id = b.bill_id AND l.line_no = b.line_no)');
+    count('bills for which more was given back than was paid', 'SELECT count(*) AS n FROM bill b WHERE b.grand < (SELECT coalesce(sum(c.grand), 0) FROM credit_note c WHERE c.bill_id = b.id)');
+    count('credit notes without their message to the cloud', "SELECT count(*) AS n FROM credit_note c WHERE NOT EXISTS (SELECT 1 FROM outbox o WHERE o.key = c.id || ':CreditNoteCreated:1')");
     count('bills whose lines do not add up', 'SELECT count(*) AS n FROM bill b WHERE b.grand - b.round_off IS NOT (SELECT sum(total) FROM bill_line l WHERE l.bill_id = b.id)');
     count('bills not paid to the paisa', 'SELECT count(*) AS n FROM bill b WHERE b.grand IS NOT (SELECT sum(amount) FROM bill_payment p WHERE p.bill_id = b.id)');
     count('bills without their message to the cloud', "SELECT count(*) AS n FROM bill b WHERE NOT EXISTS (SELECT 1 FROM outbox o WHERE o.key = b.id || ':BillCreated:1')");
-    count('messages without a bill', 'SELECT count(*) AS n FROM outbox o WHERE NOT EXISTS (SELECT 1 FROM bill b WHERE b.id = substr(o.key, 1, 26)) AND NOT EXISTS (SELECT 1 FROM shift s WHERE s.report IS NOT NULL AND s.id = substr(o.key, 1, 26))');
+    count('messages without a bill', 'SELECT count(*) AS n FROM outbox o WHERE NOT EXISTS (SELECT 1 FROM bill b WHERE b.id = substr(o.key, 1, 26)) AND NOT EXISTS (SELECT 1 FROM shift s WHERE s.report IS NOT NULL AND s.id = substr(o.key, 1, 26)) AND NOT EXISTS (SELECT 1 FROM credit_note c WHERE c.id = substr(o.key, 1, 26))');
     count('closed shifts without their message to the cloud', "SELECT count(*) AS n FROM shift s WHERE s.report IS NOT NULL AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.key = s.id || ':ShiftClosed:1')");
     count('bills of a closed shift that its report does not have', "SELECT count(*) AS n FROM shift s WHERE s.report IS NOT NULL AND s.report ->> 'bills' <> (SELECT count(*) FROM bill b WHERE b.shift_id = s.id)");
     return out;

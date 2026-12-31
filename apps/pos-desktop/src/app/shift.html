@@ -55,6 +55,7 @@
           @for (m of r.byMode; track m.mode) {
             <div class="sub"><dt>{{ t(m.mode) }}@if (m.unverifiedPaise) { <small>{{ t('shift.unverified', { amount: inr(m.unverifiedPaise) }) }}</small> }</dt><dd class="num">{{ inr(m.amountPaise) }}</dd></div>
           }
+          @if (r.returns) { <div><dt>{{ t('shift.returns', { count: r.returns }) }}<small>{{ t('shift.cashBack', { amount: inr(r.cashReturnsPaise ?? 0) }) }}</small></dt><dd class="num">−{{ inr(r.returnsPaise ?? 0) }}</dd></div> }
           <div><dt>{{ t('shift.opening') }}</dt><dd class="num">{{ inr(r.openingPaise) }}</dd></div>
           @for (m of r.moves; track $index) { <div class="sub"><dt>{{ m.reason }}</dt><dd class="num">{{ m.amountPaise < 0 ? '−' : '+' }}{{ inr(abs(m.amountPaise)) }}</dd></div> }
           <div><dt>{{ t('shift.expected') }}</dt><dd class="num">{{ inr(r.expectedPaise) }}</dd></div>

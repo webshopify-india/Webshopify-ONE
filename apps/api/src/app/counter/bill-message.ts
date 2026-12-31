@@ -1,3 +1,4 @@
+import type { CreditNote } from '@webshopify-one/pos/credit';
 import { expectedPaise, type ShiftReport } from '@webshopify-one/pos/shift';
 import { isCalendarDay } from '@webshopify-one/inventory';
 import { billNumber, financialYear, type BillLine, type BillTotals, type BillType, type Payment, type Recipient, type Shop } from '@webshopify-one/pos/bill';
@@ -52,6 +53,9 @@ const line = (l: unknown): l is BillLine =>
   whole(l['qtyMilli'], 1) && ['pricePaise', 'discountPaise', 'taxablePaise', 'cgstPaise', 'sgstPaise', 'cessPaise', 'totalPaise'].every((k) => whole(l[k])) && (l['mrpPaise'] === null || whole(l['mrpPaise'])) && percent(l['ratePercent']) && percent(l['cessPercent']);
 const payment = (p: unknown): p is Payment => object(p) && ['cash', 'upi', 'card', 'kadan'].includes(String(p['mode'])) && whole(p['amountPaise'], 1) && (p['tenderedPaise'] === undefined || whole(p['tenderedPaise'], p['amountPaise'] as number));
 
+const isRecipient = (r: unknown): r is Recipient | null => r === null || (object(r) && ['name', 'address', 'state', 'stateCode'].every((k) => text(r[k], 200)));
+const isShop = (shop: unknown): shop is Shop => object(shop) && text(shop['name'], 300) && typeof shop['address'] === 'string' && text(JSON.stringify(shop), 4_000) && !/\\u0000|\\ud[89a-f]/i.test(JSON.stringify(shop));
+
 /** Is it a bill at all? Not whether we like it: the counter has printed it, and the buyer has it in hand. */
 export function isBill(body: unknown): body is SentBill {
   if (!object(body)) return false;
@@ -60,8 +64,7 @@ export function isBill(body: unknown): body is SentBill {
     ULID.test(String(body['id'])) && ['I', 'B', 'M', 'S'].includes(String(body['type'])) && text(body['number'], 16) && isCalendarDay(body['billDate']) && moment(body['createdAt']) &&
     ['taxablePaise', 'cgstPaise', 'sgstPaise', 'cessPaise', 'grandPaise'].every((k) => whole(body[k])) && Number.isSafeInteger(body['roundOffPaise']) &&
     Array.isArray(lines) && lines.length > 0 && lines.length <= 1_000 && lines.every(line) && Array.isArray(payments) && payments.length <= 20 && payments.every(payment) &&
-    (recipient === null || (object(recipient) && ['name', 'address', 'state', 'stateCode'].every((k) => text(recipient[k], 200)))) &&
-    object(shop) && text(shop['name'], 300) && typeof shop['address'] === 'string' && text(JSON.stringify(shop), 4_000) && !/\\u0000|\\ud[89a-f]/i.test(JSON.stringify(shop))
+    isRecipient(recipient) && isShop(shop)
   );
 }
 
@@ -76,7 +79,7 @@ export function addsUp(b: SentBill): boolean {
 }
 
 /** The place of a bill in the series of this very counter; null when its number is of no series here. */
-export function sequenceOf(b: SentBill, branch: string, counter: string): number | null {
+export function sequenceOf(b: Pick<SentBill, 'number' | 'billDate'> & { type: BillType | 'C' }, branch: string, counter: string): number | null {
   const sequence = Number(/\/(\d{6})$/.exec(b.number)?.[1] ?? 0);
   return sequence > 0 && billNumber(b.type, branch, counter, financialYear(b.billDate), sequence) === b.number ? sequence : null;
 }
@@ -86,6 +89,8 @@ export function isShift(body: unknown): body is ShiftReport {
   if (!object(body)) return false;
   const { moves, byMode, reason } = body;
   return (
+    // A counter of before the returns says nothing of them.
+    ['returns', 'returnsPaise', 'cashReturnsPaise'].every((k) => body[k] === undefined || whole(body[k])) && ((body['returns'] as number | undefined) ?? 0) < 1e9 &&
     isUlid(body['id']) && moment(body['openedAt']) && moment(body['closedAt']) && ['openingPaise', 'bills', 'salesPaise', 'countedPaise', 'firstCountPaise'].every((k) => whole(body[k])) && (body['bills'] as number) < 1e9 && signed(body['expectedPaise']) &&
     maybe(reason, 200) && Array.isArray(moves) && moves.length <= 1_000 && moves.every((m) => object(m) && moment(m['at']) && signed(m['amountPaise']) && m['amountPaise'] !== 0 && text(m['reason'], 200)) &&
     Array.isArray(byMode) && byMode.length <= 4 && new Set(byMode.map((m) => (object(m) ? m['mode'] : null))).size === byMode.length && byMode.every((m) => object(m) && ['cash', 'upi', 'card', 'kadan'].includes(String(m['mode'])) && whole(m['amountPaise']) && whole(m['unverifiedPaise']))
@@ -94,3 +99,15 @@ export function isShift(body: unknown): body is ShiftReport {
 
 /** What was there, what came in and what went out make what is expected; and a difference has its reason. */
 export const shiftAddsUp = (s: ShiftReport): boolean => expectedPaise(s) === s.expectedPaise && s.byMode.reduce((n, m) => n + m.amountPaise, 0) === s.salesPaise && (s.countedPaise === s.expectedPaise || s.reason !== null);
+
+/** A credit note as a counter sends it (`CounterStore.takeBack`). What it comes to is worked out again from the bill it is for. */
+export type SentCredit = CreditNote & { shop: Shop; by?: unknown; approvedBy?: unknown; shiftId?: unknown };
+export function isCredit(body: unknown): body is SentCredit {
+  if (!object(body)) return false;
+  const { lines, against } = body;
+  return (
+    isUlid(body['id']) && body['type'] === 'C' && text(body['number'], 16) && isCalendarDay(body['billDate']) && moment(body['createdAt']) && object(against) && isUlid(against['id']) && ['cash', 'upi', 'card'].includes(String(body['mode'])) && text(body['reason'], 200) &&
+    typeof body['restock'] === 'boolean' && ['taxablePaise', 'cgstPaise', 'sgstPaise', 'cessPaise', 'grandPaise'].every((k) => whole(body[k])) && Number.isSafeInteger(body['roundOffPaise']) && isRecipient(body['recipient']) && isShop(body['shop']) &&
+    Array.isArray(lines) && lines.length > 0 && lines.length <= 1_000 && lines.every((l) => line(l) && whole((l as unknown as Record<string, unknown>)['lineNo'], 1))
+  );
+}

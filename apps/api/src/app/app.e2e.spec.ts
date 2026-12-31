@@ -12,8 +12,11 @@ import { addDays, todayInIndia } from '@webshopify-one/inventory';
 import { eq, sql } from 'drizzle-orm';
 import pg from 'pg';
 import { billNumber, billTotals, financialYear, type BillLineInput, type BillType } from '@webshopify-one/pos/bill';
+import { CounterStore, ulid } from '@webshopify-one/pos';
 import { publicKeyFrom, readLine, seal, spkiOf } from '@webshopify-one/pos/rescue';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { Writable } from 'node:stream';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fastifyOptions, installRequestHooks } from './observability/fastify-setup';
@@ -2995,7 +2998,7 @@ describe.skipIf(!hasDb)('API end to end', () => {
     const { day } = await read(`?branchId=${branch.id}`);
     // 5, 3, 11, 1, 1, 1, 1, 1 and 1 pieces at 35.50 (one in a shift), each bill rounded to the rupee.
     const sums = [5, 3, 11, 1, 1, 1, 1, 1, 1].map((n) => Math.round(n * 35.5));
-    expect(day.totals).toEqual({ bills: 9, taxableValue: 25 * 35.5, tax: 0, cess: 0, grandTotal: sums.reduce((a, b) => a + b), byMode: [{ mode: 'cash', amount: sums.reduce((a, b) => a + b), unverified: 0 }] });
+    expect(day.totals).toEqual({ bills: 9, taxableValue: 25 * 35.5, tax: 0, cess: 0, grandTotal: sums.reduce((a, b) => a + b), byMode: [{ mode: 'cash', amount: sums.reduce((a, b) => a + b), unverified: 0 }], returned: { notes: 0, amount: 0, taxableValue: 0, tax: 0, cess: 0 } });
     expect(day.bills).toHaveLength(9);
     expect(day.bills.find((b) => b.number === first.body.number)).toMatchObject({ items: 3, grandTotal: 178, modes: ['cash'], counter: 'K1', buyer: null, test: true });
     expect(day.counters).toMatchObject([{ code: 'K1', name: 'Front' }]);
@@ -3046,6 +3049,88 @@ describe.skipIf(!hasDb)('API end to end', () => {
     expect(await send([first], stranger.device)).toEqual(['refused NUMBER']);
     await call('POST', `/terminals/${shop.terminalId}/deactivate`, { reason: 'PC lost' }, auth);
     expect((await call('POST', '/counter/messages', { messages: [first] }, device)).status).toBe(401);
+  }, 60_000);
+
+  it('takes back goods with a credit note of the counter: the bill stays, the stock returns to its batches, and no figure is believed that the bill does not give (ADR-034, WSO-057, AC-POS-006)', async () => {
+    const alt = String((Number(suffix) + 57) % 100_000_000).padStart(8, '0');
+    const auth = { authorization: `Bearer ${(await signIn(`9${alt}0`)).token}` };
+    const orgId = ((await call('POST', '/organisations', { legalName: 'Return Stores', tradeName: 'Return Stores', gstScheme: 'unregistered', ownerName: 'Devi' }, auth)).json['organisation'] as Json)['id'] as string;
+    const branch = (((await call('GET', '/branches', undefined, auth)).json['branches'] as Json[])[0]) as { id: string; invoicePrefix: string };
+    const created = await call('POST', '/terminals', { branchId: branch.id, code: 'K1', name: 'Front' }, auth);
+    const device = { authorization: `Device ${(await call('POST', '/terminals/register', { code: created.json['registrationCode'], devicePublicKey: 'ed25519:test' })).json['deviceToken']}` };
+    const item = async (body: Json) => (((await call('POST', '/catalogue/products', { tax_class: 'GST5', ...body }, auth)).json['variant'] as Json)['id'] as string);
+    const [milk, rice] = [await item({ name: 'Milk', selling_price: 30.5, track_batches: true }), await item({ name: 'Rice', selling_price: 61.37, unit: 'KG' })];
+    const stock = async (variantId: string, quantity: number, batch?: Json) => expect((await call('POST', '/inventory/adjustments', { branchId: branch.id, variantId, reason: 'opening', quantity, ...(batch ? { batch } : {}) }, auth)).status).toBe(201);
+    await stock(milk, 2, { batchNo: 'SOON', expiryDate: addDays(todayInIndia(), 2) });
+    await stock(milk, 5, { batchNo: 'LATE', expiryDate: addDays(todayInIndia(), 9) });
+    await stock(rice, 10);
+    const onHand = async (variantId: string) => {
+      const view = (await call('GET', `/inventory/batches?variantId=${variantId}&branchId=${branch.id}`, undefined, auth)).json;
+      return [view['onHand'], ...(view['batches'] as Json[]).map((b) => `${b['batchNo']} ${b['onHand']}`)];
+    };
+    const send = async (...messages: unknown[]) => ((await call('POST', '/counter/messages', { messages }, device)).json['answers'] as Array<{ status: string; reason?: string }>).map((a) => (a.reason ? `${a.status} ${a.reason}` : a.status));
+
+    // The counter's own library makes the messages.
+    const room = resolve(__dirname, '../../../../tmp');
+    mkdirSync(room, { recursive: true });
+    const dir = mkdtempSync(join(room, 'api-credit-'));
+    const shop = { name: 'Return Stores', nameTa: null, address: 'x', state: 'Tamil Nadu', stateCode: '33', phone: null, taxMode: 'unregistered' as const, gstin: null, fssai: null, hsnDigits: 4 as const, test: true };
+    const store = new CounterStore(join(dir, 'counter.db'), { branch: branch.invoicePrefix, counter: 'K1', roundToRupee: true, shop });
+    try {
+      const line = (variantId: string, name: string, unit: string, qtyMilli: number, pricePaise: number): BillLineInput => ({ variantId, name, nameTa: null, unit, hsnCode: null, qtyMilli, pricePaise, mrpPaise: null, discountPaise: 0, ratePercent: 0, cessPercent: 0 });
+      const lines = [line(milk, 'Milk', 'PCS', 4_000, 3_050), line(rice, 'Rice', 'KG', 1_255, 6_137)];
+      const { grandPaise } = billTotals(lines, true);
+      const bill = store.commit({ type: 'S', billDate: todayInIndia(), lines, payments: [{ mode: 'cash', amountPaise: grandPaise }] });
+      const other = store.commit({ type: 'S', billDate: todayInIndia(), lines: [line(milk, 'Milk', 'PCS', 1_000, 3_000)], payments: [{ mode: 'cash', amountPaise: 3_000 }] });
+      expect(await send(...store.waiting())).toEqual(['applied', 'applied']);
+      expect([await onHand(milk), (await onHand(rice))[0]]).toEqual([[2, 'LATE 2'], 8.745]);
+      const sofar = store.waiting().length;
+      const back = (billId: string, came: Array<[number, number]>, restock = true) => store.takeBack({ billId, lines: came.map(([lineNo, qtyMilli]) => ({ lineNo, qtyMilli })), mode: 'cash', reason: 'Sour', restock, recipient: null }, todayInIndia(), new Date(), { by: { id: randomUUID(), name: 'Anbu' }, approvedBy: { id: randomUUID(), name: 'Devi' } });
+
+      // Three of four milks, to the batch that expires last first; a part of the rice; then the rest, spoilt.
+      const first = back(bill.id, [[1, 3_000], [2, 400]]);
+      const second = back(bill.id, [[1, 1_000], [2, 855]], false);
+      expect(first.grandPaise + second.grandPaise).toBe(grandPaise);
+      const [one, two] = store.waiting().slice(sofar);
+      // Before the first is here the second is worked out differently, and is refused; so the counter's order matters. A lie of any kind is refused too.
+      const lie = (over: Json, n: number) => { const id = ulid(); return { type: one.type, key: `${id}:CreditNoteCreated:1`, body: { ...one.body, id, number: first.number.replace('000001', String(n).padStart(6, '0')), ...over } }; };
+      const more = first.lines.map((l) => ({ ...l, qtyMilli: l.qtyMilli * 2 }));
+      expect(await send(lie({ grandPaise: first.grandPaise + 100, roundOffPaise: first.roundOffPaise + 100 }, 11), lie({ lines: more }, 12), lie({ against: { ...first.against, id: ulid() } }, 13), lie({ against: { ...first.against, number: other.number } }, 14), lie({ number: 'CXXK1/27/000001' }, 0), lie({ mode: 'kadan' }, 15), lie({ reason: '' }, 16))).toEqual(
+        ['refused SUM', 'refused RETURNED', 'refused BILL', 'refused BILL', 'refused NUMBER', 'refused SHAPE', 'refused SHAPE']);
+      expect((await onHand(milk))[0]).toBe(2);
+      // The answer was lost: the same again, several at the same moment.
+      const together = (await Promise.all(Array.from({ length: 4 }, () => send(one)))).flat();
+      expect(together.sort()).toEqual(['applied', 'duplicate', 'duplicate', 'duplicate']);
+      expect([await onHand(milk), (await onHand(rice))[0]]).toEqual([[5, 'SOON 1', 'LATE 4'], 9.145]);
+      expect(await send(two, two)).toEqual(['applied', 'duplicate']);
+      // The spoilt ones came in and went out again.
+      expect([await onHand(milk), (await onHand(rice))[0]]).toEqual([[5, 'SOON 1', 'LATE 4'], 9.145]);
+      const ledger = (await call('GET', `/inventory/movements?variantId=${milk}&branchId=${branch.id}`, undefined, auth)).json as unknown as Json[];
+      expect(ledger.filter((m) => m['refType'] === 'credit_note').map((m) => [m['reason'], m['batchNo'], m['qtyDelta']]).sort()).toEqual([['return', 'LATE', 2], ['return', 'SOON', 1], ['return', 'SOON', 1], ['wastage', 'SOON', -1]]);
+      // Nothing is left to come back, with another number either.
+      expect(await send(lie({}, 17))).toEqual(['refused RETURNED']);
+
+      // The owner reads it with the day, with the bill, and by its number; the bill is as it was.
+      const day = (await call('GET', '/sales/bills', undefined, auth)).json;
+      expect(day['totals']).toMatchObject({ bills: 2, grandTotal: (grandPaise + 3_000) / 100, returned: { notes: 2, amount: grandPaise / 100 } });
+      expect(day['returns']).toMatchObject([{ number: second.number, restocked: false }, { number: first.number, billNumber: bill.number, reason: 'Sour', by: 'Anbu', approvedBy: 'Devi', lines: [{ name: 'Milk', qty: 3 }, { name: 'Rice', qty: 0.4 }] }]);
+      const found = (await call('GET', `/sales/bills?number=${encodeURIComponent(first.number)}`, undefined, auth)).json;
+      expect([found['bills'], (found['returns'] as Json[]).map((r) => r['number'])]).toEqual([[], [first.number]]);
+      const billId = (day['bills'] as Json[]).find((b) => b['number'] === bill.number)?.['id'];
+      expect((await call('GET', `/sales/bills/${billId}`, undefined, auth)).json).toMatchObject({ grandTotal: grandPaise / 100, returns: [{ number: second.number }, { number: first.number }] });
+      expect((await call('POST', '/counter/hello', { lastBill: second.id }, device)).json['hasLast']).toBe(true);
+
+      const owner = new pg.Client({ connectionString: process.env['DATABASE_OWNER_URL'] });
+      await owner.connect();
+      try {
+        expect((await owner.query(`SELECT count(*)::int AS n FROM core.audit_log WHERE org_id = $1 AND action = 'goods_returned'`, [orgId])).rows).toEqual([{ n: 2 }]);
+      } finally {
+        await owner.end();
+      }
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   }, 60_000);
 
   it('replaces the PC of a counter by a counter of its own, and takes the bills the old one could not send from its second copy, for whoever may bring them (ADR-028, ISS-078, ISS-081)', async () => {

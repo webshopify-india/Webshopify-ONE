@@ -32,7 +32,7 @@ IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in t
 | F-POS-003 | Quantity and weight entry with units and conversions; price-per-kg and per-piece | R1 | P0 | AC-POS-003 |
 | F-POS-004 | Item and bill discounts within permission limits; manager PIN override. Built in WSO-054 and WSO-055 (ADR-031, ADR-032) | R1 | P0 | AC-POS-004 |
 | F-POS-005 | Hold and resume bills. Built in WSO-054 | R1 | P0 | AC-POS-005 |
-| F-POS-006 | Returns and exchanges as credit notes referencing the original bill | R1 | P0 | AC-POS-006 |
+| F-POS-006 | Returns and exchanges as credit notes referencing the original bill. Built in WSO-057 for bills of the same counter (ADR-034) | R1 | P0 | AC-POS-006 |
 | F-POS-007 | Split payments across cash, UPI, card and kadan | R1 | P0 | AC-POS-007 |
 | F-POS-008 | Document types: tax invoice, bill of supply, invoice-cum-bill of supply, cash memo; mandated texts | R1 | P0 | AC-POS-008 |
 | F-POS-009 | Per-terminal, per-type invoice series ≤ 16 characters, financial-year reset, offline allocation | R1 | P0 | AC-POS-009 |

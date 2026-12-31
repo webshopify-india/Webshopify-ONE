@@ -2,7 +2,8 @@ import type { CounterGap, CounterPerson } from '@webshopify-one/contracts';
 import type { ClockFault } from './clock';
 import type { Lang } from '@webshopify-one/i18n';
 import type { ReceiptRow } from '@webshopify-one/pos/receipt-row';
-import type { BillProblem, Off, Payment } from '@webshopify-one/pos/bill';
+import type { BillLine, BillProblem, Off, Payment } from '@webshopify-one/pos/bill';
+import type { RefundMode, ReturnProblem, ReturnedLine } from '@webshopify-one/pos/credit';
 import type { OpenShift, ShiftReport } from '@webshopify-one/pos/shift';
 
 /**
@@ -114,6 +115,35 @@ export interface CounterState {
   shiftRequired: boolean;
 }
 
+export interface FoundBill {
+  id: string;
+  number: string;
+  createdAt: string;
+  grandPaise: number;
+  buyer: string | null;
+}
+/** A saved bill, for goods that come back: its lines as sold, and how much of each came back already. */
+export interface SoldBill extends Omit<FoundBill, 'buyer'> {
+  lines: BillLine[];
+  returned: ReturnedLine[];
+  buyer: Buyer | null;
+  /** A registered shop names the buyer on every credit note. */
+  buyerNeeded: boolean;
+}
+export interface GiveBack {
+  billId: string;
+  lines: ReturnedLine[];
+  mode: RefundMode;
+  reason: string;
+  restock: boolean;
+  buyer: Buyer | null;
+}
+/** `PIN`: the approver's PIN was not right. `APPROVER`: a manager has to allow it and none was named. */
+export type GiveBackResult =
+  | { ok: true; id: string; number: string; grandPaise: number }
+  | { ok: false; problem: ReturnProblem | 'LOCKED' | 'CLOCK' | 'REMOVED' | 'SHOP_GAPS' | 'NO_SHIFT' | 'NOT_SAVED' | 'APPROVER' }
+  | { ok: false; problem: 'PIN'; pin: PinResult };
+
 /** What the page may know. What the drawer should hold is told only after it was counted. */
 export interface ShiftView {
   open: OpenShift | null;
@@ -165,7 +195,12 @@ export interface CounterBridge {
   moveCash(amountPaise: number, reason: string): Promise<ShiftResult>;
   /** What was counted. A count that differs is refused once, with what was expected, and taken with a reason. */
   closeShift(countedPaise: number, reason: string | null): Promise<ShiftResult>;
-  /** The receipt of a bill, of the last one if none is named; null when there is none. */
+  /** This counter's bills by their number, or a part of it; the latest ones for an empty text. */
+  findBills(text: string): Promise<FoundBill[]>;
+  soldBill(id: string): Promise<SoldBill | null>;
+  /** Take goods back. Where the shop has managers, one of them allows it. */
+  giveBack(request: GiveBack, approver: { id: string; pin: string } | null): Promise<GiveBackResult>;
+  /** The receipt of a bill or a credit note, of the last one if none is named; null when there is none. */
   receipt(billId: string | null, lang: Lang): Promise<ReceiptJob | null>;
   /** Send it: in the printer's own letters, or the picture the window drew. False: it did not go. */
   print(billId: string, lang: Lang, picture: Uint8Array | null): Promise<boolean>;
@@ -191,4 +226,4 @@ declare global {
   }
 }
 
-export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save', 'receipt', 'print', 'setup', 'usePrinter', 'testPage', 'printTest', 'join', 'refresh', 'copyTo', 'dateIsRight', 'hold', 'held', 'resume', 'unlock', 'lock', 'approve', 'shift', 'openShift', 'moveCash', 'closeShift'] as const satisfies ReadonlyArray<keyof CounterBridge>;
+export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save', 'receipt', 'print', 'setup', 'usePrinter', 'testPage', 'printTest', 'join', 'refresh', 'copyTo', 'dateIsRight', 'hold', 'held', 'resume', 'unlock', 'lock', 'approve', 'shift', 'openShift', 'moveCash', 'closeShift', 'findBills', 'soldBill', 'giveBack'] as const satisfies ReadonlyArray<keyof CounterBridge>;

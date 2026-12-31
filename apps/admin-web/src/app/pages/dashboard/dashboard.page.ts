@@ -27,7 +27,7 @@ const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hourC
           <span class="stat__label">{{ t('dashboard.todaySales') }}</span>
           @if (today(); as d) {
             <span class="stat__value num" data-testid="today">{{ inr(d.takings) }}</span>
-            <span class="stat__note">{{ t(d.bills === 1 ? 'bills.countOne' : 'bills.count', { count: d.bills }) }} · <a routerLink="/app/bills">{{ t('nav.bills') }}</a></span>
+            <span class="stat__note">{{ t(d.bills === 1 ? 'bills.countOne' : 'bills.count', { count: d.bills }) }} · <a routerLink="/app/bills">{{ t('nav.bills') }}</a>@if (d.returned) { <br />{{ t('credits.returned', { amount: inr(d.returned), left: inr(d.takings - d.returned) }) }} }</span>
           } @else {
             <span class="stat__value num">—</span>
             <span class="stat__note">{{ t('dashboard.afterBilling') }}</span>
@@ -131,7 +131,7 @@ export class DashboardPage {
   /** Transfers sent to this branch that nobody has received yet. */
   protected readonly incoming = signal(0);
   /** Today's bills and closed shifts, for those who may see a day's takings; null for others, and until there is one. */
-  protected readonly today = signal<{ takings: number; bills: number; shifts: ShiftRow[] } | null>(null);
+  protected readonly today = signal<{ takings: number; bills: number; returned: number; shifts: ShiftRow[] } | null>(null);
   protected inr = (amount: number) => formatInr(amount);
   protected diff = (s: ShiftRow) => Math.abs(s.counted - s.expected);
   protected time = (iso: string) => clock.format(new Date(iso));
@@ -151,7 +151,7 @@ export class DashboardPage {
     if (!['owner', 'manager', 'accountant'].includes(this.session.selected()?.role ?? '')) return;
     try {
       const [{ totals }, { shifts }] = await Promise.all([this.api.get<SalesDay>(`/sales/bills${of}`), this.api.get<ShiftsDay>(`/sales/shifts${of}`)]);
-      if (totals && (totals.bills > 0 || shifts.length > 0)) this.today.set({ takings: totals.grandTotal, bills: totals.bills, shifts });
+      if (totals && (totals.bills > 0 || totals.returned.notes > 0 || shifts.length > 0)) this.today.set({ takings: totals.grandTotal, bills: totals.bills, returned: totals.returned.amount, shifts });
     } catch {
       this.today.set(null);
     }

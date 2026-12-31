@@ -623,6 +623,140 @@ for (const lang of ['ta', 'en'] as const) {
   });
 }
 
+for (const lang of ['ta', 'en'] as const) {
+  test(`goods come back: found by the bill's number, allowed by a manager, paid from the drawer, printed, and never twice (${lang})`, async () => {
+    test.slow();
+    const t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, lang, key, params);
+    const cloud = await standIn();
+    const picture = (page: Page, name: string) => (process.env['CI'] ? Promise.resolve() : page.screenshot({ path: path.join(root, `dist/.playwright/pos-${name}-${lang}.png`) }).then(() => undefined));
+    try {
+      cloud.put(1, { pricePaise: 10_050 });
+      cloud.put(2, { unit: 'KG', pricePaise: 6_137 });
+      let page = await start(lang, cloud.address);
+      const keys = page.keyboard;
+      await keys.press('F11');
+      await expect(page.locator('#code')).toBeFocused();
+      await keys.type('ABCD2345\n');
+      await expect(page.getByTestId('account')).toContainText('Kannan Stores');
+      await keys.press('Escape');
+      await expect(page.locator('#field')).toBeFocused();
+      // Two packets and 1.255 kg: 201.00 and 77.02, together 278.
+      await keys.type('771\n771\n');
+      await expect(page.getByTestId('line')).toContainText('₹201.00');
+      await keys.type('772\n');
+      await expect(page.locator('label[for=field]')).toContainText(t('unit.KG'));
+      await keys.type('1.255\n');
+      await expect(page.getByTestId('total')).toHaveText('₹278.00');
+      // With a bill on the screen goods do not come back.
+      await keys.press('Shift+F9');
+      await expect(page.getByTestId('notice')).toHaveText(t('returns.first'));
+      await pay(page);
+      await expect(page.getByTestId('notice')).toContainText('000001');
+      await keys.press('F6');
+      await expect(page.locator('#opening')).toBeFocused();
+      await keys.type('500\n');
+      await expect(page.getByTestId('told')).toHaveText(t('shift.opened'));
+      await keys.press('Escape');
+      await expect(page.locator('#field')).toBeFocused();
+
+      await keys.press('Shift+F9');
+      const find = page.locator('#find-bill');
+      const told = page.getByTestId('told');
+      await expect(find).toBeFocused();
+      await keys.type('999\n');
+      await expect(told).toHaveText(t('returns.notFound'));
+      await find.fill('000001');
+      await expect(page.getByTestId('found-bill')).toHaveCount(1);
+      await keys.press('Enter');
+      const came = page.locator('.came');
+      await expect(came).toHaveCount(2);
+      await expect(came.first()).toBeFocused();
+      // Nothing, too much, no reason, no buyer: each is said, and the field that lacks it waits.
+      await keys.press('Enter');
+      await expect(told).toHaveText(t('returns.NOTHING'));
+      await came.first().fill('3');
+      await keys.press('Enter');
+      await expect(told).toHaveText(t('returns.QTY'));
+      await expect(came.first()).toBeFocused();
+      await came.first().fill('1');
+      await came.nth(1).fill('0.4');
+      await expect(page.getByTestId('give')).toHaveText('₹125.00');
+      await keys.press('Enter');
+      await expect(told).toHaveText(t('returns.REASON'));
+      await expect(page.locator('#why')).toBeFocused();
+      await keys.type('Packet torn\n');
+      await expect(told).toHaveText(t('returns.RECIPIENT'));
+      await expect(page.locator('#who')).toBeFocused();
+      await page.locator('#who').fill('Selvi');
+      await page.locator('#who-address').fill('4, Car Street, Karur');
+      await picture(page, 'returns');
+      expect(await pastTheEdge(page)).toEqual([]);
+      await page.locator('#who-address').press('Enter');
+      await expect(page.getByTestId('notice')).toContainText('CKANK1/');
+      await expect(page.getByTestId('notice')).toContainText('₹125.00');
+      await expect.poll(() => cloud.credits.length, { timeout: 20_000 }).toBe(1);
+      expect(cloud.credits[0]).toMatchObject({ grandPaise: 12_500, mode: 'cash', restock: true, reason: 'Packet torn' });
+      if (lang === 'en') await expect.poll(() => readPrinter(readFileSync(paper()), 48).lines.map((l) => l.text).join(' ').replace(/\s+/g, ' ')).toMatch(/CREDIT NOTE.*For bill: IKANK1\/27\/000001.*Given back: Cash 125\.00.*Reason: Packet torn/);
+
+      // From now on a manager has to allow it.
+      cloud.people = [{ id: 'a', name: 'Anbu', role: 'cashier', pin: hashOf('4821') }, { id: 'b', name: 'Bala', role: 'manager', pin: hashOf('730915') }];
+      await expect(page.locator('#pin')).toBeFocused({ timeout: 20_000 });
+      await keys.type('4821\n');
+      await expect(page.getByTestId('who')).toContainText('Anbu');
+      const rest = { billId: '', lines: [{ lineNo: 1, qtyMilli: 1_000 }, { lineNo: 2, qtyMilli: 855 }], mode: 'cash' as const, reason: 'Sour', restock: false, buyer: { name: 'Selvi', address: 'Karur' } };
+      const ask = (over: object, approver: { id: string; pin: string } | null) => page.evaluate(async ([r, who]) => window.counter.giveBack({ ...(r as typeof rest), billId: (await window.counter.findBills('000001'))[0].id }, who as never), [{ ...rest, ...over }, approver] as const);
+      expect([await ask({}, null), await ask({}, { id: 'a', pin: '4821' }), await ask({}, { id: 'b', pin: '1111' }), await ask({ lines: [{ lineNo: 1, qtyMilli: 1_001 }] }, { id: 'b', pin: '730915' })]).toMatchObject([{ problem: 'APPROVER' }, { problem: 'APPROVER' }, { problem: 'PIN', pin: { answer: 'wrong' } }, { problem: 'QTY' }]);
+      await page.locator('#field').focus();
+      await keys.press('Shift+F9');
+      await expect(find).toBeFocused();
+      await expect(page.getByTestId('found-bill')).toHaveCount(1);
+      await keys.press('Enter');
+      await expect(page.getByTestId('sold').first()).toContainText(t('returns.was', { qty: 1 }));
+      await page.getByRole('button', { name: t('returns.all'), exact: true }).click();
+      await expect(came.first()).toHaveValue('1');
+      await expect(came.nth(1)).toHaveValue('0.855');
+      await expect(page.locator('#why')).toBeFocused();
+      await keys.type('Sour');
+      await page.getByRole('checkbox').uncheck();
+      await page.locator('#who').fill('Selvi');
+      await page.locator('#who-address').fill('Karur');
+      await page.locator('#who-address').press('Enter');
+      await expect(page.locator('#pin')).toBeFocused();
+      await expect(page.getByTestId('person')).toHaveCount(1);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('returns.allow', { amount: '₹153.00' }));
+      await keys.type('4821\n');
+      await expect(page.getByTestId('pin-told')).toHaveText(t('pin.wrong'));
+      await keys.type('730915\n');
+      await expect(page.getByTestId('notice')).toContainText('₹153.00');
+      await expect.poll(() => cloud.credits.length, { timeout: 20_000 }).toBe(2);
+      expect(cloud.credits[1]).toMatchObject({ grandPaise: 15_300, restock: false, by: { name: 'Anbu' }, approvedBy: { name: 'Bala' } });
+      // All of it came back: 125 and 153 are the 278 of the bill, and nothing is left.
+      await expect(page.locator('#field')).toBeFocused();
+      await keys.press('Shift+F9');
+      await expect(page.getByTestId('found-bill')).toHaveCount(1);
+      await keys.press('Enter');
+      await expect(page.getByTestId('sold')).toHaveCount(2);
+      for (const i of [0, 1]) await expect(came.nth(i)).toBeDisabled();
+      await keys.press('Escape');
+      await expect(find).toBeFocused();
+      await keys.press('Escape');
+      // The drawer has that much less.
+      await expect(page.locator('#field')).toBeFocused();
+      await keys.press('F6');
+      await page.locator('#counted').fill('222');
+      await page.locator('#counted').press('Enter');
+      await expect(page.getByTestId('report')).toContainText(t('shift.right'));
+      await expect(page.getByTestId('report')).toContainText(t('shift.returns', { count: 2 }));
+      expect(await pastTheEdge(page)).toEqual([]);
+      await app.close();
+      page = await start(lang, cloud.address);
+      expect(await page.evaluate(() => window.counter.state().then((s) => s.waiting))).toBe(0);
+    } finally {
+      await cloud.stop();
+    }
+  });
+}
+
 const api = process.env['WSO_API'];
 test('the same with the real cloud: a shop is made, its counter joins, and a changed price arrives', async () => {
   test.skip(!api, 'no API here');

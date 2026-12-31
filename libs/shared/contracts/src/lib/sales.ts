@@ -18,10 +18,31 @@ export interface SaleRow {
   test: boolean;
 }
 
+/** A credit note: goods that came back (ADR-034). */
+export interface CreditRow {
+  id: string;
+  number: string;
+  madeAt: string;
+  counter: string;
+  billId: string;
+  billNumber: string;
+  amount: number;
+  mode: Exclude<PayMode, 'kadan'>;
+  reason: string;
+  /** False: the goods could not be sold again. */
+  restocked: boolean;
+  by: string | null;
+  approvedBy: string | null;
+  buyer: string | null;
+  lines: Array<{ name: string; nameTa: string | null; unit: string; qty: number; lineTotal: number }>;
+}
+
 export interface SalesDay {
   day: string;
   /** Null for a search by number, which is of no one day. */
-  totals: { bills: number; taxableValue: number; tax: number; cess: number; grandTotal: number; byMode: Array<{ mode: PayMode; amount: number; unverified: number }> } | null;
+  totals: { bills: number; taxableValue: number; tax: number; cess: number; grandTotal: number; byMode: Array<{ mode: PayMode; amount: number; unverified: number }>; /** Given back that day, and not taken off the other figures. */ returned: { notes: number; amount: number; taxableValue: number; tax: number; cess: number } } | null;
+  /** Credit notes of the day, or those that bear the number, the latest first. */
+  returns: CreditRow[];
   bills: SaleRow[];
   /** Ask again with this for older ones; null when these are all. */
   before: string | null;
@@ -44,6 +65,8 @@ export interface Sale extends Omit<SaleRow, 'buyer' | 'items' | 'modes'> {
   roundOff: number;
   shop: { name: string; nameTa: string | null; address: string; state: string; stateCode: string; gstin: string | null };
   recipient: { name: string; address: string; state: string; stateCode: string } | null;
+  /** What came back of it. */
+  returns: CreditRow[];
   lines: Array<{ lineNo: number; name: string; nameTa: string | null; unit: string; hsnCode: string | null; qty: number; unitPrice: number; mrp: number | null; discount: number; taxRatePercent: number; cessPercent: number; taxableValue: number; lineTotal: number }>;
   payments: Array<{ mode: PayMode; amount: number; tendered: number | null; unverified: boolean }>;
 }
@@ -75,6 +98,9 @@ export interface ShiftRow {
   byMode: Array<{ mode: PayMode; amount: number; unverified: number }>;
   opening: number;
   cashSales: number;
+  returns: number;
+  returnsTotal: number;
+  cashReturns: number;
   expected: number;
   counted: number;
   /** What was counted before the counter said what it expected. */

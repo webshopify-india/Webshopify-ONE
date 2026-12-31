@@ -4,12 +4,13 @@ import type { Sale } from '@webshopify-one/contracts';
 import { formatInr } from '@webshopify-one/i18n';
 import { ApiError, ApiService } from '../../core/api.service';
 import { BranchLineComponent } from '../../core/branch-line.component';
+import { CreditsComponent } from './credits.component';
 import { I18nService } from '../../core/i18n.service';
 
 /** One bill as it was printed at the counter (ADR-027): with the names, prices and the shop's address of that day. Nothing here can change it. */
 @Component({
   selector: 'ws-bill-page',
-  imports: [RouterLink, BranchLineComponent],
+  imports: [RouterLink, BranchLineComponent, CreditsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ws-page">
@@ -69,6 +70,7 @@ import { I18nService } from '../../core/i18n.service';
             @if (p.tendered !== null && p.tendered > p.amount) { <div class="ws-help"><dt>{{ t('bills.change') }}</dt><dd class="num">{{ inr(p.tendered - p.amount) }}</dd></div> }
           }
         </dl>
+        @if (b.returns.length) { <ws-credits [credits]="b.returns" [withBill]="false" /> }
         <p class="ws-help">{{ t('bills.final') }} {{ t('bills.arrived', { when: when(b.receivedAt) }) }}</p>
       }
     </div>

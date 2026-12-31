@@ -211,6 +211,8 @@ if (flag('database')) {
         'sales.counter_message',
         'sales.shift',
         'sales.cash_move',
+        'sales.credit_note',
+        'sales.credit_line',
       ];
       const NEVER_DELETED = ['purchase.supplier', 'inventory.batch', 'inventory.batch_stock', 'core.branch', 'inventory.transfer', 'inventory.transfer_line', 'catalogue.barcode_scheme'];
 

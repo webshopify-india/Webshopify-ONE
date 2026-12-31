@@ -1,3 +1,4 @@
+import type { CreditNote } from './credit';
 import type { ShiftReport } from './shift';
 import type { CounterStore, OutboxEvent } from './store';
 
@@ -45,6 +46,7 @@ export async function push(store: CounterStore, send: Send, batch = 500, letters
 export class ReferenceCloud {
   readonly bills = new Map<string, Extract<OutboxEvent, { type: 'BillCreated' }>['body']>();
   readonly shifts = new Map<string, ShiftReport>();
+  readonly credits = new Map<string, CreditNote>();
   private readonly seen = new Map<string, Answer>();
   private readonly numbers = new Map<string, string>();
 
@@ -52,9 +54,10 @@ export class ReferenceCloud {
     return events.map((e) => {
       const before = this.seen.get(e.key);
       if (before) return before.status === 'refused' ? before : { key: e.key, status: 'duplicate' };
-      if (e.type === 'ShiftClosed') {
+      if (e.type !== 'BillCreated') {
         const taken: Answer = { key: e.key, status: 'applied' };
-        this.shifts.set(e.body.id, e.body);
+        if (e.type === 'ShiftClosed') this.shifts.set(e.body.id, e.body);
+        else this.credits.set(e.body.id, e.body);
         this.seen.set(e.key, taken);
         return taken;
       }

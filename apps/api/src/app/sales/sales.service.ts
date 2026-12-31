@@ -1,6 +1,6 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import type { PayMode, Sale, SaleRow, SalesDay, ShiftRow, ShiftsDay } from '@webshopify-one/contracts';
-import { withTenant, type DbHandle, type TenantContext } from '@webshopify-one/core';
+import type { CreditRow, PayMode, Sale, SaleRow, SalesDay, ShiftRow, ShiftsDay } from '@webshopify-one/contracts';
+import { withTenant, type DbHandle, type TenantContext, type Tx } from '@webshopify-one/core';
 import { isCalendarDay, todayInIndia } from '@webshopify-one/inventory';
 import { sql, type SQL } from 'drizzle-orm';
 import { PermissionsService } from '../auth/permissions.service';
@@ -55,7 +55,9 @@ export class SalesService {
           SELECT p.mode, sum(p.amount) AS amount, coalesce(sum(p.amount) FILTER (WHERE p.unverified), 0) AS unverified
           FROM sales.bill b JOIN sales.bill_payment p ON p.org_id = b.org_id AND p.bill_id = b.id WHERE ${which}
           GROUP BY 1 ORDER BY array_position(ARRAY['cash', 'upi', 'card', 'kadan'], p.mode)`);
-        totals = { bills: sum['bills'] as number, taxableValue: Number(sum['taxable']), tax: Number(sum['tax']), cess: Number(sum['cess']), grandTotal: Number(sum['grand']), byMode: paid.map((p) => ({ mode: p['mode'] as PayMode, amount: Number(p['amount']), unverified: Number(p['unverified']) })) };
+        const { rows: [back] } = await tx.execute<Row>(sql`SELECT count(*)::int AS notes, coalesce(sum(grand_total), 0) AS amount, coalesce(sum(taxable_value), 0) AS taxable, coalesce(sum(cgst + sgst), 0) AS tax, coalesce(sum(cess), 0) AS cess FROM sales.credit_note n WHERE n.org_id = ${ctx.orgId} AND ${inBranches(sql`n.branch_id`, ids)} AND n.note_date = ${day}`);
+        totals = { bills: sum['bills'] as number, taxableValue: Number(sum['taxable']), tax: Number(sum['tax']), cess: Number(sum['cess']), grandTotal: Number(sum['grand']), byMode: paid.map((p) => ({ mode: p['mode'] as PayMode, amount: Number(p['amount']), unverified: Number(p['unverified']) })),
+          returned: { notes: back['notes'] as number, amount: Number(back['amount']), taxableValue: Number(back['taxable']), tax: Number(back['tax']), cess: Number(back['cess']) } };
       }
 
       const { rows: counters } = await tx.execute<Row>(sql`SELECT t.code, t.name, t.last_sync_at FROM core.terminal t WHERE t.org_id = ${ctx.orgId} AND t.status = 'active' AND ${inBranches(sql`t.branch_id`, ids)} ORDER BY t.code`);
@@ -68,12 +70,25 @@ export class SalesService {
       return {
         day,
         totals,
+        returns: q.before ? [] : await this.credits(tx, ctx, sql`${inBranches(sql`n.branch_id`, ids)} AND ${number ? sql`(position(${number} IN n.number) > 0 OR position(${number} IN b.number) > 0)` : sql`n.note_date = ${day}`}`),
         bills,
         before: rows.length === PAGE ? bills[bills.length - 1].id : null,
         counters: counters.map((c) => ({ code: c['code'] as string, name: c['name'] as string, lastHeardAt: c['last_sync_at'] ? at(c['last_sync_at']) : null })),
         refused: refused.map((r) => ({ key: r['key'] as string, reason: r['reason'] as string, counter: r['counter'] as string, number: r['number'] as string | null, grandTotal: r['grand'] === null ? null : Number(r['grand']), receivedAt: at(r['received_at']) })),
       };
     });
+  }
+
+  private async credits(tx: Tx, ctx: TenantContext, which: SQL): Promise<CreditRow[]> {
+    const { rows } = await tx.execute<Row>(sql`
+      SELECT n.*, n.recipient->>'name' AS buyer, b.number AS bill_number, t.code AS counter,
+             (SELECT jsonb_agg(jsonb_build_object('name', l.name, 'nameTa', l.name_ta, 'unit', l.unit, 'qty', c.qty, 'lineTotal', c.line_total) ORDER BY c.line_no) FROM sales.credit_line c JOIN sales.bill_line l USING (org_id, bill_id, line_no) WHERE c.org_id = n.org_id AND c.note_id = n.id) AS lines
+      FROM sales.credit_note n JOIN sales.bill b ON b.org_id = n.org_id AND b.id = n.bill_id JOIN core.terminal t ON t.id = n.terminal_id
+      WHERE n.org_id = ${ctx.orgId} AND ${which} ORDER BY n.made_at DESC, n.id DESC LIMIT ${PAGE}`);
+    return rows.map((r) => ({
+      id: r['id'] as string, number: r['number'] as string, madeAt: at(r['made_at']), counter: r['counter'] as string, billId: r['bill_id'] as string, billNumber: r['bill_number'] as string, amount: Number(r['grand_total']), mode: r['refund_mode'] as CreditRow['mode'], reason: r['reason'] as string, restocked: r['restocked'] as boolean,
+      by: r['made_by_name'] as string | null, approvedBy: r['approved_by_name'] as string | null, buyer: r['buyer'] as string | null, lines: r['lines'] as CreditRow['lines'],
+    }));
   }
 
   /** The shifts closed on a day at the caller's branches: what should have been in each drawer, and what was. */
@@ -99,7 +114,7 @@ export class SalesService {
         day,
         shifts: rows.map((r): ShiftRow => ({
           id: r['id'] as string, counter: r['counter'] as string, openedAt: at(r['opened_at']), openedBy: r['opened_by_name'] as string | null, closedAt: at(r['closed_at']), closedBy: r['closed_by_name'] as string | null, bills: r['bills'] as number, arrived: r['arrived'] as number, sales: Number(r['sales']),
-          byMode: r['by_mode'] as ShiftRow['byMode'], opening: Number(r['opening']), cashSales: Number(r['cash_sales']), expected: Number(r['expected']), counted: Number(r['counted']), firstCount: Number(r['first_count']), reason: r['reason'] as string | null,
+          byMode: r['by_mode'] as ShiftRow['byMode'], opening: Number(r['opening']), cashSales: Number(r['cash_sales']), returns: r['returns'] as number, returnsTotal: Number(r['returns_total']), cashReturns: Number(r['cash_returns']), expected: Number(r['expected']), counted: Number(r['counted']), firstCount: Number(r['first_count']), reason: r['reason'] as string | null,
           moves: (r['moves'] as ShiftRow['moves']).map((m) => ({ ...m, at: at(m.at) })),
         })),
         outside: { bills: outside['bills'] as number, cash: Number(outside['cash']) },
@@ -123,6 +138,7 @@ export class SalesService {
         taxableValue: Number(b['taxable_value']), cgst: Number(b['cgst']), sgst: Number(b['sgst']), cess: Number(b['cess']), roundOff: Number(b['round_off']), grandTotal: Number(b['grand_total']),
         shop: { name: shop.name, nameTa: shop.nameTa ?? null, address: shop.address, state: shop.state, stateCode: shop.stateCode, gstin: shop.gstin ?? null },
         recipient: b['recipient'] as Sale['recipient'],
+        returns: await this.credits(tx, ctx, sql`n.bill_id = ${id}`),
         lines: lines.map((l) => ({
           lineNo: l['line_no'] as number, name: l['name'] as string, nameTa: l['name_ta'] as string | null, unit: l['unit'] as string, hsnCode: l['hsn_code'] as string | null, qty: Number(l['qty']), unitPrice: Number(l['unit_price']), mrp: l['mrp'] === null ? null : Number(l['mrp']), discount: Number(l['discount']),
           taxRatePercent: Number(l['tax_rate_percent']), cessPercent: Number(l['cess_percent']), taxableValue: Number(l['taxable_value']), lineTotal: Number(l['line_total']),
