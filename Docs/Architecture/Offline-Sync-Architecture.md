@@ -120,6 +120,7 @@ Payment verification never changes the bill; it changes the payment record's sta
 
 - Bill, lines, payments, number allocation and outbox events are written in one SQLite transaction with `synchronous=FULL`; a power cut leaves either a complete bill or none.
 - An incomplete bill in progress (not yet committed) is held in a draft table and offered for recovery on restart.
+- Built since 2026-12-31 (WSO-052, ADR-028) in place of the next two points: unsent bills are written a second time, sealed for the cloud and signed, to a USB stick or folder the shop chooses, and a replaced PC is a new counter with a series of its own.
 - The local database is copied nightly to a second location on the PC (and optionally a USB drive); the copy is encrypted.
 - Terminal replacement: install, register with a new one-time code, restore reference data from the cloud; unsynced bills are recovered from the encrypted local backup if the old disk is readable; otherwise the manager re-enters them from printed receipts with a special "recovered" flag.
 - Cloned databases (the same terminal database copied to two PCs) are detected by duplicate series and blocked.

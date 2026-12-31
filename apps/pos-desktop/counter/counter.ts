@@ -1,11 +1,12 @@
-import { generateKeyPairSync } from 'node:crypto';
+import { createPrivateKey, generateKeyPairSync } from 'node:crypto';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { isLang, type Lang } from '@webshopify-one/i18n';
 import type { CounterHello } from '@webshopify-one/contracts';
-import { BillRefused, CounterStore, pullItems, push, PAPER, billTypeFor, isPlain, isWords, oneLine, printPicture, printText, receiptRows, taxAsked, testRows, type BillLineInput, type CounterProduct, type Paper, type Payment, type TaxMode, type Terminal } from '@webshopify-one/pos';
+import { BillRefused, CounterStore, pullItems, push, PAPER, billTypeFor, isPlain, isWords, oneLine, seal, printPicture, printText, receiptRows, taxAsked, testRows, type BillLineInput, type CounterProduct, type Paper, type Payment, type TaxMode, type Terminal } from '@webshopify-one/pos';
 import { TEST_SHOP, product } from '@webshopify-one/pos/testing';
 import { readAccount, writeAccount, type Account, type Vault } from './account';
+import { SecondCopy } from './copy';
 import { CloudRefused, cloudAt, isServer, register } from './cloud';
 import type { AccountState, Buyer, JoinResult, CounterBridge, CounterState, Item, Line, ReceiptJob, PrinterChoice, SaveResult, Setup } from './contract';
 import { isAddress, printerAt, type Printer } from './printer';
@@ -72,8 +73,11 @@ const todayInIndia = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ko
 
 export type Answers = Record<keyof CounterBridge, (...args: unknown[]) => unknown>;
 
-/** Opens the counter in a folder. Throws where another program has its store open. Without a vault it cannot join a shop. */
-export function openCounter(folder: string, vault: Vault | null = null): { answers: Answers; close: () => void } {
+/**
+ * Opens the counter in a folder. Throws where another program has its store open. Without a vault it cannot join a shop.
+ * `askFolder` lets the person choose a folder in a window of the system: the counter's own window cannot name one.
+ */
+export function openCounter(folder: string, vault: Vault | null = null, askFolder: () => Promise<string | null> = async () => null): { answers: Answers; close: () => void } {
   let account: Account | null = readAccount(folder);
   let terminal: Terminal = TRIAL;
   const open = (): CounterStore => {
@@ -88,6 +92,31 @@ export function openCounter(folder: string, vault: Vault | null = null): { answe
     return trial;
   };
   let store = open();
+
+  // ---- the second copy ----
+
+  let copy: SecondCopy | null = null;
+  const openCopy = () => {
+    copy = null;
+    const hello = account?.hello;
+    if (!account?.copyTo || !vault || !canOpen(hello ?? null) || !hello?.rescueKey) return;
+    const [id, cloudKey, counterKey] = [account.terminalId, hello.rescueKey, createPrivateKey({ key: Buffer.from(vault.open(account.key), 'base64'), format: 'der', type: 'pkcs8' })];
+    const from = store;
+    copy = new SecondCopy(account.copyTo, `${hello.branchCode}${hello.counterCode}`, (e) => seal({ key: e.key, type: e.type, body: e.body }, id, cloudKey, counterKey), () => from.waiting(100_000), () => from.counts().waiting === 0);
+    void copy.all();
+  };
+  openCopy();
+
+  async function copyTo(): Promise<boolean> {
+    if (!account || !canOpen(account.hello)) return false;
+    const chosen = await askFolder();
+    if (!chosen || !account) return false;
+    account = { ...account, copyTo: chosen };
+    writeAccount(folder, account);
+    openCopy();
+    await (copy as SecondCopy | null)?.all();
+    return (copy as SecondCopy | null)?.ok ?? false;
+  }
 
   // ---- the line to the cloud ----
 
@@ -118,18 +147,21 @@ export function openCounter(folder: string, vault: Vault | null = null): { answe
       // Bills first: they wait for nothing, and nothing the cashier does is in their way.
       const sent = !own ? { online: true } : await push(store, (events) => cloud.send(events.map(({ key, type, body }) => ({ key, type, body }))), AT_ONCE.bills, AT_ONCE.letters);
       if (closed) return;
+      if (own) void copy?.settled();
       if (!sent.online) throw new Error('the cloud took no more bills');
       const was = account.hello;
       const opens = !canOpen(was) && canOpen(hello);
       // The number of a bill hangs on these two; a store keeps the ones it was made with.
       if (canOpen(was) && (hello.branchCode !== was.branchCode || hello.counterCode !== was.counterCode)) throw new Error('the cloud gives this counter another number');
       if (!(await quiet())) return;
-      account = { ...account, hello };
+      account = { ...account, hello, removed: false };
       writeAccount(folder, account);
+      if (account.copyTo && was?.rescueKey !== hello.rescueKey) openCopy();
       if (opens) {
         store.close();
         store = open();
         usePrinterOf(store);
+        openCopy();
       } else if (canOpen(hello)) store.useShop(terminalOf(hello).shop);
       if (canOpen(hello)) {
         terminal.shop = terminalOf(hello).shop;
@@ -140,9 +172,17 @@ export function openCounter(folder: string, vault: Vault | null = null): { answe
       line = 'ok';
     } catch (error) {
       if (closed) return;
-      // Bills go on: a counter must not stop because the cloud says something it should not.
-      line = error instanceof CloudRefused && error.status === 401 ? 'cutOff' : 'offline';
       console.error(String(error));
+      const refused = error instanceof CloudRefused && error.status === 401 ? error : null;
+      // Removed by the owner is said in so many words, and then no more bills are made. Any other no may be the cloud's own
+      // mistake, and a shop does not stand still for it.
+      line = !refused ? 'offline' : refused.code === 'COUNTER_REMOVED' ? 'cutOff' : 'unknown';
+      if (line === 'cutOff' && account && !account.removed) {
+        account = { ...account, removed: true };
+        writeAccount(folder, account);
+      }
+      // A stick that was pulled out or is back shows here, when bills wait.
+      if (canOpen(account?.hello ?? null)) void copy?.settled();
     }
   }
   /** One at a time; whoever asks meanwhile gets the one under way. */
@@ -162,18 +202,27 @@ export function openCounter(folder: string, vault: Vault | null = null): { answe
     asked = true;
     void (running ?? Promise.resolve()).finally(() => {
       asked = false;
-      if (!closed && line !== 'offline' && line !== 'cutOff') void syncOnce();
+      if (!closed && line !== 'offline' && line !== 'cutOff' && line !== 'unknown') void syncOnce();
     });
   };
   if (account) void syncOnce().finally(later);
 
   async function join(typed: unknown): Promise<JoinResult> {
     const code = textOf(typed).toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (account) return 'joined';
+    if (account && !account.removed) return 'joined';
     if (!vault) return 'here';
     if (code.length !== 8) return 'code';
     if (draftOf(store.draft()).lines.length > 0) return 'bill';
     if (!isServer(SERVER)) throw new Error('not a server to trust with bills');
+    // What is under way belongs to the counter this was, and ends first.
+    clearTimeout(timer);
+    await running;
+    const before = account;
+    // A removed counter's PC may become a new counter, once what it holds is safe elsewhere. Its store stays in its folder all the same.
+    if (before && canOpen(before.hello) && store.counts().waiting > 0) {
+      await copy?.all();
+      if (!copy?.ok) return 'unsent';
+    }
     const pair = generateKeyPairSync('ed25519');
     try {
       const { terminalId, deviceToken } = await register(SERVER, code, `ed25519:${pair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64')}`, VERSION);
@@ -181,9 +230,17 @@ export function openCounter(folder: string, vault: Vault | null = null): { answe
       writeAccount(folder, account);
     } catch (error) {
       console.error(String(error));
+      if (before) later();
       return error instanceof CloudRefused && error.status < 500 ? 'code' : 'offline';
     }
+    copy = null;
+    if (before && canOpen(before.hello)) {
+      store.close();
+      store = open();
+      usePrinterOf(store);
+    }
     lastScan = 0;
+    line = 'offline';
     await syncOnce();
     later();
     return 'ok';
@@ -193,7 +250,7 @@ export function openCounter(folder: string, vault: Vault | null = null): { answe
     if (!account) return null;
     const h = account.hello;
     const own = canOpen(h);
-    return { shop: h?.shop.name ?? '', branch: h?.branchName ?? '', counter: h ? `${h.branchCode}${h.counterCode}` : '', items: own ? store.productCount() : 0, withoutRate: own ? store.withoutRate() : 0, gaps: h?.gaps ?? [], last: own ? (store.setting('upToDate') as string | null) : null, refused: own ? store.counts().refused : 0, line };
+    return { shop: h?.shop.name ?? '', branch: h?.branchName ?? '', counter: h ? `${h.branchCode}${h.counterCode}` : '', items: own ? store.productCount() : 0, withoutRate: own ? store.withoutRate() : 0, gaps: h?.gaps ?? [], last: own ? (store.setting('upToDate') as string | null) : null, refused: own ? store.counts().refused : 0, removed: account.removed === true, copy: account.copyTo ? { folder: account.copyTo, ok: copy?.ok ?? false } : null, line };
   };
 
   // ---- the printer ----
@@ -218,6 +275,7 @@ export function openCounter(folder: string, vault: Vault | null = null): { answe
   };
   const answers: Answers = {
     join,
+    copyTo,
     refresh: () => syncOnce(),
     state: (): CounterState => {
       const draft = draftOf(store.draft());
@@ -247,6 +305,7 @@ export function openCounter(folder: string, vault: Vault | null = null): { answe
     draft: (lines, buyer) => store.saveDraft({ lines: linesOf(lines), buyer: buyerOf(buyer) }),
     save: (sentLines, sentPayments, sentBuyer): SaveResult => {
       const buyer = buyerOf(sentBuyer);
+      if (account?.removed) return { ok: false, problems: ['REMOVED'] };
       // Bills of a shop without address or number would be none.
       if (account && (!canOpen(account.hello) || account.hello.gaps.length > 0)) return { ok: false, problems: ['SHOP_GAPS'] };
       const { state, stateCode } = terminal.shop;
@@ -260,6 +319,8 @@ export function openCounter(folder: string, vault: Vault | null = null): { answe
       }
       try {
         const saved = store.commit({ type: billTypeFor(terminal.shop.taxMode, lines), billDate: todayInIndia(), lines, payments, recipient: buyer && { ...buyer, state, stateCode } });
+        const message = copy && store.message(saved.id);
+        if (message) void copy?.add(message);
         soon();
         return { ok: true, id: saved.id, number: saved.number, grandPaise: saved.grandPaise, waiting: store.counts().waiting };
       } catch (error) {

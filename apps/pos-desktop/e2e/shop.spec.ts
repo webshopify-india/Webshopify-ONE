@@ -1,12 +1,14 @@
 import { posDictionaries, translate, type Lang } from '@webshopify-one/i18n';
 import type { CounterGap, CounterItem } from '@webshopify-one/contracts';
 import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import type {} from '../counter/contract';
 import { readPrinter } from '@webshopify-one/pos/testing/printer';
+import { publicKeyFrom, readLine, spkiOf, unseal, type Sealed } from '@webshopify-one/pos/rescue';
+import { generateKeyPairSync } from 'node:crypto';
 
 /** A counter that joins a shop and follows its items (ADR-026): against a stand-in for the cloud, and against the real API where there is one. */
 const root = path.resolve(__dirname, '../../..');
@@ -44,7 +46,7 @@ const pay = async (page: Page) => {
 
 async function standIn() {
   const cloud = {
-    code: 'ABCD2345', secret: 'the-secret-of-this-counter', up: true, known: true, gaps: [] as CounterGap[], clock: 1,
+    code: 'ABCD2345', secret: 'the-secret-of-this-counter', up: true, known: true, removed: false, id: '00000000-0000-4000-8000-000000000001', letter: 'K1', key: generateKeyPairSync('x25519'), counterKey: '', gaps: [] as CounterGap[], clock: 1,
     items: new Map<string, { item: CounterItem; changed: number }>(), wrong: [] as string[],
     /** Bills by id, each with how often it came; the answer to the next so many batches is lost on the line. */
     bills: new Map<string, { number: string; times: number; shop: string }>(), lose: 0, refuse: '',
@@ -69,10 +71,11 @@ async function standIn() {
       if (url.pathname === '/api/v1/terminals/register') {
         if (sent['code'] !== cloud.code || !sent['devicePublicKey']?.startsWith('ed25519:')) return say(401, {});
         cloud.code = 'used';
-        return say(200, { terminalId: '00000000-0000-4000-8000-000000000001', deviceToken: cloud.secret });
+        cloud.counterKey = sent['devicePublicKey'].slice(8);
+        return say(200, { terminalId: cloud.id, deviceToken: cloud.secret });
       }
       if (request.headers.authorization !== `Device ${cloud.secret}`) cloud.wrong.push(String(request.headers.authorization));
-      if (!cloud.known) return say(401, {});
+      if (!cloud.known) return say(401, cloud.removed ? { code: 'COUNTER_REMOVED' } : {});
       if (url.pathname === '/api/v1/counter/messages') {
         const { messages } = sent as unknown as { messages: Array<{ key: string; body: { id: string; number: string; shop: { name: string } } }> };
         const answers = messages.map(({ key, body: b }) => {
@@ -85,8 +88,9 @@ async function standIn() {
       }
       if (url.pathname === '/api/v1/counter/hello')
         return say(200, {
+          rescueKey: spkiOf(cloud.key.publicKey),
           hasLast: !sent['lastBill'] || cloud.bills.has(sent['lastBill']),
-          terminalId: '00000000-0000-4000-8000-000000000001', branchCode: 'KAN', counterCode: 'K1', counterName: 'Front', branchName: 'Karur', gaps: cloud.gaps, now: new Date().toISOString(),
+          terminalId: cloud.id, branchCode: 'KAN', counterCode: cloud.letter, counterName: 'Front', branchName: 'Karur', gaps: cloud.gaps, now: new Date().toISOString(),
           shop: { name: 'Kannan Stores', nameTa: 'கண்ணன் ஸ்டோர்ஸ்', address: '4, Car Street, Karur 639001', state: 'Tamil Nadu', stateCode: '33', taxMode: 'regular', gstin: '33AAAAA0000A1Z0', fssai: null },
           rates: [{ taxClassCode: 'GST5', ratePercent: 5, cessPercent: 0, effectiveFrom: '2017-07-01', effectiveTo: null }],
         });
@@ -198,13 +202,114 @@ for (const lang of ['ta', 'en'] as const) {
       await expect(page.getByTestId('refused')).toHaveText(t('shop.refused', { count: 1 }), { timeout: 20_000 });
       await expect.poll(() => cloud.bills.size, { timeout: 20_000 }).toBe(3);
 
-      // Removed by the owner: it says so, and stops no bill by itself.
+      // The cloud does not know it and does not say why: that is said, and stops no bill.
       cloud.known = false;
-      await expect(page.getByTestId('cut-off')).toHaveText(t('shop.cutOff'), { timeout: 30_000 });
+      await expect(page.getByTestId('unknown')).toHaveText(t('shop.unknown'), { timeout: 30_000 });
       await page.keyboard.type('771\n');
       await pay(page);
       await expect(page.getByTestId('notice')).toContainText('000005');
       expect(cloud.wrong).toEqual([]);
+    } finally {
+      await cloud.stop();
+    }
+  });
+}
+
+/** The person picks this folder in the window of the system. */
+const pick = (folder: string) => app.evaluate(({ dialog }, f) => void (dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [f] })) as never), folder);
+
+for (const lang of ['ta', 'en'] as const) {
+  test(`bills that did not get away are on the USB stick, a removed counter makes no more, and its PC can join anew (${lang})`, async () => {
+    test.slow();
+    const t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, lang, key, params);
+    const cloud = await standIn();
+    const stick = path.join(dir, 'usb');
+    mkdirSync(stick);
+    const file = path.join(stick, 'Webshopify One KANK1.bills');
+    const onStick = () => (existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : []);
+    const numbers = () => onStick().map((l) => (unseal(readLine(l) as Sealed, cloud.key.privateKey, publicKeyFrom(cloud.counterKey))?.body as { number: string }).number.slice(-6));
+    try {
+      cloud.put(1);
+      let page = await start(lang, cloud.address);
+      const sell = async (number: string) => {
+        await expect(page.locator('#field')).toBeFocused();
+        await page.keyboard.type('771\n');
+        await expect(page.getByTestId('line')).toHaveCount(1);
+        await pay(page);
+        await expect(page.getByTestId('notice')).toContainText(number);
+      };
+      await page.keyboard.press('F11');
+      await expect(page.locator('#code')).toBeFocused();
+      await page.keyboard.type('ABCD2345\n');
+      await expect(page.getByTestId('account')).toContainText('KANK1');
+      await pick(stick);
+      await page.getByRole('button', { name: t('copy.choose'), exact: true }).click();
+      await expect(page.getByTestId('copy')).toHaveText(t('copy.ok', { folder: stick }));
+      await page.keyboard.press('Escape');
+
+      // With a line nothing stays on it; without one each bill is there as soon as it is saved, and nobody else can read it.
+      await sell('000001');
+      await expect.poll(() => cloud.bills.size, { timeout: 20_000 }).toBe(1);
+      await expect.poll(onStick).toEqual([]);
+      cloud.up = false;
+      await sell('000002');
+      await sell('000003');
+      await expect.poll(numbers).toEqual(['000002', '000003']);
+      expect(readFileSync(file, 'latin1')).not.toMatch(/KANK1|Kannan|BillCreated/);
+
+      // Pulled out: it is said, billing goes on, and all of it is there when the stick is back.
+      renameSync(stick, `${stick}-gone`);
+      await sell('000004');
+      await expect(page.getByTestId('no-copy')).toContainText(t('copy.failed', { folder: stick }), { timeout: 20_000 });
+      renameSync(`${stick}-gone`, stick);
+      await sell('000005');
+      await expect.poll(numbers).toEqual(['000002', '000003', '000004', '000005']);
+      await expect(page.getByTestId('no-copy')).toHaveCount(0, { timeout: 20_000 });
+
+      // Removed while it was away: no more bills, also after it was off; what it holds stays.
+      cloud.known = false;
+      cloud.removed = true;
+      cloud.up = true;
+      await expect(page.getByTestId('cut-off')).toContainText(t('shop.cutOff'), { timeout: 40_000 });
+      await app.close();
+      cloud.up = false;
+      page = await start(lang, cloud.address);
+      await expect(page.getByTestId('cut-off')).toBeVisible();
+      await page.keyboard.type('771\n');
+      await pay(page);
+      await expect(page.getByTestId('notice')).toHaveText(t('problem.REMOVED'));
+      await page.keyboard.press('Delete');
+      await expect(page.getByTestId('line')).toHaveCount(0);
+
+      // The PC becomes a new counter with a series of its own, but not before its old bills are safe.
+      cloud.up = true;
+      renameSync(stick, `${stick}-gone`);
+      await page.keyboard.press('F11');
+      await expect(page.getByTestId('removed')).toHaveText(t('shop.removed', { count: 4 }));
+      await expect(page.getByTestId('line-state')).toHaveText(t('shop.line.cutOff'));
+      await expect(page.locator('#code')).toBeFocused();
+      // The page is longer than the window: it moves under the header, and the way back can be reached.
+      expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
+      await page.getByRole('button', { name: t('setup.back') }).scrollIntoViewIfNeeded();
+      await expect(page.getByRole('button', { name: t('setup.back') })).toBeInViewport();
+      await expect(page.locator('header')).toBeInViewport();
+      if (!process.env['CI']) await page.screenshot({ path: path.join(root, `dist/.playwright/pos-removed-${lang}.png`), fullPage: true });
+      expect(await pastTheEdge(page)).toEqual([]);
+      cloud.known = true;
+      Object.assign(cloud, { code: 'EFGH6789', id: '00000000-0000-4000-8000-000000000002', letter: 'K2', secret: 'another secret' });
+      await page.locator('#code').fill('EFGH6789');
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('told')).toHaveText(t('shop.join.unsent'));
+      expect(cloud.code).toBe('EFGH6789');
+      renameSync(`${stick}-gone`, stick);
+      await page.locator('#code').press('Enter');
+      await expect(page.getByTestId('account')).toContainText('KANK2');
+      await page.keyboard.press('Escape');
+      await sell('KANK2/');
+      await expect(page.getByTestId('notice')).toContainText('000001');
+      // The old counter's file is untouched by the new one.
+      expect(onStick()).toHaveLength(4);
+      await expect.poll(() => [...cloud.bills.values()].map((b) => b.number).filter((n) => n.includes('KANK2')).length, { timeout: 20_000 }).toBe(1);
     } finally {
       await cloud.stop();
     }

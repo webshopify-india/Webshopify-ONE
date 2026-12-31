@@ -14,7 +14,7 @@
     for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
     return btoa(text);
   };
-  const counter = Object.fromEntries(['state', 'scan', 'search', 'draft', 'save', 'receipt', 'setup', 'usePrinter', 'testPage', 'join', 'refresh'].map((name) => [name, inTurn(name)]));
+  const counter = Object.fromEntries(['state', 'scan', 'search', 'draft', 'save', 'receipt', 'setup', 'usePrinter', 'testPage', 'join', 'refresh', 'copyTo'].map((name) => [name, inTurn(name)]));
   counter.print = (billId, lang, picture) => ask('print', [billId, lang, picture && base64(picture)]);
   counter.printTest = (lang, picture) => ask('printTest', [lang, picture && base64(picture)]);
   Object.defineProperty(window, 'counter', { value: Object.freeze(counter) });

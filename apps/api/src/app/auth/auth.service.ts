@@ -246,12 +246,14 @@ export class AuthService {
     const tokenHash = hashSecret(this.secret, token);
     const found = await withoutTenant(this.handle.db, async (tx) => {
       const [row] = await tx.select().from(deviceSession).where(eq(deviceSession.tokenHash, tokenHash));
-      if (!row || row.revokedAt || row.expiresAt.getTime() < Date.now()) return undefined;
+      if (row?.revokedAt) return 'removed' as const;
+      if (!row || row.expiresAt.getTime() < Date.now()) return undefined;
       if (Date.now() - row.lastSeenAt.getTime() > 5 * 60 * 1000) {
         await tx.update(deviceSession).set({ lastSeenAt: new Date() }).where(eq(deviceSession.id, row.id));
       }
       return row;
     });
+    if (found === 'removed') return { kind: 'anonymous', removed: true };
     if (!found) return { kind: 'anonymous' };
     const device = await withTenant(this.handle.db, { orgId: found.orgId, terminalId: found.terminalId }, async (tx) => {
       const [t] = await tx

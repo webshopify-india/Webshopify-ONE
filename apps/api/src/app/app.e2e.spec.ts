@@ -12,6 +12,8 @@ import { addDays, todayInIndia } from '@webshopify-one/inventory';
 import { eq, sql } from 'drizzle-orm';
 import pg from 'pg';
 import { billNumber, billTotals, financialYear, type BillLineInput, type BillType } from '@webshopify-one/pos/bill';
+import { publicKeyFrom, readLine, seal, spkiOf } from '@webshopify-one/pos/rescue';
+import { generateKeyPairSync } from 'node:crypto';
 import { Writable } from 'node:stream';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fastifyOptions, installRequestHooks } from './observability/fastify-setup';
@@ -2953,5 +2955,112 @@ describe.skipIf(!hasDb)('API end to end', () => {
     expect(await send([first], stranger.device)).toEqual(['refused NUMBER']);
     await call('POST', `/terminals/${shop.terminalId}/deactivate`, { reason: 'PC lost' }, auth);
     expect((await call('POST', '/counter/messages', { messages: [first] }, device)).status).toBe(401);
+  }, 60_000);
+
+  it('replaces the PC of a counter by a counter of its own, and takes the bills the old one could not send from its second copy, for whoever may bring them (ADR-028, ISS-078, ISS-081)', async () => {
+    const alt = String((Number(suffix) + 11) % 100_000_000).padStart(8, '0');
+    const shopOf = async (phone: string) => {
+      const auth = { authorization: `Bearer ${(await signIn(phone)).token}` };
+      const orgId = ((await call('POST', '/organisations', { legalName: 'PC Stores', tradeName: 'PC Stores', gstScheme: 'unregistered', ownerName: 'PC' }, auth)).json['organisation'] as Json)['id'] as string;
+      const branch = (((await call('GET', '/branches', undefined, auth)).json['branches'] as Json[])[0]) as { id: string; invoicePrefix: string };
+      const item = (((await call('POST', '/catalogue/products', { name: 'Soap', selling_price: 10, tax_class: 'NIL' }, auth)).json['variant'] as Json)['id'] as string);
+      return { auth, orgId, branch, item };
+    };
+    interface Made { id: string; code: string; replacesId: string | null; status: string }
+    const joinWith = async (created: { status: number; json: Json }) => {
+      expect(created.status, JSON.stringify(created.json)).toBe(201);
+      const pair = generateKeyPairSync('ed25519');
+      const registered = await call('POST', '/terminals/register', { code: created.json['registrationCode'], devicePublicKey: `ed25519:${spkiOf(pair.publicKey)}` });
+      const device = { authorization: `Device ${registered.json['deviceToken']}` };
+      return { ...(created.json['terminal'] as unknown as Made), registered: registered.status, device, pair };
+    };
+    const shop = await shopOf(`9${alt}0`);
+    const { auth, branch } = shop;
+    const k1 = await joinWith(await call('POST', '/terminals', { branchId: branch.id, code: 'K1', name: 'Front' }, auth));
+    const cloudKey = (await call('POST', '/counter/hello', {}, k1.device)).json['rescueKey'] as string;
+    const LETTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+    const billOf = (n: number, code = 'K1', item = shop.item, prefix = branch.invoicePrefix) => {
+      const id = `01${Array.from({ length: 24 }, () => LETTERS[Math.floor(Math.random() * 32)]).join('')}`;
+      const billDate = todayInIndia();
+      const totals = billTotals([{ variantId: item, name: 'Soap', nameTa: null, unit: 'PCS', hsnCode: null, qtyMilli: 1000, pricePaise: 1_000, mrpPaise: null, discountPaise: 0, ratePercent: 0, cessPercent: 0 }], true);
+      const body = { id, number: billNumber('S', prefix, code, financialYear(billDate), n), type: 'S', billDate, createdAt: new Date().toISOString(), recipient: null, payments: [{ mode: 'cash', amountPaise: 1_000 }], shop: { name: 'PC Stores', nameTa: null, address: 'x', state: 'Tamil Nadu', stateCode: '33', phone: null, taxMode: 'unregistered', gstin: null, fssai: null, hsnDigits: 4 }, ...totals };
+      return { key: `${id}:BillCreated:1`, type: 'BillCreated', body };
+    };
+    const send = async (messages: unknown[], device: Record<string, string>) => call('POST', '/counter/messages', { messages }, device);
+    const sold = async () => (((await call('GET', `/inventory/movements?variantId=${shop.item}&branchId=${branch.id}`, undefined, auth)).json as unknown as Json[]).length);
+    expect((await send([billOf(1)], k1.device)).status).toBe(200);
+
+    // ---- a new PC: the next code, and the old counter works until the new one has joined ----
+    const list = async () => ((await call('GET', '/terminals', undefined, auth)).json as unknown as Made[]).map((t) => `${t.code} ${t.status}`).sort();
+    const tried = await call('POST', `/terminals/${k1.id}/replace`, undefined, auth);
+    expect(tried.json['terminal']).toMatchObject({ code: 'K2', name: 'Front', status: 'pending', replacesId: k1.id });
+    // The code was not used in time: again, and the first is worth nothing any more.
+    const again = await call('POST', `/terminals/${k1.id}/replace`, undefined, auth);
+    expect(await list()).toEqual(['K1 active', 'K2 deactivated', 'K3 pending']);
+    expect((await call('POST', '/terminals/register', { code: tried.json['registrationCode'], devicePublicKey: 'pk' })).status).toBe(403);
+    expect((await call('POST', '/counter/hello', {}, k1.device)).status).toBe(200);
+    // It takes no second place in the plan, and makes no room for one either.
+    expect((await call('POST', '/terminals', { branchId: branch.id, code: 'X1', name: 'More' }, auth)).json['code']).toBe('PLAN_LIMIT');
+    const k3 = await joinWith(again);
+    expect([k3.registered, await list()]).toEqual([200, ['K1 deactivated', 'K2 deactivated', 'K3 active']]);
+    // The old one is told in so many words; a stranger is not.
+    for (const answer of [await call('POST', '/counter/hello', {}, k1.device), await send([billOf(2)], k1.device)]) expect([answer.status, answer.json['code']]).toEqual([401, 'COUNTER_REMOVED']);
+    expect((await call('POST', '/counter/hello', {}, { authorization: 'Device nobody' })).json['code']).toBeUndefined();
+    expect((await call('POST', `/terminals/${k1.id}/replace`, undefined, auth)).json['code']).toBe('COUNTER_REMOVED');
+
+    // ---- the bills the old one had not sent ----
+    const line = (m: { key: string; type: string; body: unknown }, by = k1, key = cloudKey) => seal(m, by.id, key, by.pair.privateKey);
+    const bring = async (lines: unknown, headers: Record<string, string> = auth) => {
+      const answer = await call('POST', '/sales/bills/bring-in', { lines }, headers);
+      return answer.status === 200 ? answer.json : answer.status;
+    };
+    const nothing = { taken: 0, known: 0, refused: 0, unreadable: 0, notOurs: 0 };
+    const [two, three] = [billOf(2), billOf(3)];
+    expect(await bring([line(two), line(three)])).toEqual({ ...nothing, taken: 2 });
+    expect(await bring([line(two), line(three), line(billOf(4))])).toEqual({ ...nothing, taken: 1, known: 2 });
+    expect(await sold()).toBe(4);
+
+    // Believed only as the counter wrote it.
+    const forger = { ...k1, pair: generateKeyPairSync('ed25519') };
+    const touched = JSON.parse(line(billOf(5))) as { t: string };
+    const stranger = await shopOf(`9${alt}1`);
+    const theirs = await joinWith(await call('POST', '/terminals', { branchId: stranger.branch.id, code: 'K1', name: 'Front' }, stranger.auth));
+    expect(
+      await bring([
+        line(billOf(5), forger), // another's signature
+        JSON.stringify({ ...touched, t: k3.id }), // said to be another counter's
+        'torn at the en', // the end of a file
+        line(billOf(5), k1, spkiOf(generateKeyPairSync('x25519').publicKey)), // for another cloud
+        line(billOf(1, 'K1', stranger.item, stranger.branch.invoicePrefix), theirs), // another shop's
+        line(billOf(1, 'K3'), k1), // a number of no series of its own
+        line({ key: "a'b", type: 'x', body: null }),
+      ]),
+    ).toEqual({ taken: 0, known: 0, refused: 1, unreadable: 4, notOurs: 2 });
+    expect(await sold()).toBe(4);
+    expect(readLine(line(two))?.t).toBe(k1.id);
+    expect(publicKeyFrom(cloudKey).asymmetricKeyType).toBe('x25519');
+
+    // Who may: the owner and a manager of that branch; not a cashier, an accountant, a counter, or another shop.
+    const person = async (role: string, n: number, branchScope?: string[]) => {
+      expect((await call('POST', '/users', { name: role, phone: `9${alt}${n}`, role, ...(branchScope ? { branchScope } : {}) }, auth)).status).toBe(201);
+      return { authorization: `Bearer ${(await signIn(`9${alt}${n}`)).token}`, 'x-org-id': shop.orgId };
+    };
+    const second = (await call('POST', '/branches', { name: 'Anna Nagar' }, auth)).json['id'] as string;
+    const five = line(billOf(5));
+    for (const headers of [await person('cashier', 2), await person('accountant', 3), k3.device, await person('manager', 4, [second])]) expect(await bring([five], headers)).toBe(403);
+    expect(await bring([five], stranger.auth)).toEqual({ ...nothing, notOurs: 1 });
+    // Also when the account is read-only: these bills were made.
+    const manager = await person('manager', 5, [branch.id]);
+    await shiftActiveSubscription(shop.orgId, -48, -24);
+    expect(await bring([five], manager)).toEqual({ ...nothing, taken: 1 });
+    for (const wrong of [undefined, 'x', [1], Array(101).fill('x')]) expect(await bring(wrong)).toBe(400);
+    await shiftActiveSubscription(shop.orgId, 48, 72);
+
+    // ---- a place freed twice over is given once ----
+    const waits = await call('POST', `/terminals/${k3.id}/replace`, undefined, auth);
+    await call('POST', `/terminals/${k3.id}/deactivate`, { reason: 'gone' }, auth);
+    await joinWith(await call('POST', '/terminals', { branchId: branch.id, code: 'Z1', name: 'Other' }, auth));
+    const late = await joinWith(waits);
+    expect([late.registered, await list()]).toEqual([409, ['K1 deactivated', 'K2 deactivated', 'K3 deactivated', 'K4 pending', 'Z1 active']]);
   }, 60_000);
 });

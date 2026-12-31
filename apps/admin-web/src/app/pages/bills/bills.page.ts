@@ -1,11 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import type { SaleRow, SalesDay } from '@webshopify-one/contracts';
+import type { BroughtIn, SaleRow, SalesDay } from '@webshopify-one/contracts';
 import { formatInr } from '@webshopify-one/i18n';
 import { ApiError, ApiService } from '../../core/api.service';
 import { BranchLineComponent } from '../../core/branch-line.component';
 import { BranchStore, whenBranchChanges } from '../../core/branch.store';
 import { I18nService } from '../../core/i18n.service';
+import { SessionStore } from '../../core/session.store';
 
 const inIndia = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hourCycle: 'h23', ...options });
 const clock = inIndia({ hour: '2-digit', minute: '2-digit' });
@@ -129,6 +130,30 @@ const SILENT_MS = 15 * 60_000;
           </tbody>
         </table>
       </div>
+      @if (canBringIn()) {
+        <details class="ws-card bring">
+          <summary>{{ t('bring.title') }}</summary>
+          <p class="ws-help">{{ t('bring.how') }}</p>
+          <div class="ws-field">
+            <label class="ws-label" for="b-file">{{ t('bring.file') }}</label>
+            <input #f id="b-file" class="ws-input" type="file" accept=".bills" [disabled]="bringing()" (change)="bringIn(f)" />
+          </div>
+          <div role="status">
+            @if (bringing()) { <p>{{ t('common.loading') }}</p> }
+            @if (brought(); as r) {
+              <div class="ws-banner" [class.ws-banner--error]="'error' in r" [class.ws-banner--success]="!('error' in r)" data-testid="brought">
+                @if ('error' in r) { {{ r.error }} } @else {
+                  {{ t('bring.taken', { count: r.taken }) }}
+                  @if (r.known) { {{ t('bring.known', { count: r.known }) }} }
+                  @if (r.refused) { {{ t('bring.refused', { count: r.refused }) }} }
+                  @if (r.unreadable) { {{ t('bring.unreadable', { count: r.unreadable }) }} }
+                  @if (r.notOurs) { {{ t('bring.notOurs', { count: r.notOurs }) }} }
+                }
+              </div>
+            }
+          </div>
+        </details>
+      }
       @if (view()?.before) { <button type="button" class="ws-btn ws-btn--secondary more" [disabled]="loading()" (click)="more()">{{ t('bills.more') }}</button> }
     </div>
   `,
@@ -150,6 +175,9 @@ const SILENT_MS = 15 * 60_000;
     ul { margin: var(--space-2) 0 0; padding-inline-start: var(--space-5); }
     li { overflow-wrap: anywhere; }
     .more { align-self: center; }
+    .bring summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+    .bring .ws-field { max-width: 480px; margin-block: var(--space-3); }
+    .bring input { padding-block: var(--space-2); height: auto; }
     .empty { text-align: center; color: var(--ink-subtle); padding: var(--space-8) var(--space-4); }
   `,
 })
@@ -157,6 +185,7 @@ export class BillsPage {
   protected readonly i18n = inject(I18nService);
   private readonly api = inject(ApiService);
   private readonly branches = inject(BranchStore);
+  private readonly session = inject(SessionStore);
 
   protected readonly last = today();
   protected readonly day = signal(this.last);
@@ -175,6 +204,10 @@ export class BillsPage {
     return v.counters.filter((c) => (c.lastHeardAt === null ? v.day >= this.last : Date.parse(c.lastHeardAt) < end));
   });
   private asking = 0;
+  /** The owner, and managers for their branches; the API enforces the same rule. */
+  protected readonly canBringIn = computed(() => ['owner', 'manager'].includes(this.session.selected()?.role ?? ''));
+  protected readonly bringing = signal(false);
+  protected readonly brought = signal<BroughtIn | { error: string } | null>(null);
 
   protected t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
   protected inr = (amount: number) => formatInr(amount);
@@ -204,6 +237,41 @@ export class BillsPage {
     if (!number) return this.show(this.day());
     this.asked.set(number);
     void this.load();
+  }
+
+  /** The second copy of a counter, a line for each bill; a few at a time, as the API takes them. */
+  protected async bringIn(input: HTMLInputElement): Promise<void> {
+    const file = input.files?.[0];
+    if (!file) return;
+    this.bringing.set(true);
+    this.brought.set(null);
+    const sum: BroughtIn = { taken: 0, known: 0, refused: 0, unreadable: 0, notOurs: 0 };
+    try {
+      let lines: string[] = [];
+      let size = 0;
+      const send = async () => {
+        if (lines.length === 0) return;
+        const part = await this.api.post<BroughtIn>('/sales/bills/bring-in', { lines });
+        for (const k of Object.keys(sum) as Array<keyof BroughtIn>) sum[k] += part[k];
+        [lines, size] = [[], 0];
+      };
+      for (const line of (await file.text()).split('\n')) {
+        if (!line.trim()) continue;
+        if (lines.length >= 50 || size + line.length > 500_000) await send();
+        lines.push(line.slice(0, 900_000));
+        size += line.length;
+      }
+      await send();
+      this.brought.set(sum);
+    } catch (error) {
+      const status = error instanceof ApiError ? error.status : -1;
+      // What went through stays; the same file can be brought again and counts nothing twice.
+      this.brought.set({ error: this.t(status === 403 ? 'errors.forbidden' : 'bring.stopped', { count: sum.taken }) });
+    } finally {
+      input.value = '';
+      this.bringing.set(false);
+      await this.load();
+    }
   }
 
   protected more(): Promise<void> {

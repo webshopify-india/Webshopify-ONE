@@ -43,11 +43,15 @@ export interface AccountState {
   refused: number;
   /** When everything was last brought up to date; null: not yet. */
   last: string | null;
-  /** `cutOff`: the cloud no longer knows this counter. `waiting`: changes are there and the open bill holds them up. */
-  line: 'ok' | 'offline' | 'waiting' | 'cutOff';
+  /** The owner removed this counter: it makes no more bills and keeps those it has. */
+  removed: boolean;
+  /** Where bills that wait for the cloud are written a second time, and whether that worked. */
+  copy: { folder: string; ok: boolean } | null;
+  /** `cutOff`: removed. `unknown`: the cloud does not know this counter, and does not say why. `waiting`: changes are there and the open bill holds them up. */
+  line: 'ok' | 'offline' | 'waiting' | 'cutOff' | 'unknown';
 }
 
-export type JoinResult = 'ok' | 'joined' | 'code' | 'offline' | 'bill' | 'here';
+export type JoinResult = 'ok' | 'joined' | 'code' | 'offline' | 'bill' | 'here' | 'unsent';
 
 export interface CounterState {
   /** Null: no shop's counter, made-up goods. */
@@ -65,7 +69,7 @@ export interface CounterState {
   buyer: Buyer | null;
 }
 
-export type SaveResult = { ok: true; id: string; number: string; grandPaise: number; waiting: number } | { ok: false; problems: Array<BillProblem | 'ITEM_GONE' | 'NOT_SAVED' | 'SHOP_GAPS'> };
+export type SaveResult = { ok: true; id: string; number: string; grandPaise: number; waiting: number } | { ok: false; problems: Array<BillProblem | 'ITEM_GONE' | 'NOT_SAVED' | 'SHOP_GAPS' | 'REMOVED'> };
 
 /** A saved bill's receipt. `rows` are there only when the printer cannot write them and the window has to draw them. */
 export interface ReceiptJob {
@@ -101,6 +105,8 @@ export interface CounterBridge {
   join(code: string): Promise<JoinResult>;
   /** Ask the cloud now and not at the next turn. */
   refresh(): Promise<void>;
+  /** Let the person choose the folder for the second copy, in a window of the system. False: none was chosen, or it cannot be written to. */
+  copyTo(): Promise<boolean>;
   setup(): Promise<Setup>;
   /** Keep this printer from now on. False: that is no address of a printer, and nothing has changed. */
   usePrinter(choice: PrinterChoice): Promise<boolean>;
@@ -115,4 +121,4 @@ declare global {
   }
 }
 
-export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save', 'receipt', 'print', 'setup', 'usePrinter', 'testPage', 'printTest', 'join', 'refresh'] as const satisfies ReadonlyArray<keyof CounterBridge>;
+export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save', 'receipt', 'print', 'setup', 'usePrinter', 'testPage', 'printTest', 'join', 'refresh', 'copyTo'] as const satisfies ReadonlyArray<keyof CounterBridge>;

@@ -13,6 +13,8 @@ export interface MembershipSummary {
 /** Who is calling, resolved once per request by the AuthGuard. */
 export interface RequestPrincipal {
   kind: PrincipalKind;
+  /** The credentials were those of a counter that was removed: it is told so, and not merely that nobody knows it. */
+  removed?: boolean;
   userId?: string;
   sessionId?: string;
   terminalId?: string;

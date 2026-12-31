@@ -27,6 +27,13 @@ export class TerminalsController {
     return this.terminals.register(body);
   }
 
+  /** A new PC for this counter: a new counter with a code of its own; this one works until that one has joined. */
+  @Post(':id/replace')
+  @HttpCode(201)
+  replace(@Param('id') id: string) {
+    return this.terminals.replace(requireTenant(), id);
+  }
+
   /** Takes access away, so it works in a read-only account too: a lost or stolen counter PC can always be cut off (ADR-012). */
   @AllowWhenReadOnly()
   @Post(':id/deactivate')

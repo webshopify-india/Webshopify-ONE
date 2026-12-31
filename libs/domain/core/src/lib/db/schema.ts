@@ -106,6 +106,8 @@ export const terminal = core.table(
     channel: releaseChannelEnum('channel').notNull().default('stable'),
     appVersion: text('app_version'),
     lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
+    /** The counter whose PC this one took the place of, or is to take once it has joined (ADR-028). */
+    replacesId: uuid('replaces_id'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

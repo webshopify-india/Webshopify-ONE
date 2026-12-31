@@ -3,7 +3,11 @@ import type { Cloud } from '@webshopify-one/pos';
 
 /** The cloud answered, and the answer is no. */
 export class CloudRefused extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    /** What the cloud calls the reason, where it has a name. */
+    readonly code: string | null = null,
+  ) {
     super(`the cloud answered ${status}`);
   }
 }
@@ -25,7 +29,7 @@ async function ask(server: string, method: 'GET' | 'POST', path: string, body?: 
     headers: { accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Device ${token}` } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
-  if (!answer.ok) throw new CloudRefused(answer.status);
+  if (!answer.ok) throw new CloudRefused(answer.status, await answer.json().then((b: { code?: unknown }) => (typeof b?.code === 'string' ? b.code : null), () => null));
   return answer.json();
 }
 

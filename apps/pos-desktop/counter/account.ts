@@ -15,6 +15,10 @@ export interface Account {
   /** Sealed: what this counter proves itself with. */
   token: string;
   key: string;
+  /** The shop's second place for bills the cloud does not have yet (ADR-028). */
+  copyTo?: string;
+  /** The cloud has said that this counter was removed: it makes no more bills. */
+  removed?: boolean;
   /** What the cloud last said of the shop; null until it has said it once. */
   hello: CounterHello | null;
 }
