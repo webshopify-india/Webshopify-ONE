@@ -19,6 +19,8 @@ export interface Account {
   copyTo?: string;
   /** The cloud has said that this counter was removed: it makes no more bills. */
   removed?: boolean;
+  /** Sealed: who may stand here, with the hashes of their PINs. They are not in `hello` on the disk. */
+  people?: string;
   /** What the cloud last said of the shop; null until it has said it once. */
   hello: CounterHello | null;
 }

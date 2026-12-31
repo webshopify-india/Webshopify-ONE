@@ -118,7 +118,7 @@ const SILENT_MS = 15 * 60_000;
                   @if (b.buyer) { <div class="ws-help buyer">{{ b.buyer }}</div> }
                 </td>
                 <td class="num one-line">{{ asked() ? when(b.madeAt) : time(b.madeAt) }}</td>
-                <td class="num hide-sm">{{ b.counter }}</td>
+                <td class="hide-sm"><span class="num">{{ b.counter }}</span>@if (b.by) { <div class="ws-help buyer">{{ b.by }}</div> }</td>
                 <td class="is-numeric num hide-sm">{{ b.items }}</td>
                 <td class="hide-sm">{{ modes(b) }}</td>
                 <td class="is-numeric num one-line">{{ inr(b.grandTotal) }}</td>

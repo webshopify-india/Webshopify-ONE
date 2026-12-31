@@ -2522,6 +2522,14 @@ for (const lang of LANGS) {
         expect((await json<{ discountPercent: number }>(await page.request.post('/api/v1/counter/hello', { ...device, data: {} }))).discountPercent).toBe(15);
         await page.reload();
         await expect(most).toHaveValue('15');
+        const lock = page.getByLabel(t('terminals.lock'), { exact: true });
+        await expect(lock).toHaveValue('10');
+        await lock.fill('0');
+        await page.getByRole('button', { name: t('terminals.lockSave'), exact: true }).click();
+        await expect(page.locator('.ws-banner--error')).toHaveText(t('terminals.lockWrong'));
+        await lock.fill('5');
+        await page.getByRole('button', { name: t('terminals.lockSave'), exact: true }).click();
+        await expect(page.locator('.ws-banner--success')).toHaveText(t('terminals.lockSaved', { minutes: 5 }));
         const old = page.getByRole('row').filter({ hasText: 'B1' }).first();
         await old.getByRole('button', { name: t('terminals.replace'), exact: true }).click();
         const before = page.getByTestId('before');

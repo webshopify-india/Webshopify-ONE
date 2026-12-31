@@ -12,6 +12,8 @@ export interface SaleRow {
   grandTotal: number;
   modes: PayMode[];
   buyer: string | null;
+  /** Who made it; null where the counter asks nobody. */
+  by: string | null;
   /** From a counter that is still a test build: its receipt says that it is no bill. */
   test: boolean;
 }
@@ -30,6 +32,8 @@ export interface SalesDay {
 }
 
 export interface Sale extends Omit<SaleRow, 'buyer' | 'items' | 'modes'> {
+  /** Who allowed a discount beyond the counter's. */
+  approvedBy: string | null;
   docType: 'I' | 'B' | 'M' | 'S';
   branchId: string;
   receivedAt: string;

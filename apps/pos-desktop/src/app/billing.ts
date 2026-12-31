@@ -3,8 +3,9 @@ import { DOCUMENT } from '@angular/common';
 import { billTotals, discounted, isWords, needsRecipient, oneLine, tooMuchOff, type Off, type BillLineInput, type Payment } from '@webshopify-one/pos/bill';
 import { formatInr, isLang, posDictionaries, translate, type Lang } from '@webshopify-one/i18n';
 import type { ClockFault } from '../../counter/clock';
-import type { AccountState, Buyer, CounterBridge, CounterState, Held, Item, Line } from '../../counter/contract';
+import type { AccountState, Buyer, CounterBridge, CounterState, Held, Item, Line, Person } from '../../counter/contract';
 import { drawReceipt } from './draw';
+import { PinPage } from './pin';
 import { PrinterSetup } from './setup';
 import { ShopSetup } from './shop';
 import { indianTime } from './time';
@@ -24,9 +25,9 @@ const MODES: ReadonlyArray<{ mode: Mode; key: string }> = [{ mode: 'cash', key: 
  */
 @Component({
   selector: 'ws-billing',
-  imports: [PrinterSetup, ShopSetup],
+  imports: [PinPage, PrinterSetup, ShopSetup],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '(document:keydown)': 'key($event)' },
+  host: { '(document:keydown)': 'key($event)', '(document:pointerdown)': 'touch()' },
   templateUrl: './billing.html',
   styleUrl: './billing.scss',
 })
@@ -64,6 +65,19 @@ export class BillingScreen implements OnInit {
   /** The discount on the whole bill. */
   protected readonly whole = signal<Off | null>(null);
   protected readonly discountPercent = signal(0);
+  /** What a manager has allowed this bill. */
+  private readonly allowedPercent = signal(0);
+  /** Discounts that wait for a manager's PIN, and the percentage they come to. */
+  protected readonly approving = signal<{ offs: Array<Off | null>; whole: Off | null; percent: number } | null>(null);
+  protected readonly people = signal<Person[]>([]);
+  protected readonly approvers = computed(() => this.people().filter((p) => p.role === 'owner' || p.role === 'manager'));
+  protected readonly who = signal<Person | null>(null);
+  protected readonly locked = signal(false);
+  protected readonly lastWho = signal(localStorage.getItem('wso.who'));
+  private lockMinutes = 10;
+  private touched = { at: Date.now(), up: performance.now() };
+  /** Another page stands before the bill, which waits behind it. */
+  protected readonly away = computed(() => !!this.settingUp() || this.locked() || !!this.approving());
   /** Bills put aside, while one is being chosen; and how many there are. */
   protected readonly aside = signal<Held[] | null>(null);
   protected readonly asideAt = signal(0);
@@ -110,7 +124,7 @@ export class BillingScreen implements OnInit {
     });
     // The field is always ready: whatever was clicked, the next scan lands in it.
     effect(() => {
-      for (const changed of [this.lines, this.paying, this.asking, this.naming, this.cutting, this.aside, this.notice, this.lang, this.busy, this.field]) changed();
+      for (const changed of [this.lines, this.paying, this.asking, this.naming, this.cutting, this.aside, this.notice, this.lang, this.busy, this.away, this.field]) changed();
       untracked(() => queueMicrotask(() => this.focus()));
     });
   }
@@ -123,6 +137,8 @@ export class BillingScreen implements OnInit {
       this.clock.set(s.clock);
       this.waiting.set(s.waiting);
       this.discountPercent.set(s.discountPercent);
+      this.usePeople(s);
+      this.lockIfLeft();
       // Its shop's details came only now: from here on it numbers its bills as that shop's counter.
       if (s.counter !== this.name() && this.lines().length === 0 && !this.busy()) void this.look();
     }, () => undefined), 5_000);
@@ -141,6 +157,7 @@ export class BillingScreen implements OnInit {
     this.account.set(s.account);
     this.clock.set(s.clock);
     this.discountPercent.set(s.discountPercent);
+    this.usePeople(s);
     if (this.show(s)) this.notice.set({ kind: 'info', text: this.t('recovered') });
   }
 
@@ -149,15 +166,68 @@ export class BillingScreen implements OnInit {
     this.held.set(s.held);
     this.buyer.set(s.buyer);
     this.whole.set(s.whole);
+    this.allowedPercent.set(s.allowedPercent);
     this.lines.set(s.draft);
     this.at.set(Math.max(0, s.draft.length - 1));
     return s.draft.length > 0;
   }
 
+  // ---- who stands here ----
+
+  private usePeople(s: CounterState): void {
+    this.people.set(s.people);
+    this.who.set(s.who);
+    this.lockMinutes = s.lockMinutes;
+    // A bill that is being saved ends first.
+    if (!s.locked || !this.busy()) this.locked.set(s.locked);
+  }
+
+  protected touch(): void {
+    this.touched = { at: Date.now(), up: performance.now() };
+  }
+
+  /** By the clock of the day and by the one that only runs: the PC may have slept, and its date may have been set. */
+  private lockIfLeft(): void {
+    const left = Math.max(Date.now() - this.touched.at, performance.now() - this.touched.up);
+    if (this.who() && left > this.lockMinutes * 60_000) void this.lock();
+  }
+
+  /** The bill stays as it is, also in the midst of the money, for whoever unlocks. */
+  protected async lock(): Promise<void> {
+    if (!this.who() || this.busy()) return;
+    this.approving.set(null);
+    this.settingUp.set(null);
+    this.locked.set(true);
+    await this.counter.lock().catch(() => this.stopped());
+    this.who.set(null);
+  }
+
+  protected unlockWith = (id: string, pin: string) => this.counter.unlock(id, pin);
+  protected unlocked(id: string): void {
+    this.touch();
+    localStorage.setItem('wso.who', id);
+    this.lastWho.set(id);
+    this.who.set(this.people().find((p) => p.id === id) ?? null);
+    this.locked.set(false);
+  }
+
+  /** The bill goes with the PIN: what is allowed is these discounts and not any. */
+  protected approveWith = (id: string, pin: string) => {
+    const a = this.approving();
+    return this.counter.approve(id, pin, this.sent(a?.offs), this.buyer(), a?.whole ?? null);
+  };
+  protected approved(): void {
+    const a = this.approving();
+    if (!a) return;
+    this.allowedPercent.set(a.percent);
+    this.takeOff(a.offs, a.whole);
+    this.approving.set(null);
+  }
+
   private readonly offs = computed(() => this.lines().map((l) => l.off));
   /** The bill as the counter is told it: items, quantities and discounts, never a price. */
-  private sent(): Line[] {
-    return this.lines().map(({ item, qtyMilli: qty, off }) => ({ variantId: item.variantId, qtyMilli: qty, ...(off ? { off } : {}) }));
+  private sent(offs: ReadonlyArray<Off | null> = this.offs()): Line[] {
+    return this.lines().map(({ item, qtyMilli: qty }, i) => ({ variantId: item.variantId, qtyMilli: qty, ...(offs[i] ? { off: offs[i] } : {}) }));
   }
   protected offText = discountText;
 
@@ -274,7 +344,12 @@ export class BillingScreen implements OnInit {
   // ---- the keys ----
 
   protected key(event: KeyboardEvent): void {
-    if (this.settingUp()) return;
+    this.touch();
+    if (this.away()) return;
+    if (event.ctrlKey && event.key.toLowerCase() === 'l') {
+      event.preventDefault();
+      return this.afterScans(() => this.lock());
+    }
     const act = this.actionFor(event);
     if (!act) return;
     event.preventDefault();
@@ -420,15 +495,27 @@ export class BillingScreen implements OnInit {
   private empty(): void {
     this.buyer.set(null);
     this.whole.set(null);
+    this.allowedPercent.set(0);
   }
 
-  private tooMuch(offs: ReadonlyArray<Off | null>, whole: Off | null): boolean {
-    return tooMuchOff(this.lines().map(lineOf), offs, whole, this.discountPercent());
+  private tooMuch(offs: ReadonlyArray<Off | null>, whole: Off | null, percent = Math.max(this.discountPercent(), this.allowedPercent())): boolean {
+    return tooMuchOff(this.lines().map(lineOf), offs, whole, percent);
+  }
+
+  /** Beyond what the counter may give: a manager is asked, where there is one and the discount is one a shop may give. */
+  private refuseOrAsk(offs: Array<Off | null>, whole: Off | null): void {
+    let percent = Math.ceil(this.discountPercent());
+    while (percent <= 90 && this.tooMuch(offs, whole, percent)) percent++;
+    if (this.approvers().length > 0 && percent <= 90) {
+      this.notice.set(null);
+      return this.approving.set({ offs, whole, percent });
+    }
+    this.notice.set({ kind: 'error', text: this.t('problem.DISCOUNT_LIMIT', { percent: this.approvers().length > 0 ? 90 : this.discountPercent() }) });
   }
 
   protected askOff(whole: boolean): void {
     if (this.lines().length === 0 || this.special() || this.paying()) return;
-    if (this.discountPercent() === 0) return this.notice.set({ kind: 'info', text: this.t('off.none') });
+    if (this.discountPercent() === 0 && this.approvers().length === 0) return this.notice.set({ kind: 'info', text: this.t('off.none') });
     this.found.set([]);
     this.notice.set(null);
     const line = whole ? null : this.at();
@@ -446,7 +533,11 @@ export class BillingScreen implements OnInit {
     if (value !== '' && !off) return this.notice.set({ kind: 'error', text: this.t('off.wrong') });
     const offs = this.offs().map((o, i) => (i === cutting.line ? off : o));
     const whole = cutting.line === null ? off : this.whole();
-    if (off && this.tooMuch(offs, whole)) return this.notice.set({ kind: 'error', text: this.t('problem.DISCOUNT_LIMIT', { percent: this.discountPercent() }) });
+    if (off && this.tooMuch(offs, whole)) return this.refuseOrAsk(offs, whole);
+    this.takeOff(offs, whole);
+  }
+
+  private takeOff(offs: ReadonlyArray<Off | null>, whole: Off | null): void {
     this.notice.set(null);
     this.whole.set(whole);
     this.lines.update((all) => all.map((l, i) => ({ ...l, off: offs[i] })));
@@ -519,6 +610,7 @@ export class BillingScreen implements OnInit {
     // What would refuse the bill is said before the money is taken. The counter looks again when it saves.
     const [a, clock] = [this.account(), this.clock()];
     const stands = a?.removed ? 'REMOVED' : clock && clock.kind !== 'off' ? 'CLOCK' : a?.gaps.length ? 'SHOP_GAPS' : this.tooMuch(this.offs(), this.whole()) ? 'DISCOUNT_LIMIT' : null;
+    if (stands === 'DISCOUNT_LIMIT') return this.refuseOrAsk(this.offs(), this.whole());
     if (stands) return this.notice.set({ kind: 'error', text: this.t(`problem.${stands}`, { percent: this.discountPercent() }) });
     // The law asks who buys before the money is taken, not after.
     if (!this.buyer() && needsRecipient(this.totals().lines)) return this.askBuyer(mode);
@@ -550,8 +642,9 @@ export class BillingScreen implements OnInit {
     try {
       const result = await this.counter.save(this.sent(), payments, this.buyer(), this.whole());
       if (!result.ok) {
-        const known = ['REMOVED', 'CLOCK', 'SHOP_GAPS', 'DISCOUNT_LIMIT', 'ABOVE_MRP', 'ITEM_GONE', 'RECIPIENT', 'PAYMENT_TOTAL'].find((p) => (result.problems as string[]).includes(p));
+        const known = ['REMOVED', 'LOCKED', 'CLOCK', 'SHOP_GAPS', 'DISCOUNT_LIMIT', 'ABOVE_MRP', 'ITEM_GONE', 'RECIPIENT', 'PAYMENT_TOTAL'].find((p) => (result.problems as string[]).includes(p));
         this.back();
+        if (known === 'LOCKED') this.locked.set(true);
         return this.notice.set({ kind: 'error', text: this.t(`problem.${known ?? 'other'}`, { percent: this.discountPercent() }) });
       }
       this.lines.set([]);

@@ -4,6 +4,13 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — Who stands at the counter (WSO-055)
+
+- **A PIN says who is there.** As soon as one person of the branch has a PIN, the counter asks for it, also without internet. Each bill says who made it, on the Bills pages too.
+- **It locks itself** after ten minutes without a touch (the owner can change that), at each start, and with Ctrl + L. The open bill waits.
+- **A larger discount than the owner's limit** needs the PIN of a manager or the owner. Both names are recorded.
+- Migration 0020: who made a bill and who approved. Limits of the protection are in ADR-032.
+
 ## 2026-12-31 — Discounts and bills put aside (WSO-054)
 
 - **F3** takes something off an item, **Shift + F3** off the whole bill, as `10%` or as rupees. The taxable value goes down with it, and the receipt shows it.

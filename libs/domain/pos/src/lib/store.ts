@@ -50,13 +50,19 @@ export interface KeptBill extends SavedBill {
   printed: number;
 }
 
+/** Who made a bill, and who allowed what the counter may not give by itself. */
+export interface BillPeople {
+  by?: { id: string; name: string } | null;
+  approvedBy?: { id: string; name: string } | null;
+}
+
 /** One message to the cloud. The key is the same however often it is sent. */
 export interface OutboxEvent {
   seq: number;
   key: string;
   type: 'BillCreated';
   /** With the shop as the receipt names it: the cloud keeps the shop's own copy of the document. */
-  body: SavedBill & { shop: Shop };
+  body: SavedBill & { shop: Shop } & BillPeople;
 }
 
 export class BillRefused extends Error {
@@ -308,7 +314,7 @@ export class CounterStore {
    * Save a bill: its number, lines, payments, the message to the cloud and the end of the draft in one commit. When this
    * returns, the bill is on the disk; when it throws, there is no bill and no number was used.
    */
-  commit(bill: NewBill, now: Date = new Date()): SavedBill {
+  commit(bill: NewBill, now: Date = new Date(), people: BillPeople = {}): SavedBill {
     const recipient = bill.recipient ?? null;
     const problems = [...billProblems(bill.lines, bill.payments, this.terminal.roundToRupee, bill.billDate), ...documentProblems(bill.type, bill.lines, recipient, this.terminal.shop.stateCode)];
     if (problems.length > 0) throw new BillRefused(problems);
@@ -328,7 +334,7 @@ export class CounterStore {
       );
       bill.payments.forEach((p, i) => this.sql('INSERT INTO bill_payment VALUES (?, ?, ?, ?, ?, ?)').run(id, i + 1, p.mode, p.amountPaise, p.tenderedPaise ?? null, p.unverified ? 1 : 0));
       const saved: SavedBill = { id, number, type: bill.type, billDate: bill.billDate, createdAt: now.toISOString(), payments: bill.payments, recipient, ...totals };
-      this.sql("INSERT INTO outbox (key, type, body) VALUES (?, 'BillCreated', ?)").run(`${id}:BillCreated:1`, JSON.stringify({ ...saved, shop: this.terminal.shop }));
+      this.sql("INSERT INTO outbox (key, type, body) VALUES (?, 'BillCreated', ?)").run(`${id}:BillCreated:1`, JSON.stringify({ ...saved, shop: this.terminal.shop, ...people }));
       this.sql('DELETE FROM draft').run();
       return saved;
     });

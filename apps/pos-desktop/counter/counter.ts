@@ -2,14 +2,15 @@ import { createPrivateKey, generateKeyPairSync } from 'node:crypto';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { isLang, type Lang } from '@webshopify-one/i18n';
-import type { CounterHello } from '@webshopify-one/contracts';
+import type { CounterHello, CounterPerson } from '@webshopify-one/contracts';
 import { BillRefused, CounterStore, billTotals, discounted, pullItems, push, tooMuchOff, PAPER, billTypeFor, isPlain, isWords, oneLine, seal, printPicture, printText, receiptRows, taxAsked, testRows, type BillLineInput, type Off, type CounterProduct, type Paper, type Payment, type TaxMode, type Terminal } from '@webshopify-one/pos';
 import { TEST_SHOP, product } from '@webshopify-one/pos/testing';
 import { readAccount, writeAccount, type Account, type Vault } from './account';
 import { Clock } from './clock';
 import { SecondCopy } from './copy';
 import { CloudRefused, cloudAt, isServer, register } from './cloud';
-import type { AccountState, Buyer, Held, JoinResult, CounterBridge, CounterState, Item, Line, ReceiptJob, PrinterChoice, SaveResult, Setup } from './contract';
+import type { AccountState, Buyer, Held, JoinResult, CounterBridge, CounterState, Item, Line, Person, PinAnswer, PinResult, ReceiptJob, PrinterChoice, SaveResult, Setup } from './contract';
+import { People, mayApprove, type Guard } from './people';
 import { isAddress, printerAt, type Printer } from './printer';
 import { installedPrinters } from './windows-printer';
 
@@ -31,6 +32,8 @@ const SERVER = given('cloud') ?? 'https://one.webshopify.in';
 const EVERY_MS = Number(given('every') ?? 30_000);
 /** The cloud takes a megabyte at a time; a bill of ten lines is about four thousand letters. */
 const AT_ONCE = { bills: 20, letters: 300_000 };
+/** No manager allows more than an owner could (`bills.discount_percent`). */
+const MOST_PERCENT = 90;
 /** A scan may still be on its way to the screen: that long after the last one nothing changes under it. */
 const AFTER_A_SCAN_MS = 3_000;
 
@@ -77,9 +80,11 @@ interface Draft {
   lines: Line[];
   buyer: Buyer | null;
   whole: Off | null;
+  /** Up to what discount a manager has allowed this bill, and who. */
+  allowed: { percent: number; by: { id: string; name: string } } | null;
 }
 /** A draft of an older build is the lines alone, or has no discounts. */
-const draftOf = (kept: unknown): Draft => ({ lines: [], buyer: null, whole: null, ...(Array.isArray(kept) ? { lines: kept as Line[] } : (kept as Draft | null)) });
+const draftOf = (kept: unknown): Draft => ({ lines: [], buyer: null, whole: null, allowed: null, ...(Array.isArray(kept) ? { lines: kept as Line[] } : (kept as Draft | null)) });
 const textOf = (value: unknown) => (typeof value === 'string' ? value.slice(0, 200) : '');
 const langOf = (value: unknown): Lang => (isLang(value as string) ? (value as Lang) : 'en');
 /** The PC's clock, and by how much a test sets it wrong. */
@@ -125,6 +130,40 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
   const passes = (moment: number) => store.saveSetting('passed', moment);
   const clock = new Clock(now, () => Number(store.setting('passed') ?? 0));
   const wrongDay = () => ['wrong', 'behind'].includes(clock.fault()?.kind ?? '');
+
+  // ---- who stands here ----
+
+  let people: CounterPerson[] = [];
+  /** Nobody is named by the counter itself: after a start it asks again. */
+  let who: CounterPerson | null = null;
+  /** There are people, and whoever stands here is to say which one they are. */
+  let asks = false;
+  const usePeople = (all: CounterPerson[]) => {
+    people = all;
+    asks = all.length > 0;
+    // Suspended, moved to another branch, or with a new PIN: they are asked again.
+    who = all.find((p) => p.id === who?.id && p.pin === who.pin) ?? null;
+  };
+  const openPeople = () => {
+    if (!account?.people) return usePeople([]);
+    try {
+      usePeople(JSON.parse(vault?.open(account.people) ?? '') as CounterPerson[]);
+    } catch (error) {
+      // Not read, not opened: the cloud says it again as soon as it answers.
+      console.error(String(error));
+      usePeople([]);
+      asks = true;
+    }
+  };
+  openPeople();
+  const pins = new People(() => people, { read: () => store.setting('pins') as Guard | null, write: (g) => store.saveSetting('pins', g) }, now);
+  const pinResult = (answer: PinAnswer): PinResult => {
+    const until = pins.shutUntil();
+    return { answer, until: until === null ? null : new Date(until).toISOString() };
+  };
+  /** A counter that was removed makes no bills, and has to be reachable to become another one. */
+  const locked = () => asks && who === null && !account?.removed;
+  const plainPerson = ({ id, name, role }: CounterPerson): Person => ({ id, name, role });
 
   // ---- the second copy ----
 
@@ -186,12 +225,14 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
       if (own) void copy?.settled();
       if (!sent.online) throw new Error('the cloud took no more bills');
       const was = account.hello;
+      const { people: named = [], ...shop } = hello;
       const opens = !canOpen(was) && canOpen(hello);
       // The number of a bill hangs on these two; a store keeps the ones it was made with.
       if (canOpen(was) && (hello.branchCode !== was.branchCode || hello.counterCode !== was.counterCode)) throw new Error('the cloud gives this counter another number');
       if (!(await quiet())) return;
-      account = { ...account, hello, removed: false };
+      account = { ...account, hello: { ...shop, people: [] }, people: vault.seal(JSON.stringify(named)), removed: false };
       writeAccount(folder, account);
+      usePeople(named);
       if (account.copyTo && was?.rescueKey !== hello.rescueKey) openCopy();
       if (opens) {
         store.close();
@@ -270,6 +311,7 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
       return error instanceof CloudRefused && error.status < 500 ? 'code' : 'offline';
     }
     copy = null;
+    usePeople([]);
     if (before && canOpen(before.hello)) {
       store.close();
       store = open();
@@ -317,7 +359,38 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
   /** What the owner allows; nothing where the cloud has not said it. A counter without a shop has something to try. */
   const discountPercent = () => (account ? (account.hello?.discountPercent ?? 0) : 10);
 
+  /** The items of a bill as the store has them, and what is taken off each. Null: one of them is not sold any more. */
+  const pricesOf = (lines: Line[]): { plain: BillLineInput[]; offs: Array<Off | null> } | null => {
+    const found = lines.map((l) => ({ p: store.byId(l.variantId), l }));
+    if (found.some(({ p }) => !p)) return null;
+    return { plain: found.map(({ p, l }) => billLine(p as CounterProduct, l.qtyMilli)), offs: lines.map((l) => l.off ?? null) };
+  };
+  /** An approval goes with its bill, aside and back; an emptied bill has none. */
+  const keptDraft = (lines: unknown, buyer: unknown, whole: unknown): Draft => {
+    const draft = { lines: linesOf(lines), buyer: buyerOf(buyer), whole: wholeOf(whole) };
+    return { ...draft, allowed: draft.lines.length > 0 ? draftOf(store.draft()).allowed : null };
+  };
+
   const answers: Answers = {
+    unlock: async (id, pin): Promise<PinResult> => {
+      const answer = await pins.check(id, pin);
+      if (answer === 'ok') who = people.find((p) => p.id === id) ?? null;
+      return pinResult(answer);
+    },
+    lock: (): void => {
+      who = null;
+    },
+    approve: async (id, pin, lines, buyer, whole): Promise<PinResult> => {
+      const draft = keptDraft(lines, buyer, whole);
+      const priced = pricesOf(draft.lines);
+      let percent = Math.ceil(discountPercent());
+      while (priced && percent <= MOST_PERCENT && tooMuchOff(priced.plain, priced.offs, draft.whole, percent)) percent++;
+      const by = people.find((p) => p.id === id);
+      if (locked() || !priced || percent > MOST_PERCENT || (by && !mayApprove(by))) throw new Error('nothing that can be allowed');
+      const answer = await pins.check(id, pin);
+      if (answer === 'ok' && by) store.saveDraft({ ...draft, allowed: { percent, by: { id: by.id, name: by.name } } } satisfies Draft);
+      return pinResult(answer);
+    },
     join,
     copyTo,
     dateIsRight: (): void => {
@@ -335,6 +408,11 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
       state: terminal.shop.state,
       discountPercent: discountPercent(),
       held: store.heldCount(),
+      allowedPercent: draft.allowed?.percent ?? 0,
+      people: people.map(plainPerson),
+      who: who && plainPerson(who),
+      locked: locked(),
+      lockMinutes: account?.hello?.lockMinutes ?? 10,
       printer: printer !== null,
       waiting: store.counts().waiting,
       draft: draft.lines.flatMap((l) => {
@@ -354,9 +432,9 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
       lastScan = performance.now();
       return store.search(textOf(text), 8).map((p) => itemOf(terminal.shop.taxMode, p));
     },
-    draft: (lines, buyer, whole) => store.saveDraft({ lines: linesOf(lines), buyer: buyerOf(buyer), whole: wholeOf(whole) } satisfies Draft),
+    draft: (lines, buyer, whole) => store.saveDraft(keptDraft(lines, buyer, whole)),
     hold: (lines, buyer, whole): void => {
-      const draft: Draft = { lines: linesOf(lines), buyer: buyerOf(buyer), whole: wholeOf(whole) };
+      const draft = keptDraft(lines, buyer, whole);
       if (draft.lines.length === 0) throw new Error('nothing to put aside');
       store.hold(draft, new Date(now()));
     },
@@ -374,24 +452,22 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
     save: (sentLines, sentPayments, sentBuyer, sentWhole): SaveResult => {
       const buyer = buyerOf(sentBuyer);
       if (account?.removed) return { ok: false, problems: ['REMOVED'] };
+      if (locked()) return { ok: false, problems: ['LOCKED'] };
       if (wrongDay()) return { ok: false, problems: ['CLOCK'] };
       // Bills of a shop without address or number would be none.
       if (account && (!canOpen(account.hello) || account.hello.gaps.length > 0)) return { ok: false, problems: ['SHOP_GAPS'] };
       const { state, stateCode } = terminal.shop;
-      const plain: BillLineInput[] = [];
-      const offs: Array<Off | null> = [];
       const whole = wholeOf(sentWhole);
       const payments = paymentsOf(sentPayments);
-      for (const { variantId, qtyMilli, off } of linesOf(sentLines)) {
-        const p = store.byId(variantId);
-        if (!p) return { ok: false, problems: ['ITEM_GONE'] };
-        plain.push(billLine(p, qtyMilli));
-        offs.push(off ?? null);
-      }
-      if (tooMuchOff(plain, offs, whole, discountPercent())) return { ok: false, problems: ['DISCOUNT_LIMIT'] };
+      const priced = pricesOf(linesOf(sentLines));
+      if (!priced) return { ok: false, problems: ['ITEM_GONE'] };
+      const { plain, offs } = priced;
+      const beyond = tooMuchOff(plain, offs, whole, discountPercent());
+      const allowed = beyond ? draftOf(store.draft()).allowed : null;
+      if (beyond && (!allowed || tooMuchOff(plain, offs, whole, allowed.percent))) return { ok: false, problems: ['DISCOUNT_LIMIT'] };
       const lines = discounted(plain, offs, whole);
       try {
-        const saved = store.commit({ type: billTypeFor(terminal.shop.taxMode, lines), billDate: todayInIndia(), lines, payments, recipient: buyer && { ...buyer, state, stateCode } }, new Date(now()));
+        const saved = store.commit({ type: billTypeFor(terminal.shop.taxMode, lines), billDate: todayInIndia(), lines, payments, recipient: buyer && { ...buyer, state, stateCode } }, new Date(now()), { ...(who ? { by: { id: who.id, name: who.name } } : {}), ...(allowed ? { approvedBy: allowed.by } : {}) });
         passes(now());
         const message = copy && store.message(saved.id);
         if (message) void copy?.add(message);

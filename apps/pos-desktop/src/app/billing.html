@@ -1,13 +1,18 @@
 <header class="top">
   <strong class="brand">Webshopify One</strong>
-  <button type="button" class="ws-btn ws-btn--ghost counter" [disabled]="!!settingUp() || special() || !!paying() || busy()" (click)="openSetup('shop')">{{ t('counter', { name: name() }) }} <kbd>F11</kbd></button>
+  <button type="button" class="ws-btn ws-btn--ghost counter" [disabled]="away() || special() || !!paying() || busy()" (click)="openSetup('shop')">{{ t('counter', { name: name() }) }} <kbd>F11</kbd></button>
   <span class="test" data-testid="test-build">{{ t('test') }}</span>
   <span class="ws-pill" [class.ws-pill--pending]="waiting() > 0" data-testid="waiting">{{ t('waiting', { count: waiting() }) }}</span>
-  <button type="button" class="ws-btn ws-btn--ghost" [disabled]="!!settingUp() || special() || !!paying() || busy()" (click)="openSetup('printer')">{{ t('key.setup') }} <kbd>F12</kbd></button>
+  <button type="button" class="ws-btn ws-btn--ghost" [disabled]="away() || special() || !!paying() || busy()" (click)="openSetup('printer')">{{ t('key.setup') }} <kbd>F12</kbd></button>
+  @if (who(); as w) { <button type="button" class="ws-btn ws-btn--ghost who" [disabled]="busy()" (click)="lock()" data-testid="who"><span>{{ w.name }}</span> · {{ t('lock.key') }} <kbd>Ctrl L</kbd></button> }
   <button type="button" class="ws-btn ws-btn--ghost" (click)="switchLang()" [attr.lang]="lang() === 'ta' ? 'en' : 'ta'">{{ t('language') }}</button>
 </header>
 
-@if (settingUp() === 'shop') {
+@if (locked()) {
+<ws-pin [lang]="lang()" [people]="people()" [first]="lastWho()" [heading]="t('lock.title')" [text]="t(lines().length ? 'lock.bill' : 'lock.text')" [check]="unlockWith" (passed)="unlocked($event)" />
+} @else if (approving(); as a) {
+<ws-pin [lang]="lang()" [people]="approvers()" [first]="null" [heading]="t('approve.title', { percent: a.percent })" [text]="t('approve.text', { percent: discountPercent() })" [canLeave]="true" [check]="approveWith" (passed)="approved()" (closed)="approving.set(null)" />
+} @else if (settingUp() === 'shop') {
 <ws-shop-setup [lang]="lang()" (closed)="closeSetup()" />
 } @else if (settingUp()) {
 <ws-printer-setup [lang]="lang()" (closed)="closeSetup()" />

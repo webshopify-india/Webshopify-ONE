@@ -3,6 +3,15 @@
 /** What the shop has to fill in before a counter may bill for it: a bill without these is not one (rules 46 and 49). */
 export type CounterGap = 'ADDRESS' | 'GSTIN' | 'STATE' | 'COUNTER_CODE' | 'BRANCH_CLOSED';
 
+/** Someone who may stand at this counter, with the slow hash of their PIN. */
+export interface CounterPerson {
+  /** Their membership in the shop. */
+  id: string;
+  name: string;
+  role: 'owner' | 'manager' | 'cashier' | 'accountant' | 'staff';
+  pin: string;
+}
+
 export interface CounterHello {
   terminalId: string;
   /** The parts of every bill number: branch and counter. */
@@ -23,6 +32,10 @@ export interface CounterHello {
   gaps: CounterGap[];
   /** The most the counter may take off a line or a bill, in percent: the owner's word (`bills.discount_percent`). */
   discountPercent: number;
+  /** Those with a PIN who work at this branch. None: the counter asks nobody who they are. */
+  people: CounterPerson[];
+  /** After so many minutes without a touch the counter asks again. */
+  lockMinutes: number;
   /** Every rate with its days, so that a counter without a line changes over on the right one. */
   rates: CounterRate[];
   /** The cloud's clock. */
