@@ -12,6 +12,7 @@ import { ObservabilityModule } from './observability/observability.module';
 import { OrganisationsModule } from './organisations/organisations.module';
 import { PlatformModule } from './platform/platform.module';
 import { ExportsModule } from './exports/exports.module';
+import { DashboardModule } from './dashboard/dashboard.module';
 import { LedgerModule } from './ledger/ledger.module';
 import { ReportsModule } from './reports/reports.module';
 import { SalesModule } from './sales/sales.module';
@@ -43,6 +44,7 @@ import { UsersModule } from './users/users.module';
     SalesModule,
     ReportsModule,
     LedgerModule,
+    DashboardModule,
     ExportsModule,
   ],
 })

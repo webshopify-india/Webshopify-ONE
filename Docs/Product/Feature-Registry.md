@@ -162,8 +162,8 @@ IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in t
 
 | ID | Feature | Release | Priority | AC |
 | --- | --- | --- | --- | --- |
-| F-ANA-001 | Owner dashboard: today's sales, payments mix, top items, online orders | R1 | P0 | AC-ANA-001 |
-| F-ANA-002 | Low stock and kadan outstanding widgets | R1 | P0 | AC-ANA-001 |
+| F-ANA-001 | Owner dashboard: today's sales, payments mix, top items, online orders. Built in WSO-072 (ADR-048), without online orders | R1 | P0 | AC-ANA-001 |
+| F-ANA-002 | Low stock and kadan outstanding widgets. Built in WSO-072 | R1 | P0 | AC-ANA-001 |
 | F-ANA-003 | Price variance report (offline price differences) | R1 | P1 | AC-SYNC-004 |
 | F-ANA-004 | Negative stock exceptions | R1 | P1 | AC-INV-005 |
 | F-ANA-005 | Restaurant reports (food cost, popular dishes, table turnover) | R2 | P0 | — |

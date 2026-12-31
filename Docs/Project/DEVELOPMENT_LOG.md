@@ -4,6 +4,12 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2027-01-01 — The owner's first page (WSO-072)
+
+- **Today at a glance**: sales beside the same day last week up to this time, how it was paid, the five best items, what runs out, kadan. It follows by itself.
+- **One question instead of four**, and the page's code is fetched ahead: 2.7 seconds on a slowed-down browser with 100,000 bills.
+- ADR-048. No migration. Pull request #88 was merged on the owner's word; nothing was released.
+
 ## 2027-01-01 — Items found by voice, for tests (WSO-071)
 
 - **A trial of TinyASR**: good near the microphone, poor in noise.
