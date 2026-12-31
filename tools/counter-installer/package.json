@@ -1,0 +1,14 @@
+{
+  "name": "@webshopify-one/counter-installer",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Makes the Windows installer of the billing counter. Apart from the rest on purpose: its many packages are needed by nothing else (ADR-030).",
+  "devDependencies": {
+    "electron-builder": "26.18.0"
+  },
+  "pnpm": {
+    "overrides": {
+      "tar": "8.2.3"
+    }
+  }
+}

@@ -1,0 +1,72 @@
+import type { CounterGap, CounterItem } from '@webshopify-one/contracts';
+import { spkiOf } from '@webshopify-one/pos/rescue';
+import { generateKeyPairSync } from 'node:crypto';
+import { createServer, type IncomingMessage } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+/** Stands in for the cloud on this machine: a shop with one counter, and whatever a test wants to go wrong. */
+export async function standIn() {
+  const cloud = {
+    code: 'ABCD2345', secret: 'the-secret-of-this-counter', up: true, known: true, removed: false,
+    /** By how many milliseconds the cloud's clock is before the PC's; the PC's is the one that is wrong. */
+    ahead: 0, id: '00000000-0000-4000-8000-000000000001', letter: 'K1', key: generateKeyPairSync('x25519'), counterKey: '', gaps: [] as CounterGap[], clock: 1,
+    items: new Map<string, { item: CounterItem; changed: number }>(), wrong: [] as string[], versions: [] as string[],
+    /** Bills by id, each with how often it came; the answer to the next so many batches is lost on the line. */
+    bills: new Map<string, { number: string; times: number; shop: string }>(), lose: 0, refuse: '',
+    put(n: number, over: Partial<CounterItem> = {}) {
+      const variantId = `v${n}`;
+      cloud.items.set(variantId, { item: { variantId, name: `Tea ${n}`, nameTa: `தேயிலை ${n}`, hsnCode: '0902', unit: 'PCS', pricePaise: 10_000, mrpPaise: null, taxClass: 'GST5', barcodes: [`77${n}`], ...over }, changed: ++cloud.clock });
+    },
+    address: '',
+    stop: () => Promise.resolve() as Promise<unknown>,
+  };
+  const body = async (request: IncomingMessage) => {
+    const parts: Buffer[] = [];
+    for await (const part of request) parts.push(part as Buffer);
+    return JSON.parse(Buffer.concat(parts).toString() || '{}') as Record<string, string>;
+  };
+  const server = createServer((request, response) => {
+    void (async () => {
+      const say = (status: number, value: object) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+      const sent = await body(request);
+      if (!cloud.up) return response.destroy();
+      const url = new URL(request.url ?? '/', 'http://x');
+      if (url.pathname === '/api/v1/terminals/register') {
+        if (sent['code'] !== cloud.code || !sent['devicePublicKey']?.startsWith('ed25519:')) return say(401, {});
+        cloud.code = 'used';
+        cloud.counterKey = sent['devicePublicKey'].slice(8);
+        return say(200, { terminalId: cloud.id, deviceToken: cloud.secret });
+      }
+      if (request.headers.authorization !== `Device ${cloud.secret}`) cloud.wrong.push(String(request.headers.authorization));
+      if (!cloud.known) return say(401, cloud.removed ? { code: 'COUNTER_REMOVED' } : {});
+      if (url.pathname === '/api/v1/counter/messages') {
+        const { messages } = sent as unknown as { messages: Array<{ key: string; body: { id: string; number: string; shop: { name: string } } }> };
+        const answers = messages.map(({ key, body: b }) => {
+          if (b.number.endsWith(cloud.refuse || 'none')) return { key, status: 'refused', reason: 'NUMBER_IN_USE' };
+          const had = cloud.bills.get(b.id);
+          cloud.bills.set(b.id, { number: b.number, times: (had?.times ?? 0) + 1, shop: b.shop.name });
+          return { key, status: had ? 'duplicate' : 'applied' };
+        });
+        return cloud.lose-- > 0 ? response.destroy() : say(200, { answers });
+      }
+      if (url.pathname === '/api/v1/counter/hello') cloud.versions.push(String(sent['appVersion']));
+      if (url.pathname === '/api/v1/counter/hello')
+        return say(200, {
+          rescueKey: spkiOf(cloud.key.publicKey),
+          hasLast: !sent['lastBill'] || cloud.bills.has(sent['lastBill']),
+          terminalId: cloud.id, branchCode: 'KAN', counterCode: cloud.letter, counterName: 'Front', branchName: 'Karur', gaps: cloud.gaps, now: new Date(Date.now() + cloud.ahead).toISOString(),
+          shop: { name: 'Kannan Stores', nameTa: 'கண்ணன் ஸ்டோர்ஸ்', address: '4, Car Street, Karur 639001', state: 'Tamil Nadu', stateCode: '33', taxMode: 'regular', gstin: '33AAAAA0000A1Z0', fssai: null },
+          rates: [{ taxClassCode: 'GST5', ratePercent: 5, cessPercent: 0, effectiveFrom: '2017-07-01', effectiveTo: null }],
+        });
+      const from = Number(url.searchParams.get('since') ?? 0);
+      return say(200, { whole: from === 0, items: [...cloud.items.values()].filter((i) => i.changed >= from).map((i) => i.item), gone: [], after: null, bookmark: String(cloud.clock + 1) });
+    })();
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  cloud.address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  cloud.stop = () => new Promise((done) => {
+    server.closeAllConnections();
+    server.close(done);
+  });
+  return cloud;
+}
