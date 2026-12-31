@@ -24,7 +24,7 @@ A bill is final when the counter has saved it: the buyer has it in hand and the 
 
 ## What is not there yet
 
-A page that shows the bills and the refused messages to the owner (next part of WSO-052); a way to put a refused message right; returns and credit notes; the report on prices that changed while a counter was away (AC-SYNC-004); the chain of hashes (AC-SYNC-007); the clock (AC-SYNC-008); a new code for a replaced PC (ISS-078). A counter that is removed keeps the bills it has not sent, and there is no way yet to bring them in (ISS-081).
+A way to put a refused message right; returns and credit notes; the report on prices that changed while a counter was away (AC-SYNC-004); the chain of hashes (AC-SYNC-007); the clock (AC-SYNC-008); a new code for a replaced PC (ISS-078). A counter that is removed keeps the bills it has not sent, and there is no way yet to bring them in (ISS-081).
 
 ## Alternatives
 

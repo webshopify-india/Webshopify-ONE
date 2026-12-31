@@ -60,6 +60,9 @@ type NoticeTone = 'info' | 'warn' | 'stop';
       <div class="shell__body">
         <nav class="shell__nav no-print" [attr.aria-label]="t('nav.dashboard')">
           <a routerLink="/app" routerLinkActive="is-active" [routerLinkActiveOptions]="{ exact: true }">{{ t('nav.dashboard') }}</a>
+          @if (seesBooks()) {
+            <a routerLink="/app/bills" routerLinkActive="is-active">{{ t('nav.bills') }}</a>
+          }
           @if (managesPeople()) {
             <a routerLink="/app/branches" routerLinkActive="is-active">{{ t('nav.branches') }}</a>
           }
@@ -75,12 +78,11 @@ type NoticeTone = 'info' | 'warn' | 'stop';
           @if (branches.shopHasSeveral()) {
             <a routerLink="/app/transfers" routerLinkActive="is-active">{{ t('nav.transfers') }}</a>
           }
-          @if (seesPurchases()) {
+          @if (seesBooks()) {
             <a routerLink="/app/purchases" routerLinkActive="is-active">{{ t('nav.purchases') }}</a>
             <a routerLink="/app/suppliers" routerLinkActive="is-active">{{ t('nav.suppliers') }}</a>
           }
           <a routerLink="/app/subscription" routerLinkActive="is-active">{{ t('nav.subscription') }}</a>
-          <span class="shell__nav-soon" aria-disabled="true">{{ t('nav.sales') }} <small>{{ t('nav.comingSoon') }}</small></span>
           <span class="shell__nav-soon" aria-disabled="true">{{ t('nav.customers') }} <small>{{ t('nav.comingSoon') }}</small></span>
           <span class="shell__nav-soon" aria-disabled="true">{{ t('nav.reports') }} <small>{{ t('nav.comingSoon') }}</small></span>
         </nav>
@@ -126,8 +128,8 @@ export class ShellLayout {
   protected readonly branches = inject(BranchStore);
   private readonly router = inject(Router);
   private readonly document = inject(DOCUMENT);
-  /** Owners, managers and accountants see purchases and suppliers; the API enforces the same rule. */
-  protected readonly seesPurchases = computed(() => ['owner', 'manager', 'accountant'].includes(this.session.selected()?.role ?? ''));
+  /** Owners, managers and accountants see the bills, purchases and suppliers; the API enforces the same rule. */
+  protected readonly seesBooks = computed(() => ['owner', 'manager', 'accountant'].includes(this.session.selected()?.role ?? ''));
   /** Owners and managers see People and Branches; the API enforces the same rule. */
   protected readonly managesPeople = computed(() => ['owner', 'manager'].includes(this.session.selected()?.role ?? ''));
 

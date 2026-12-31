@@ -46,6 +46,8 @@ export const appRoutes: Route[] = [
       { path: 'transfers', title: 'nav.transfers', loadComponent: () => import('./pages/transfers/transfers.page').then((m) => m.TransfersPage) },
       { path: 'transfers/new', title: 'transfers.send', canActivate: [roleGuard(['owner', 'manager'])], loadComponent: () => import('./pages/transfers/transfer-new.page').then((m) => m.TransferNewPage) },
       { path: 'transfers/:id', title: 'nav.transfers', loadComponent: () => import('./pages/transfers/transfer.page').then((m) => m.TransferPage) },
+      { path: 'bills', title: 'nav.bills', canActivate: [roleGuard(['owner', 'manager', 'accountant'])], loadComponent: () => import('./pages/bills/bills.page').then((m) => m.BillsPage) },
+      { path: 'bills/:id', title: 'nav.bills', canActivate: [roleGuard(['owner', 'manager', 'accountant'])], loadComponent: () => import('./pages/bills/bill.page').then((m) => m.BillPage) },
       { path: 'purchases', title: 'nav.purchases', canActivate: [roleGuard(['owner', 'manager', 'accountant'])], loadComponent: () => import('./pages/purchases/purchases.page').then((m) => m.PurchasesPage) },
       { path: 'purchases/new', title: 'purchases.new', canActivate: [roleGuard(['owner', 'manager'])], loadComponent: () => import('./pages/purchases/purchase-new.page').then((m) => m.PurchaseNewPage) },
       { path: 'purchases/:id', title: 'nav.purchases', canActivate: [roleGuard(['owner', 'manager', 'accountant'])], loadComponent: () => import('./pages/purchases/purchase-detail.page').then((m) => m.PurchaseDetailPage) },
