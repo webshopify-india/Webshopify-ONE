@@ -5,6 +5,8 @@ import { formatInr, isLang, posDictionaries, translate, type Lang } from '@websh
 import type { ClockFault } from '../../counter/clock';
 import type { AccountState, Buyer, CounterBridge, CounterState, Held, Item, Line, Person } from '../../counter/contract';
 import { drawReceipt } from './draw';
+import { overLimit, type KadanCustomer } from '@webshopify-one/pos/kadan';
+import { AccountsPage } from './accounts';
 import { PinPage } from './pin';
 import { PrinterSetup } from './setup';
 import { ReturnsPage } from './returns';
@@ -18,8 +20,8 @@ interface ShownLine {
   qtyMilli: number;
   off: Off | null;
 }
-type Mode = Payment['mode'] & ('cash' | 'upi' | 'card');
-const MODES: ReadonlyArray<{ mode: Mode; key: string }> = [{ mode: 'cash', key: 'F6' }, { mode: 'upi', key: 'F7' }, { mode: 'card', key: 'F8' }];
+type Mode = Payment['mode'];
+const MODES: ReadonlyArray<{ mode: Mode; key: string }> = [{ mode: 'cash', key: 'F6' }, { mode: 'upi', key: 'F7' }, { mode: 'card', key: 'F8' }, { mode: 'kadan', key: 'Shift F8' }];
 
 /**
  * The billing screen. One field takes everything: a scan, a name, a quantity, an amount; the keyboard never has to be
@@ -27,7 +29,7 @@ const MODES: ReadonlyArray<{ mode: Mode; key: string }> = [{ mode: 'cash', key: 
  */
 @Component({
   selector: 'ws-billing',
-  imports: [PinPage, PrinterSetup, ReturnsPage, ShiftPage, ShopSetup],
+  imports: [AccountsPage, PinPage, PrinterSetup, ReturnsPage, ShiftPage, ShopSetup],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:keydown)': 'key($event)', '(document:pointerdown)': 'touch()' },
   templateUrl: './billing.html',
@@ -80,8 +82,16 @@ export class BillingScreen implements OnInit {
   protected readonly shiftSince = signal<string | null>(null);
   protected readonly shiftRequired = signal(false);
   private touched = { at: Date.now(), up: performance.now() };
+  /** On whose account the bill is to be. */
+  protected readonly customer = signal<KadanCustomer | null>(null);
+  /** The page of the customers is open: for this bill, or for a payment on an account. */
+  protected readonly choosing = signal<'bill' | 'account' | null>(null);
+  /** So much the customer would owe in all, and it waits for a manager. */
+  protected readonly allowing = signal<number | null>(null);
+  /** The limit was seen, or a manager allowed it, for as much as this. */
+  private kadanOk = 0;
   /** Another page stands before the bill, which waits behind it. */
-  protected readonly away = computed(() => !!this.settingUp() || this.locked() || !!this.approving());
+  protected readonly away = computed(() => !!this.settingUp() || this.locked() || !!this.approving() || !!this.choosing() || this.allowing() !== null);
   /** Bills put aside, while one is being chosen; and how many there are. */
   protected readonly aside = signal<Held[] | null>(null);
   protected readonly asideAt = signal(0);
@@ -118,6 +128,7 @@ export class BillingScreen implements OnInit {
     const cutting = this.cutting();
     if (cutting) return cutting.line === null ? this.t('off.askWhole') : this.t('off.ask', { name: this.nameOf(this.lines()[cutting.line].item) });
     if (this.aside()) return this.t('held.choose');
+    if (this.paying() === 'kadan') return this.t('kadan.amount');
     return this.paying() ? this.t('tendered') : this.t('findShort');
   });
 
@@ -171,6 +182,8 @@ export class BillingScreen implements OnInit {
     this.buyer.set(s.buyer);
     this.whole.set(s.whole);
     this.allowedPercent.set(s.allowedPercent);
+    this.customer.set(s.customer);
+    this.kadanOk = 0;
     this.lines.set(s.draft);
     this.at.set(Math.max(0, s.draft.length - 1));
     return s.draft.length > 0;
@@ -202,6 +215,8 @@ export class BillingScreen implements OnInit {
   protected async lock(): Promise<void> {
     if (!this.who() || this.busy()) return;
     this.approving.set(null);
+    this.allowing.set(null);
+    this.choosing.set(null);
     this.settingUp.set(null);
     this.locked.set(true);
     await this.counter.lock().catch(() => this.stopped());
@@ -220,7 +235,7 @@ export class BillingScreen implements OnInit {
   /** The bill goes with the PIN: what is allowed is these discounts and not any. */
   protected approveWith = (id: string, pin: string) => {
     const a = this.approving();
-    return this.counter.approve(id, pin, this.sent(a?.offs), this.buyer(), a?.whole ?? null);
+    return this.counter.approve(id, pin, this.sent(a?.offs), this.buyer(), a?.whole ?? null, this.customer()?.id);
   };
   protected approved(): void {
     const a = this.approving();
@@ -339,7 +354,7 @@ export class BillingScreen implements OnInit {
 
   /** The bill as it stands goes to the disk: a power cut loses no line. */
   private keep(): void {
-    void this.counter.draft(this.sent(), this.buyer(), this.whole()).catch(() => this.stopped());
+    void this.counter.draft(this.sent(), this.buyer(), this.whole(), this.customer()?.id).catch(() => this.stopped());
   }
 
   /** The store did not answer: nothing on this screen can be trusted to be kept. */
@@ -369,7 +384,9 @@ export class BillingScreen implements OnInit {
 
   private actionFor(event: KeyboardEvent): (() => void) | null {
     const idle = !this.special() && !this.paying();
-    const mode = MODES.find((m) => m.key === event.key)?.mode;
+    const mode = MODES.find((m) => m.key === `${event.shiftKey ? 'Shift ' : ''}${event.key}`)?.mode ?? (event.shiftKey ? undefined : MODES.find((m) => m.key === event.key)?.mode);
+    // Without a bill: someone pays on their account.
+    if (mode === 'kadan' && idle && this.lines().length === 0) return () => this.afterScans(() => (this.lines().length > 0 ? this.startPaying(mode) : this.openAccounts()));
     // The key of cash with nothing to pay: the drawer itself.
     if (mode === 'cash' && idle && this.lines().length === 0) return () => this.afterScans(() => (this.lines().length > 0 ? this.startPaying(mode) : this.openSetup('shift')));
     if (mode) return this.lines().length > 0 && !this.special() ? () => this.afterScans(() => this.startPaying(mode)) : null;
@@ -459,7 +476,7 @@ export class BillingScreen implements OnInit {
   /** The credit note is saved: its paper comes, and the drawer opens where cash goes back. */
   protected gaveBack(note: { id: string; number: string; grandPaise: number; mode: Mode }): void {
     this.closeSetup();
-    this.notice.set({ kind: 'done', text: this.t('returns.done', { number: note.number, amount: this.inr(note.grandPaise), mode: this.t(note.mode) }) });
+    this.notice.set({ kind: 'done', text: this.t(note.mode === 'kadan' ? 'returns.doneKadan' : 'returns.done', { number: note.number, amount: this.inr(note.grandPaise), mode: this.t(note.mode) }) });
     if (this.printer()) void this.print(note.id, note.number);
   }
 
@@ -518,6 +535,8 @@ export class BillingScreen implements OnInit {
     this.buyer.set(null);
     this.whole.set(null);
     this.allowedPercent.set(0);
+    this.customer.set(null);
+    this.kadanOk = 0;
   }
 
   private tooMuch(offs: ReadonlyArray<Off | null>, whole: Off | null, percent = Math.max(this.discountPercent(), this.allowedPercent())): boolean {
@@ -576,7 +595,7 @@ export class BillingScreen implements OnInit {
     this.busy.set(true);
     try {
       if (this.lines().length > 0) {
-        await this.counter.hold(this.sent(), this.buyer(), this.whole());
+        await this.counter.hold(this.sent(), this.buyer(), this.whole(), this.customer()?.id);
         this.lines.set([]);
         this.empty();
         this.at.set(0);
@@ -637,6 +656,7 @@ export class BillingScreen implements OnInit {
     if (stands) return this.notice.set({ kind: 'error', text: this.t(`problem.${stands}`, { percent: this.discountPercent() }) });
     // The law asks who buys before the money is taken, not after.
     if (!this.buyer() && needsRecipient(this.totals().lines)) return this.askBuyer(mode);
+    if (mode === 'kadan' && !this.customer()) return this.choosing.set('bill');
     this.paying.set(mode);
     this.found.set([]);
     this.notice.set(null);
@@ -655,17 +675,29 @@ export class BillingScreen implements OnInit {
     const got = typed === '' && mode === 'cash' ? due : amountPaise(typed);
     if (got === null || got <= 0) return this.notice.set({ kind: 'error', text: this.t('amount.wrong') });
     if (mode !== 'cash' && got > due) return this.notice.set({ kind: 'error', text: this.t('amount.much') });
+    if (mode === 'kadan') {
+      const c = this.customer();
+      if (!c) return this.choosing.set('bill');
+      const kadan = got + this.payments().reduce((n, p) => n + (p.mode === 'kadan' ? p.amountPaise : 0), 0);
+      const owed = c.balancePaise + kadan;
+      if (overLimit(c.limitPaise, c.balancePaise, kadan) && this.kadanOk < owed) {
+        if (this.approvers().length > 0) return this.allowing.set(owed);
+        // Nobody to ask: the person at the counter is told, and says it again.
+        this.kadanOk = owed;
+        return this.notice.set({ kind: 'error', text: this.t('kadan.over', { name: this.customerName(c), owed: this.inr(owed), limit: this.inr(c.limitPaise ?? 0) }) });
+      }
+    }
     const payments = [...this.payments(), { mode, amountPaise: Math.min(got, due), ...(got > due ? { tenderedPaise: got } : {}) }];
     if (got < due) {
       this.payments.set(payments);
-      this.startPaying(mode === 'cash' ? 'upi' : 'cash');
+      this.startPaying(mode === 'cash' ? (this.customer() ? 'kadan' : 'upi') : 'cash');
       return;
     }
     this.busy.set(true);
     try {
-      const result = await this.counter.save(this.sent(), payments, this.buyer(), this.whole());
+      const result = await this.counter.save(this.sent(), payments, this.buyer(), this.whole(), this.customer()?.id, this.kadanOk > 0);
       if (!result.ok) {
-        const known = ['REMOVED', 'LOCKED', 'CLOCK', 'SHOP_GAPS', 'NO_SHIFT', 'DISCOUNT_LIMIT', 'ABOVE_MRP', 'ITEM_GONE', 'RECIPIENT', 'PAYMENT_TOTAL'].find((p) => (result.problems as string[]).includes(p));
+        const known = ['REMOVED', 'LOCKED', 'CLOCK', 'SHOP_GAPS', 'NO_SHIFT', 'DISCOUNT_LIMIT', 'ABOVE_MRP', 'ITEM_GONE', 'RECIPIENT', 'CUSTOMER', 'KADAN_LIMIT', 'PAYMENT_TOTAL'].find((p) => (result.problems as string[]).includes(p));
         this.back();
         if (known === 'LOCKED') this.locked.set(true);
         return this.notice.set({ kind: 'error', text: this.t(`problem.${known ?? 'other'}`, { percent: this.discountPercent() }) });
@@ -685,6 +717,39 @@ export class BillingScreen implements OnInit {
     } finally {
       this.busy.set(false);
     }
+  }
+
+  // ---- on somebody's account ----
+
+  protected customerName = (c: KadanCustomer) => (this.lang() === 'ta' && c.nameTa ? c.nameTa : c.name);
+
+  protected openAccounts(): void {
+    if (this.special() || this.paying() || this.busy()) return;
+    this.clearField();
+    this.notice.set(null);
+    this.choosing.set('account');
+  }
+
+  /** Whose bill it is; the part on their account comes next. What was paid so far stays. */
+  protected choseCustomer(c: KadanCustomer): void {
+    this.choosing.set(null);
+    this.customer.set(c);
+    this.kadanOk = 0;
+    this.keep();
+    this.startPaying('kadan');
+  }
+
+  protected allowWith = (id: string, pin: string) => this.counter.allowKadan(id, pin, this.customer()?.id ?? '', this.allowing() ?? 0);
+  protected allowed(): void {
+    this.kadanOk = this.allowing() ?? 0;
+    this.allowing.set(null);
+    void this.pay();
+  }
+
+  protected received(p: { id: string; number: string; amountPaise: number; owedPaise: number; mode: Mode }): void {
+    this.choosing.set(null);
+    this.notice.set({ kind: 'done', text: this.t(p.owedPaise < 0 ? 'accounts.doneAdvance' : 'accounts.done', { number: p.number, amount: this.inr(p.amountPaise), owed: this.inr(Math.abs(p.owedPaise)) }) });
+    if (this.printer()) void this.print(p.id, p.number);
   }
 
   // ---- the receipt ----

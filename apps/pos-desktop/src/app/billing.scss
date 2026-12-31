@@ -40,8 +40,6 @@ dd { margin: 0; }
 .totals { display: grid; gap: var(--space-2); padding: var(--space-5); border-radius: var(--radius-lg); background: #0c111d; color: #a3b0bd; }
 .grand { padding-top: var(--space-3); border-top: 1px solid #26303f; color: #fff; }
 .grand dd { font-size: 42px; line-height: 1.2; font-weight: 700; }
-.modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); }
-.modes .ws-btn { padding: 0 var(--space-2); }
 .modes .on { border-color: var(--brand-600); background: var(--brand-50); }
 .paid { display: grid; gap: var(--space-2); padding: var(--space-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); font-size: 17px; }
 .paid dd { font-weight: 600; }
@@ -56,3 +54,8 @@ dd { margin: 0; }
 .off { font-size: 14px; line-height: 18px; color: var(--green-600); }
 .who span { display: inline-block; max-width: 96px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 .drawer { height: auto; min-height: 44px; padding: var(--space-2) var(--space-3); justify-content: space-between; text-align: left; white-space: normal; }
+.modes { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.modes .ws-btn { justify-content: space-between; padding: 0 var(--space-3); }
+kbd { white-space: nowrap; }
+.account { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-3); margin: 0; padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); overflow-wrap: anywhere; }
+.account small { display: block; margin: 0; color: var(--ink-muted); font-size: 14px; }

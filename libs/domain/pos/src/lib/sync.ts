@@ -57,7 +57,7 @@ export class ReferenceCloud {
       if (e.type !== 'BillCreated') {
         const taken: Answer = { key: e.key, status: 'applied' };
         if (e.type === 'ShiftClosed') this.shifts.set(e.body.id, e.body);
-        else this.credits.set(e.body.id, e.body);
+        else if (e.type === 'CreditNoteCreated') this.credits.set(e.body.id, e.body);
         this.seen.set(e.key, taken);
         return taken;
       }

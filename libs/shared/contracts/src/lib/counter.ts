@@ -91,3 +91,24 @@ export interface CounterAnswer {
   status: 'applied' | 'duplicate' | 'refused';
   reason?: string;
 }
+
+export interface CounterCustomer {
+  id: string;
+  name: string;
+  nameTa: string | null;
+  phone: string | null;
+  address: string | null;
+  /** The most they may owe; null: no limit was set. */
+  limitPaise: number | null;
+  /** What they owe by all the cloud has. */
+  balancePaise: number;
+}
+
+/** Customers, read as the items are. */
+export interface CounterCustomers {
+  whole: boolean;
+  customers: CounterCustomer[];
+  gone: string[];
+  after: string | null;
+  bookmark: string;
+}

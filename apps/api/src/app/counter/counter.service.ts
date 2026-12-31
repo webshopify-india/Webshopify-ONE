@@ -68,7 +68,7 @@ export class CounterService {
         .filter((p) => p.role === 'owner' || !p.scope?.length || p.scope.includes(b.id))
         .map(({ id, name, role, pin }): CounterPerson => ({ id, name, role, pin: pin as string }));
       const isId = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(lastBill ?? '');
-      const last = isId ? await tx.execute(sql`SELECT 1 FROM sales.counter_message WHERE org_id = ${device.orgId} AND key IN (${`${lastBill}:BillCreated:1`}, ${`${lastBill}:ShiftClosed:1`}, ${`${lastBill}:CreditNoteCreated:1`})`) : null;
+      const last = isId ? await tx.execute(sql`SELECT 1 FROM sales.counter_message WHERE org_id = ${device.orgId} AND key IN (${`${lastBill}:BillCreated:1`}, ${`${lastBill}:ShiftClosed:1`}, ${`${lastBill}:CreditNoteCreated:1`}, ${`${lastBill}:KadanReceived:1`}, ${`${lastBill}:CustomerCreated:1`})`) : null;
       return {
         rescueKey: this.rescue.public,
         hasLast: last === null || last.rows.length > 0,

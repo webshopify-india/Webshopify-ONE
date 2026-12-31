@@ -79,6 +79,12 @@ export class SalesService {
     });
   }
 
+  private async customerOf(tx: Tx, ctx: TenantContext, id: string | null): Promise<Sale['customer']> {
+    if (!id) return null;
+    const { rows: [c] } = await tx.execute<Row>(sql`SELECT name, name_ta FROM crm.customer WHERE org_id = ${ctx.orgId} AND id = ${id}`);
+    return { id, name: c['name'] as string, nameTa: c['name_ta'] as string | null };
+  }
+
   private async credits(tx: Tx, ctx: TenantContext, which: SQL): Promise<CreditRow[]> {
     const { rows } = await tx.execute<Row>(sql`
       SELECT n.*, n.recipient->>'name' AS buyer, b.number AS bill_number, t.code AS counter,
@@ -114,7 +120,7 @@ export class SalesService {
         day,
         shifts: rows.map((r): ShiftRow => ({
           id: r['id'] as string, counter: r['counter'] as string, openedAt: at(r['opened_at']), openedBy: r['opened_by_name'] as string | null, closedAt: at(r['closed_at']), closedBy: r['closed_by_name'] as string | null, bills: r['bills'] as number, arrived: r['arrived'] as number, sales: Number(r['sales']),
-          byMode: r['by_mode'] as ShiftRow['byMode'], opening: Number(r['opening']), cashSales: Number(r['cash_sales']), returns: r['returns'] as number, returnsTotal: Number(r['returns_total']), cashReturns: Number(r['cash_returns']), expected: Number(r['expected']), counted: Number(r['counted']), firstCount: Number(r['first_count']), reason: r['reason'] as string | null,
+          byMode: r['by_mode'] as ShiftRow['byMode'], opening: Number(r['opening']), cashSales: Number(r['cash_sales']), returns: r['returns'] as number, returnsTotal: Number(r['returns_total']), cashReturns: Number(r['cash_returns']), received: Number(r['received_total']), cashReceived: Number(r['cash_received']), expected: Number(r['expected']), counted: Number(r['counted']), firstCount: Number(r['first_count']), reason: r['reason'] as string | null,
           moves: (r['moves'] as ShiftRow['moves']).map((m) => ({ ...m, at: at(m.at) })),
         })),
         outside: { bills: outside['bills'] as number, cash: Number(outside['cash']) },
@@ -138,6 +144,7 @@ export class SalesService {
         taxableValue: Number(b['taxable_value']), cgst: Number(b['cgst']), sgst: Number(b['sgst']), cess: Number(b['cess']), roundOff: Number(b['round_off']), grandTotal: Number(b['grand_total']),
         shop: { name: shop.name, nameTa: shop.nameTa ?? null, address: shop.address, state: shop.state, stateCode: shop.stateCode, gstin: shop.gstin ?? null },
         recipient: b['recipient'] as Sale['recipient'],
+        customer: await this.customerOf(tx, ctx, b['customer_id'] as string | null),
         returns: await this.credits(tx, ctx, sql`n.bill_id = ${id}`),
         lines: lines.map((l) => ({
           lineNo: l['line_no'] as number, name: l['name'] as string, nameTa: l['name_ta'] as string | null, unit: l['unit'] as string, hsnCode: l['hsn_code'] as string | null, qty: Number(l['qty']), unitPrice: Number(l['unit_price']), mrp: l['mrp'] === null ? null : Number(l['mrp']), discount: Number(l['discount']),

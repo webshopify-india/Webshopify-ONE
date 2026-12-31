@@ -33,7 +33,7 @@
         @if (b.buyerNeeded) { <p class="hint">{{ t('returns.buyerHow') }}</p> }
         <fieldset>
           <legend>{{ t('returns.how') }}</legend>
-          <div class="row">@for (m of modes; track m) { <label class="pick"><input type="radio" name="mode" [checked]="mode() === m" (change)="mode.set(m)" /> {{ t(m) }}</label> }</div>
+          <div class="row">@for (m of modes(); track m) { <label class="pick"><input type="radio" name="mode" [checked]="mode() === m" (change)="mode.set(m)" /> {{ t(m) }}</label> }</div>
         </fieldset>
         <p class="back-sum">{{ t('returns.amount') }} <strong class="num" data-testid="give">{{ inr(amount()) }}</strong></p>
         <div class="row">

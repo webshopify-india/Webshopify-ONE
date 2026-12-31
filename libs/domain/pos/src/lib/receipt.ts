@@ -1,7 +1,7 @@
 import { posDictionaries, receiptDictionaries, translate, type Lang } from '@webshopify-one/i18n';
 import { type BillLine } from './bill';
 import type { ReceiptRow } from './receipt-row';
-import type { KeptBill, KeptCredit } from './store';
+import type { KeptBill, KeptCredit, KeptReceipt } from './store';
 
 const money = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /** Figures without the sign of the rupee: no printer's own letters have it. */
@@ -14,7 +14,8 @@ const inIndia = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hou
  * What a receipt says, from the saved bill alone. The particulars are those of rules 46, 46A and 49 of the CGST Rules
  * for goods sold over the counter within the State, and of rule 53(1A) for a credit note; the FSSAI number by its orders of 2021.
  */
-export function receiptRows(bill: KeptBill | KeptCredit, lang: Lang): ReceiptRow[] {
+export function receiptRows(bill: KeptBill | KeptCredit | KeptReceipt, lang: Lang): ReceiptRow[] {
+  if (bill.type === 'R') return paymentRows(bill, lang);
   const t = (key: string, params?: Record<string, string | number>) => translate(receiptDictionaries, lang, key, params);
   const unit = (code: string) => translate(posDictionaries, lang, `unit.${code}`);
   const { shop } = bill;
@@ -89,12 +90,32 @@ export function receiptRows(bill: KeptBill | KeptCredit, lang: Lang): ReceiptRow
       rows.push({ kind: 'pair', left: [t('given')], right: figure(p.tenderedPaise) }, { kind: 'pair', left: [t('change')], right: figure(p.tenderedPaise - p.amountPaise), bold: true });
     }
   }
+  if ('customer' in bill && bill.customer && bill.payments.some((p) => p.mode === 'kadan')) {
+    const c = bill.customer;
+    rows.push(left(t('account', { name: (lang === 'ta' && c.nameTa) || c.name })), { kind: 'pair', left: [t('owed')], right: figure(c.owedPaise), bold: true });
+  }
   if (withTax) rows.push(left(t('included')));
   if (withTax && !credit) rows.push(left(t('reverse')));
   // Rules 46(q) and 49(h). Whether a printed receipt may go without is a question for the accountant.
   if (shop.taxMode !== 'unregistered') rows.push({ kind: 'space' }, left(t('sign', { shop: shopName })), { kind: 'space' });
   if (!credit) rows.push(centre(t('thanks')));
   return rows;
+}
+
+/** What a customer gets for money paid on their account. It is no bill: nothing was sold. */
+function paymentRows(r: KeptReceipt, lang: Lang): ReceiptRow[] {
+  const t = (key: string, params?: Record<string, string | number>) => translate(receiptDictionaries, lang, key, params);
+  const centre = (text: string, more: { bold?: boolean; big?: boolean } = {}): ReceiptRow => ({ kind: 'text', align: 'centre', text, ...more });
+  const owed = r.customer.owedPaise;
+  return [
+    ...(r.shop.test ? [centre(t('test'), { bold: true })] : []),
+    centre((lang === 'ta' && r.shop.nameTa) || r.shop.name, { bold: true, big: true }), centre(r.shop.address), ...(r.shop.phone ? [centre(t('phone', { phone: r.shop.phone }))] : []),
+    { kind: 'space' }, centre(t('title.R'), { bold: true }), ...(r.printed > 0 ? [centre(t('copy'), { bold: true })] : []), { kind: 'rule' },
+    { kind: 'text', text: t('numberR', { number: r.number }) }, { kind: 'text', text: t('date', { date: `${r.billDate.split('-').reverse().join('-')} ${inIndia.format(new Date(r.createdAt))}` }) },
+    { kind: 'text', text: t('account', { name: (lang === 'ta' && r.customer.nameTa) || r.customer.name }) }, { kind: 'rule' },
+    { kind: 'pair', left: [`${t('received')} (${t(r.mode)})`], right: `Rs ${figure(r.amountPaise)}`, bold: true, big: true },
+    { kind: 'pair', left: [t(owed < 0 ? 'advance' : 'owed')], right: figure(Math.abs(owed)), bold: true }, centre(t('thanks')),
+  ];
 }
 
 /** A page to try a printer with: big and small letters, a sum at the right edge and marks at both. It is no bill. */

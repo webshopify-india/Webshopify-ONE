@@ -1,4 +1,4 @@
-import type { CounterAnswer, CounterHello, CounterItems } from '@webshopify-one/contracts';
+import type { CounterAnswer, CounterCustomers, CounterHello, CounterItems } from '@webshopify-one/contracts';
 import type { Cloud } from '@webshopify-one/pos';
 
 /** The cloud answered, and the answer is no. */
@@ -60,6 +60,14 @@ export function cloudAt(server: string, token: string, appVersion: string): Clou
     async items(since, after) {
       const page = (await ask(server, 'GET', `/counter/items?${new URLSearchParams({ ...(since ? { since } : {}), ...(after ? { after } : {}) })}`, undefined, token)) as CounterItems;
       if (!Array.isArray(page.items) || !Array.isArray(page.gone) || typeof page.bookmark !== 'string') throw new Error('not the answer of a cloud');
+      return page;
+    },
+    async customers(since, after) {
+      const page = (await ask(server, 'GET', `/counter/customers?${new URLSearchParams({ ...(since ? { since } : {}), ...(after ? { after } : {}) })}`, undefined, token).catch((error) => {
+        if (error instanceof CloudRefused && error.status === 404) return null;
+        throw error;
+      })) as CounterCustomers | null;
+      if (page && (!Array.isArray(page.customers) || !Array.isArray(page.gone) || typeof page.bookmark !== 'string')) throw new Error('not the answer of a cloud');
       return page;
     },
   };

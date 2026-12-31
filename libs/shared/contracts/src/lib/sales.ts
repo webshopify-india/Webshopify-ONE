@@ -27,7 +27,7 @@ export interface CreditRow {
   billId: string;
   billNumber: string;
   amount: number;
-  mode: Exclude<PayMode, 'kadan'>;
+  mode: PayMode;
   reason: string;
   /** False: the goods could not be sold again. */
   restocked: boolean;
@@ -65,6 +65,8 @@ export interface Sale extends Omit<SaleRow, 'buyer' | 'items' | 'modes'> {
   roundOff: number;
   shop: { name: string; nameTa: string | null; address: string; state: string; stateCode: string; gstin: string | null };
   recipient: { name: string; address: string; state: string; stateCode: string } | null;
+  /** On whose account it is. */
+  customer: { id: string; name: string; nameTa: string | null } | null;
   /** What came back of it. */
   returns: CreditRow[];
   lines: Array<{ lineNo: number; name: string; nameTa: string | null; unit: string; hsnCode: string | null; qty: number; unitPrice: number; mrp: number | null; discount: number; taxRatePercent: number; cessPercent: number; taxableValue: number; lineTotal: number }>;
@@ -101,6 +103,9 @@ export interface ShiftRow {
   returns: number;
   returnsTotal: number;
   cashReturns: number;
+  /** Paid on accounts of customers, and how much of it in cash. */
+  received: number;
+  cashReceived: number;
   expected: number;
   counted: number;
   /** What was counted before the counter said what it expected. */

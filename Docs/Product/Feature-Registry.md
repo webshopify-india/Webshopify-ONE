@@ -33,7 +33,7 @@ IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in t
 | F-POS-004 | Item and bill discounts within permission limits; manager PIN override. Built in WSO-054 and WSO-055 (ADR-031, ADR-032) | R1 | P0 | AC-POS-004 |
 | F-POS-005 | Hold and resume bills. Built in WSO-054 | R1 | P0 | AC-POS-005 |
 | F-POS-006 | Returns and exchanges as credit notes referencing the original bill. Built in WSO-057 for bills of the same counter (ADR-034) | R1 | P0 | AC-POS-006 |
-| F-POS-007 | Split payments across cash, UPI, card and kadan | R1 | P0 | AC-POS-007 |
+| F-POS-007 | Split payments across cash, UPI, card and kadan. Built, kadan in WSO-059 | R1 | P0 | AC-POS-007 |
 | F-POS-008 | Document types: tax invoice, bill of supply, invoice-cum-bill of supply, cash memo; mandated texts | R1 | P0 | AC-POS-008 |
 | F-POS-009 | Per-terminal, per-type invoice series ≤ 16 characters, financial-year reset, offline allocation | R1 | P0 | AC-POS-009 |
 | F-POS-010 | Thermal receipts 58 mm and 80 mm in Tamil and English with raster fallback; cutter and drawer kick | R1 | P0 | AC-POS-010 |
@@ -87,11 +87,11 @@ IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in t
 
 | ID | Feature | Release | Priority | AC |
 | --- | --- | --- | --- | --- |
-| F-CRM-001 | Customers with phone, GSTIN, address, consent flags. Built in WSO-058 but for the counter (ADR-035) | R1 | P0 | AC-CRM-001 |
-| F-CRM-002 | Kadan ledger: entries from bills and receipts, balance, statements. Built in WSO-058 but for bills (ADR-035) | R1 | P0 | AC-CRM-002 |
+| F-CRM-001 | Customers with phone, GSTIN, address, consent flags. Built in WSO-058 and WSO-059 (ADR-035); the counter keeps no GSTIN | R1 | P0 | AC-CRM-001 |
+| F-CRM-002 | Kadan ledger: entries from bills and receipts, balance, statements. Built in WSO-058 and WSO-059 (ADR-035) | R1 | P0 | AC-CRM-002 |
 | F-CRM-003 | Reminder links and messages (click-to-chat in R1; automated in R4) | R1 | P1 | AC-CRM-003 |
 | F-CRM-004 | Purchase history per customer | R1 | P1 | — |
-| F-CRM-005 | Credit limits with manager override, offline warning | R1 | P0 | AC-CRM-002 |
+| F-CRM-005 | Credit limits with manager override, offline warning. Built in WSO-059 (ADR-035) | R1 | P0 | AC-CRM-002 |
 | F-CRM-006 | Loyalty points and redemption | R4 | P1 | — |
 | F-CRM-007 | Segments and offers | R4 | P1 | — |
 

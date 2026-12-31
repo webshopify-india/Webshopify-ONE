@@ -12,6 +12,10 @@
 <ws-pin [lang]="lang()" [people]="people()" [first]="lastWho()" [heading]="t('lock.title')" [text]="t(lines().length ? 'lock.bill' : 'lock.text')" [check]="unlockWith" (passed)="unlocked($event)" />
 } @else if (approving(); as a) {
 <ws-pin [lang]="lang()" [people]="approvers()" [first]="null" [heading]="t('approve.title', { percent: a.percent })" [text]="t('approve.text', { percent: discountPercent() })" [canLeave]="true" [check]="approveWith" (passed)="approved()" (closed)="approving.set(null)" />
+} @else if (allowing() !== null) {
+<ws-pin [lang]="lang()" [people]="approvers()" [heading]="t('kadan.allow', { amount: inr(allowing()!) })" [text]="t('kadan.allowText', { name: customer() ? customerName(customer()!) : '', limit: inr(customer()?.limitPaise ?? 0) })" [canLeave]="true" [check]="allowWith" (passed)="allowed()" (closed)="allowing.set(null)" />
+} @else if (choosing(); as c) {
+<ws-accounts [lang]="lang()" [forBill]="c === 'bill'" (chosen)="choseCustomer($event)" (paid)="received($event)" (closed)="choosing.set(null)" />
 } @else if (settingUp() === 'shop') {
 <ws-shop-setup [lang]="lang()" (closed)="closeSetup()" />
 } @else if (settingUp() === 'shift') {
@@ -124,6 +128,10 @@
     @if (!lines().length) {
       <button type="button" class="ws-btn ws-btn--secondary drawer" [disabled]="special() || busy()" (click)="openSetup('shift')" data-testid="drawer"><span>{{ shiftSince() ? t('shift.isOpen', { when: when(shiftSince()!) }) : t('shift.isClosed') }}</span> <kbd>F6</kbd></button>
       <button type="button" class="ws-btn ws-btn--secondary drawer" [disabled]="special() || busy()" (click)="openReturns()" data-testid="returns"><span>{{ t('returns.title') }}</span> <kbd>Shift F9</kbd></button>
+      <button type="button" class="ws-btn ws-btn--secondary drawer" [disabled]="special() || busy()" (click)="openAccounts()" data-testid="accounts"><span>{{ t('accounts.title') }}</span> <kbd>Shift F8</kbd></button>
+    }
+    @if (customer(); as c) {
+      <div class="account" data-testid="on-account"><span><small>{{ t('kadan.on') }}</small><strong>{{ customerName(c) }}</strong><small class="num">{{ t(c.balancePaise < 0 ? 'accounts.advance' : 'accounts.owed') }} {{ inr(c.balancePaise < 0 ? -c.balancePaise : c.balancePaise) }}</small></span><button type="button" class="ws-btn ws-btn--ghost" [disabled]="busy()" (click)="choosing.set('bill')">{{ t('kadan.change') }}</button></div>
     }
     <div class="modes" role="group" [attr.aria-label]="t('key.pay')">
       @for (m of modes; track m.mode) {

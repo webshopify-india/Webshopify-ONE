@@ -12,8 +12,8 @@ export interface ReturnedLine {
 
 export type CreditLine = BillLine & { lineNo: number };
 export type CreditTotals = Omit<BillTotals, 'lines'> & { lines: CreditLine[] };
-/** How the money goes back. */
-export type RefundMode = Exclude<Payment['mode'], 'kadan'>;
+/** How the money goes back; `kadan`: not as money, the customer of the bill owes less. */
+export type RefundMode = Payment['mode'];
 
 export interface CreditNote extends CreditTotals {
   id: string;
@@ -29,7 +29,7 @@ export interface CreditNote extends CreditTotals {
   recipient: Recipient | null;
 }
 
-export type ReturnProblem = 'BILL_GONE' | 'NOTHING' | 'QTY' | 'REASON' | 'RECIPIENT' | 'TOO_LATE';
+export type ReturnProblem = 'CUSTOMER' | 'BILL_GONE' | 'NOTHING' | 'QTY' | 'REASON' | 'RECIPIENT' | 'TOO_LATE';
 
 /** What came back before, by line of the bill. */
 export function returnedByLine(before: readonly ReturnedLine[]): Map<number, number> {

@@ -1,9 +1,10 @@
 import { BadRequestException, Body, Controller, Get, HttpCode, Post, Query } from '@nestjs/common';
-import type { CounterAnswer, CounterHello, CounterItems, CounterMessage } from '@webshopify-one/contracts';
+import type { CounterAnswer, CounterCustomers, CounterHello, CounterItems, CounterMessage } from '@webshopify-one/contracts';
 import { AllowWhenReadOnly } from '../subscriptions/allow-read-only.decorator';
 import { requireDevice } from '../tenant/tenant-context';
 import { BillsService } from './bills.service';
 import { CounterService } from './counter.service';
+import { KadanService } from './kadan.service';
 
 /** For registered billing counters only (ADR-026): no person's sign-in opens these. */
 @Controller('counter')
@@ -11,6 +12,7 @@ export class CounterController {
   constructor(
     private readonly counter: CounterService,
     private readonly bills: BillsService,
+    private readonly kadan: KadanService,
   ) {}
 
   /** The counter says that it is there and learns whose bills it writes. Changes nothing of the shop, so it works in a read-only account. */
@@ -27,6 +29,12 @@ export class CounterController {
   @Get('items')
   items(@Query('since') since?: string, @Query('after') after?: string): Promise<CounterItems> {
     return this.counter.items(requireDevice(), since, after);
+  }
+
+  /** Customers and what they owe, changed since a bookmark, or all of them. */
+  @Get('customers')
+  customers(@Query('since') since?: string, @Query('after') after?: string): Promise<CounterCustomers> {
+    return this.kadan.customers(requireDevice(), since, after);
   }
 
   /**

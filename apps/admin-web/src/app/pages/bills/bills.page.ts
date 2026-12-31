@@ -112,6 +112,7 @@ const SILENT_MS = 15 * 60_000;
                       <div><dt>{{ t('shifts.cashSales') }}</dt><dd class="num">{{ inr(s.cashSales) }}</dd></div>
                       @for (m of s.moves; track $index) { <div data-testid="move"><dt>{{ m.reason }} <span class="ws-help">{{ time(m.at) }}@if (m.by) { · {{ m.by }} }</span></dt><dd class="num">{{ m.amount < 0 ? '−' : '+' }}{{ inr(diff(m.amount, 0)) }}</dd></div> }
                       @if (s.returns) { <div><dt>{{ t('shifts.cashReturns') }}</dt><dd class="num">−{{ inr(s.cashReturns) }}</dd></div> }
+                      @if (s.received) { <div><dt>{{ t('shifts.cashReceived') }}</dt><dd class="num">+{{ inr(s.cashReceived) }}</dd></div> }
                       <div><dt>{{ t('shifts.expected') }}</dt><dd class="num">{{ inr(s.expected) }}</dd></div>
                       <div><dt>{{ t('shifts.counted') }}</dt><dd class="num">{{ inr(s.counted) }}</dd></div>
                       <div class="shift__all"><dt>{{ t('bills.takings') }} ({{ t(s.bills === 1 ? 'bills.countOne' : 'bills.count', { count: s.bills }) }})</dt><dd class="num">{{ inr(s.sales) }}</dd></div>
