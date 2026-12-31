@@ -157,7 +157,6 @@ export class SetupPage {
   }
 
   protected async signOut(): Promise<void> {
-    await this.session.signOut();
-    await this.router.navigateByUrl('/sign-in');
+    if (await this.session.signOut()) await this.router.navigateByUrl('/sign-in');
   }
 }

@@ -98,6 +98,7 @@ Each rule below was read from the primary source named on 2026-12-29 unless stat
 16. Compare the GST report of a sample month with a computation of their own (AC-FIN-002), in particular that table 12 is less returns, and that a credit note on a sale above one lakh to another State stands in table 9B whatever its own value (ADR-038).
 17. Say whether bills of supply belong into table 13, and under which name; the form names invoices and credit notes. The report lists them under invoices for outward supply.
 18. Say what is to be done with a bill that arrives from a counter after its month was filed.
+19. Say how a shop gives up credit for goods lost, written off or used by itself (section 17(5)) and for bills unpaid after 180 days (rule 37), and whether the report should list both; stock write-offs and payments to suppliers are recorded already (ADR-039).
 
 ## 9. Unverified items carried forward
 

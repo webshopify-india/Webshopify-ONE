@@ -4,6 +4,14 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — GSTR-3B and purchases (WSO-063)
+
+- **The GST report shows the summary for GSTR-3B** from the shop's own books, to compare with what the portal fills in, and what was bought.
+- **The Excel file** has two more sheets: GSTR-3B and the purchase register.
+- **A lost line leaves no empty page any more**, and a sign-out that failed says so (ISS-085).
+- Released on the way: `2026.12.31-0740b50` with the GST report (WSO-062), and a test installer of the same state.
+- ADR-039, RC-107, question 19 to the accountant; ISS-037 closed: section 16 is read from the official site.
+
 ## 2026-12-31 — The GST report (WSO-062)
 
 - **Reports** in the menu shows the sales of a month or a quarter in the tables of GSTR-1, and says first what is missing from them.

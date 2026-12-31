@@ -2,7 +2,7 @@ import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import type { GstReport, GstSums, GstTable } from '@webshopify-one/contracts';
 import { withTenant, type DbHandle, type TenantContext, type Tx } from '@webshopify-one/core';
 import { todayInIndia } from '@webshopify-one/inventory';
-import { gstr1, stateName, type DocRow, type Gstr1, type OutDoc, type OutLine, type TaxSums } from '@webshopify-one/tax';
+import { gstr1, gstr3b, stateName, type DocRow, type Gstr1, type Gstr3b, type InwardDoc, type OutDoc, type OutLine, type TaxSums } from '@webshopify-one/tax';
 import { sql, type SQL } from 'drizzle-orm';
 import { PermissionsService } from '../auth/permissions.service';
 import { BranchAccessService } from '../branches/branch-access.service';
@@ -14,7 +14,9 @@ type Row = Record<string, unknown>;
 export interface GstQuery { month?: string; months?: string; gstin?: string; test?: string }
 /** A document of the period: what the form needs of it, and what the register shows. */
 interface Doc extends OutDoc, TaxSums { type: string; terminal: string; year: string; sequence: number; taxMode: string; shopGstin: string | null; shopState: string; roundOffPaise: number }
-interface Gathered { report: GstReport; docs: Doc[]; tables: Gstr1 }
+/** A supplier's bill, or goods that went back to one. */
+interface Bought extends InwardDoc { date: string; number: string | null; against: string | null; supplier: string; stateCode: string; roundOffPaise: number; grandPaise: number }
+interface Gathered { report: GstReport; docs: Doc[]; tables: Gstr1; bought: Bought[]; summary: Gstr3b | null; credit: boolean }
 
 const paise = (v: unknown) => Math.round(Number(v) * 100);
 const taxOf = (r: Row): TaxSums => ({ taxablePaise: paise(r['taxable_value']), cgstPaise: paise(r['cgst']), sgstPaise: paise(r['sgst']), igstPaise: paise(r['igst']), cessPaise: paise(r['cess']) });
@@ -23,7 +25,7 @@ const sum = <T>(rows: readonly T[], of: (row: T) => number) => rows.reduce((n, r
 const sums = (rows: readonly TaxSums[]): TaxSums => ({ taxablePaise: sum(rows, (r) => r.taxablePaise), igstPaise: sum(rows, (r) => r.igstPaise), cgstPaise: sum(rows, (r) => r.cgstPaise), sgstPaise: sum(rows, (r) => r.sgstPaise), cessPaise: sum(rows, (r) => r.cessPaise) });
 const placeName = (code: string) => `${code}-${stateName(code) ?? ''}`;
 
-/** What the accountant needs for GST: the tables of FORM GSTR-1 and a register of the sales (ADR-038). */
+/** What the accountant needs for GST: the tables of FORM GSTR-1 and GSTR-3B, and registers of sales and purchases (ADR-038, ADR-039). */
 @Injectable()
 export class ReportsService {
   constructor(
@@ -42,8 +44,8 @@ export class ReportsService {
     await this.permissions.require(ctx, 'ledger.export');
     return withTenant(this.handle.db, ctx, async (tx) => {
       const g = await this.gather(tx, ctx, q), r = g.report;
-      await this.audit.record(tx, ctx, { entity: 'gst_report', entityId: ctx.orgId, action: 'exported', after: { from: r.from, to: r.to, gstin: r.gstin, documents: g.docs.length, test: r.test.included } });
-      return { name: `${r.test.included ? 'TEST-' : ''}GST-sales-${r.gstin ?? 'no-gstin'}-${r.from.slice(0, 7)}${r.from.slice(0, 7) === r.to.slice(0, 7) ? '' : `-to-${r.to.slice(0, 7)}`}.xlsx`, file: xlsx(sheetsOf(g)) };
+      await this.audit.record(tx, ctx, { entity: 'gst_report', entityId: ctx.orgId, action: 'exported', after: { from: r.from, to: r.to, gstin: r.gstin, documents: g.docs.length, purchases: g.bought.length, test: r.test.included } });
+      return { name: `${r.test.included ? 'TEST-' : ''}GST-${r.gstin ?? 'no-gstin'}-${r.from.slice(0, 7)}${r.from.slice(0, 7) === r.to.slice(0, 7) ? '' : `-to-${r.to.slice(0, 7)}`}.xlsx`, file: xlsx(sheetsOf(g)) };
     });
   }
 
@@ -74,10 +76,33 @@ export class ReportsService {
     if (q.gstin && !gstins.includes(q.gstin)) throw new BadRequestException({ message: 'No bills of this GSTIN in the period', code: 'GSTIN_NOT_FOUND' });
     // Without a word on it: the registration used last; null only where no document has one. A shop may get its GSTIN in the middle of a month.
     const last = read.reduce<Doc | null>((a, d) => (d.shopGstin && (!a || d.date >= a.date) ? d : a), null);
-    const gstin = q.gstin ?? last?.shopGstin ?? null;
+    const { rows: [org] } = await tx.execute<Row>(sql`SELECT gst_scheme, gstin FROM core.organisation WHERE id = ${ctx.orgId}`);
+    const now = org['gst_scheme'] === 'regular' ? (org['gstin'] as string | null) : null;
+    // A month in which nothing was sold yet belongs to the registration the shop has now.
+    const gstin = q.gstin ?? last?.shopGstin ?? (read.length ? null : now);
     const docs = read.filter((d) => d.shopGstin === gstin);
     const regular = docs.filter((d) => d.taxMode === 'regular');
     const tables = gstr1(regular, regular[0]?.shopState ?? '');
+
+    const { rows: suppliers } = await tx.execute<Row>(sql`
+      SELECT false AS back, b.bill_date::text AS day, b.supplier_invoice_no AS number, NULL AS against, s.name, s.gstin, s.state_code, s.state_code <> br.state_code AS inter, b.taxable_value, b.cgst, b.sgst, b.igst, b.cess, b.round_off, b.grand_total,
+             (SELECT coalesce(sum(l.taxable_value), 0) FROM purchase.purchase_line l WHERE l.org_id = b.org_id AND l.bill_id = b.id AND l.tax_rate_percent = 0) AS untaxed
+      FROM purchase.purchase_bill b JOIN purchase.supplier s ON s.org_id = b.org_id AND s.id = b.supplier_id JOIN core.branch br ON br.org_id = b.org_id AND br.id = b.branch_id
+      WHERE b.org_id = ${ctx.orgId} AND ${mine(sql`b.branch_id`)} AND b.cancelled_at IS NULL AND b.bill_date BETWEEN ${from} AND ${to}
+      UNION ALL
+      SELECT true, r.return_date::text, r.reference, b.supplier_invoice_no, s.name, s.gstin, s.state_code, s.state_code <> br.state_code, r.taxable_value, r.cgst, r.sgst, r.igst, r.cess, 0, r.total,
+             (SELECT coalesce(sum(x.taxable_value), 0) FROM purchase.purchase_return_line x JOIN purchase.purchase_line l ON l.org_id = x.org_id AND l.id = x.bill_line_id WHERE x.org_id = r.org_id AND x.return_id = r.id AND l.tax_rate_percent = 0)
+      FROM purchase.purchase_return r JOIN purchase.purchase_bill b ON b.org_id = r.org_id AND b.id = r.bill_id JOIN purchase.supplier s ON s.org_id = r.org_id AND s.id = r.supplier_id JOIN core.branch br ON br.org_id = r.org_id AND br.id = r.branch_id
+      WHERE r.org_id = ${ctx.orgId} AND ${mine(sql`r.branch_id`)} AND b.cancelled_at IS NULL AND r.return_date BETWEEN ${from} AND ${to}
+      ORDER BY 2, 1, 5, 3`);
+    const bought = suppliers.map((r): Bought => ({
+      back: r['back'] as boolean, date: r['day'] as string, number: r['number'] as string | null, against: r['against'] as string | null, supplier: r['name'] as string, gstin: r['gstin'] as string | null, stateCode: r['state_code'] as string, interState: r['inter'] as boolean,
+      untaxedPaise: paise(r['untaxed']), roundOffPaise: paise(r['round_off']), grandPaise: paise(r['grand_total']), ...taxOf(r),
+    }));
+    // Tax paid while the shop had no registration, or another one, is no credit of this one.
+    const credit = gstin !== null && gstin === now;
+    const summary = regular.length > 0 || credit ? gstr3b(tables, credit ? bought : []) : null;
+    const got = bought.filter((b) => !b.back), gone = bought.filter((b) => b.back);
 
     const { rows: used } = await tx.execute<Row>(sql`
       WITH docs AS (
@@ -102,7 +127,7 @@ export class ReportsService {
     const documents = (rows: readonly DocRow[]) => new Set(rows.map((r) => r.number)).size;
     const sold = docs.filter((d) => !d.against), back = docs.filter((d) => d.against);
     return {
-      docs: read, tables,
+      docs: read, tables, bought, summary, credit,
       report: {
         from, to, gstin, gstins, partial: ids !== null, outside: read.length - docs.length,
         test: { documents: every.filter(isTest).length, included },
@@ -117,6 +142,13 @@ export class ReportsService {
           const inOrder = [...of].sort((a, b) => a.sequence - b.sequence);
           return { credit: of[0].type === 'C', first: inOrder[0].number, last: inOrder[inOrder.length - 1].number, count: of.length, missing: missing.get(key) ?? 0 };
         }).sort((a, b) => Number(a.credit) - Number(b.credit) || (a.first < b.first ? -1 : 1)),
+        summary: summary && {
+          outward: rupees(summary.outward), untaxed: summary.untaxedPaise / 100,
+          interState: summary.interState.map((p) => ({ stateCode: p.place, state: stateName(p.place) ?? '', taxableValue: p.taxablePaise / 100, igst: p.igstPaise / 100 })),
+          credit: credit ? rupees(summary.credit) : null,
+          inwardUntaxed: { interState: summary.inwardUntaxed.interStatePaise / 100, intraState: summary.inwardUntaxed.intraStatePaise / 100 },
+        },
+        purchases: { count: got.length, amount: sum(got, (b) => b.grandPaise) / 100, returns: { count: gone.length, amount: sum(gone, (b) => b.grandPaise) / 100 }, taxWithoutGstin: sum(bought.filter((b) => b.gstin === null), (b) => (b.back ? -1 : 1) * (b.igstPaise + b.cgstPaise + b.sgstPaise + b.cessPaise)) / 100 },
         silent: silent.map((s) => s['code'] as string),
         refused: refused['n'] as number,
       },
@@ -150,7 +182,7 @@ function period(q: GstQuery): { from: string; to: string } {
 const TYPES: Readonly<Record<string, string>> = { I: 'Tax invoice', B: 'Bill of supply', M: 'Invoice-cum-bill of supply', S: 'Bill (not registered)', C: 'Credit note' };
 
 /** In English, in the words of the portal: that is where the accountant types or compares them. */
-function sheetsOf({ report: r, docs, tables: t }: Gathered): SheetOfCells[] {
+function sheetsOf({ report: r, docs, tables: t, bought, summary: s3, credit }: Gathered): SheetOfCells[] {
   const day = (d: string) => d.split('-').reverse().join('-');
   const money = (n: number): Cell => ({ paise: n });
   const col = (title: string, width = 14) => ({ title, width });
@@ -182,6 +214,15 @@ function sheetsOf({ report: r, docs, tables: t }: Gathered): SheetOfCells[] {
       all('4A - Sales to registered buyers (b2b)', t.b2b), all('5 - Large sales to other States, buyers without GSTIN (b2cl)', t.b2cl), all('7 - Other sales to buyers without GSTIN, net (b2cs)', t.b2cs),
       ['8 - Nil rated and exempt, net (exemp)', money(sum(t.nil, (n) => n.nilPaise + n.exemptPaise))], all('9B - Credit notes to registered buyers (cdnr)', t.cdnr, -1), all('9B - Credit notes on large sales (cdnur)', t.cdnur, -1),
       all('12 - All of these by HSN', t.hsn), [], ...know] },
+    { name: 'GSTR-3B', notes: about, columns: [col('Table of GSTR-3B', 60), ...TAX], rows: s3 ? [
+      ['3.1(a) - Taxable outward supplies, net of credit notes', ...tax(s3.outward)], ['3.1(c) - Nil rated and exempt outward supplies, net', money(s3.untaxedPaise)],
+      ...(s3.interState.length ? s3.interState.map((p): Cell[] => [`3.2 - of these to unregistered persons in ${placeName(p.place)}`, money(p.taxablePaise), money(p.igstPaise)]) : [['3.2 - Inter-State supplies to unregistered persons', money(0), money(0)] as Cell[]]),
+      ...(credit ? [['4(A)(5) - Tax on bills of suppliers with a GSTIN, less goods returned', ...tax(s3.credit)] as Cell[]] : []),
+      ['5 - Bought without tax from suppliers with a GSTIN, Inter-State', money(s3.inwardUntaxed.interStatePaise)], ['5 - Bought without tax from suppliers with a GSTIN, Intra-State', money(s3.inwardUntaxed.intraStatePaise)], [],
+      ['The portal fills in tables 3.1 and 3.2 from GSTR-1 and table 4 from GSTR-2B. These figures come from the books of the shop and are there to be compared.'],
+      ['Credit may be taken only for bills that GSTR-2B shows: compare the sheet Purchase register with it, bill by bill.'],
+      ['Not taken off: credit that has to be given up, as for goods lost or written off, for own use, or for bills not paid within 180 days; and tax under reverse charge is not in this file.'],
+    ] : [['No bill of a shop under regular GST in this period.']] },
     listed('b2b', t.b2b, true), listed('b2cl', t.b2cl, false),
     { name: 'b2cs', notes: about, columns: [place, col('Supply', 14), col('Rate', 8), ...TAX], rows: t.b2cs.map((p) => [placeName(p.place), p.interState ? 'Inter-State' : 'Intra-State', p.ratePercent, ...tax(p)]) },
     noted('cdnr', t.cdnr, true), noted('cdnur', t.cdnur, false),
@@ -189,5 +230,6 @@ function sheetsOf({ report: r, docs, tables: t }: Gathered): SheetOfCells[] {
     hsn('hsn(b2b)', true), hsn('hsn(b2c)', false),
     { name: 'docs', notes: about, columns: [col('Nature of Document', 30), col('From', 20), col('To', 20), col('Total Number'), col('Cancelled'), col('Not arrived')], rows: r.series.map((s) => [s.credit ? 'Credit Note' : 'Invoices for outward supply', s.first, s.last, s.count, 0, s.missing]) },
     { name: 'Sales register', notes: about, columns: [col('GSTIN of the shop', 20), col('Date'), col('Number', 20), col('Document', 28), col('Against', 20), ...buyers, place, ...TAX, col('Round off', 10), col('Total')], rows: docs.map((d) => { const sign = d.against ? -1 : 1; return [d.shopGstin, day(d.date), d.number, TYPES[d.type] ?? d.type, d.against?.number ?? null, d.gstin, d.buyer, placeName(d.place ?? d.shopState), ...tax(d, sign), money(d.roundOffPaise * sign || 0), money(d.grandPaise * sign)]; }) },
+    { name: 'Purchase register', notes: about, columns: [col('Date'), col('Bill of the supplier', 22), col('Document', 12), col('Against', 22), col('GSTIN of Supplier', 20), col('Supplier', 28), col('State of Supplier', 22), ...TAX, col('Round off', 10), col('Total')], rows: bought.map((b) => { const sign = b.back ? -1 : 1; return [day(b.date), b.number, b.back ? 'Return' : 'Bill', b.against, b.gstin, b.supplier, placeName(b.stateCode), ...tax(b, sign), money(b.roundOffPaise * sign || 0), money(b.grandPaise * sign)]; }) },
   ];
 }
