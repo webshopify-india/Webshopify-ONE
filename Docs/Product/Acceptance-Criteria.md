@@ -43,6 +43,7 @@ Each criterion is testable and names its evidence. Performance figures are targe
 | AC-POS-014 | Weight from a connected scale appears within 1 s and cannot be edited after capture; the bill stores the scale identity | Benchmark B13 |
 | AC-POS-015 | An update downloads in the background, installs at shift close or next start, verifies the signature, and rolls back on failure; terminals on a channel receive only that channel's releases | Update test on staging channel |
 | AC-POS-016 | No line of a bill is sold above the item's MRP, or above the MRP of its batch where the batch has one: not by a typed price, a changed price or a label scanned at the counter. The counter says why and takes no money for it. Goods without an MRP are not held to one (Packaged Commodities Rules, rule 18(2)) | Integration test; e2e test |
+| AC-POS-017 | The owner, the manager for their branches and the accountant see a day's bills with its sums by way of payment, and each bill as it was printed; a cashier does not. The page says which bills were not taken and why, and which counter has not been heard from, so that a sum that may lack bills is never shown as complete. A bill cannot be changed there | API suite; browser suite in both languages |
 
 ## SYNC
 

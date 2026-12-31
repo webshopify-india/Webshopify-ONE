@@ -1,0 +1,45 @@
+/** The shop's bills as the web application reads them (WSO-052). Amounts are rupees. */
+export type PayMode = 'cash' | 'upi' | 'card' | 'kadan';
+
+export interface SaleRow {
+  id: string;
+  number: string;
+  billDate: string;
+  /** The counter's clock. */
+  madeAt: string;
+  counter: string;
+  items: number;
+  grandTotal: number;
+  modes: PayMode[];
+  buyer: string | null;
+  /** From a counter that is still a test build: its receipt says that it is no bill. */
+  test: boolean;
+}
+
+export interface SalesDay {
+  day: string;
+  /** Null for a search by number, which is of no one day. */
+  totals: { bills: number; taxableValue: number; tax: number; cess: number; grandTotal: number; byMode: Array<{ mode: PayMode; amount: number; unverified: number }> } | null;
+  bills: SaleRow[];
+  /** Ask again with this for older ones; null when these are all. */
+  before: string | null;
+  /** When each counter was last heard of: what it sold since then is not in these figures. */
+  counters: Array<{ code: string; name: string; lastHeardAt: string | null }>;
+  /** Messages of counters that were not taken, whatever their day. */
+  refused: Array<{ key: string; reason: string; counter: string; number: string | null; grandTotal: number | null; receivedAt: string }>;
+}
+
+export interface Sale extends Omit<SaleRow, 'buyer' | 'items' | 'modes'> {
+  docType: 'I' | 'B' | 'M' | 'S';
+  branchId: string;
+  receivedAt: string;
+  taxableValue: number;
+  cgst: number;
+  sgst: number;
+  cess: number;
+  roundOff: number;
+  shop: { name: string; nameTa: string | null; address: string; state: string; stateCode: string; gstin: string | null };
+  recipient: { name: string; address: string; state: string; stateCode: string } | null;
+  lines: Array<{ lineNo: number; name: string; nameTa: string | null; unit: string; hsnCode: string | null; qty: number; unitPrice: number; mrp: number | null; discount: number; taxRatePercent: number; cessPercent: number; taxableValue: number; lineTotal: number }>;
+  payments: Array<{ mode: PayMode; amount: number; tendered: number | null; unverified: boolean }>;
+}

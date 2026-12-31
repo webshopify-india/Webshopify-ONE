@@ -1971,6 +1971,8 @@ for (const lang of LANGS) {
           await expect(page.getByText(t('expiry.summary.expired'), { exact: true })).toBeVisible();
           await expect(page.getByRole('columnheader', { name: t('expiry.value'), exact: true })).toHaveCount(0);
           await expect(page.locator('main')).not.toContainText('₹');
+          // Nor are a day's takings.
+          await expect(page.getByRole('link', { name: t('nav.bills'), exact: true })).toHaveCount(0);
           await page.getByRole('link', { name: t('nav.labels'), exact: true }).click();
           await expectPath(page, '/app/labels');
 
@@ -2413,6 +2415,100 @@ for (const lang of LANGS) {
         });
       });
 
+      test('the owner reads what a counter sold: the day with its sums, a bill as it was printed, one that was not taken, and a counter that is silent', async ({ page }) => {
+        const json = async <T>(answer: { json(): Promise<unknown>; ok(): boolean; text(): Promise<string> }) => {
+          expect(answer.ok(), await answer.text()).toBe(true);
+          return (await answer.json()) as T;
+        };
+        const get = async <T>(url: string) => json<T>(await page.request.get(`/api/v1${url}`));
+        const { branches } = await get<{ branches: Array<{ id: string; name: string; invoicePrefix: string; first: boolean }> }>('/branches');
+        const branch = branches.find((b) => b.first) as (typeof branches)[number];
+        // A counter of its own: the plan allows one, so the one that waits for its code makes room.
+        for (const c of await get<Array<{ id: string; branchId: string; status: string }>>('/terminals')) if (c.branchId === branch.id && c.status !== 'deactivated') await json(await page.request.post(`/api/v1/terminals/${c.id}/deactivate`, { data: {} }));
+        const counter = await json<{ registrationCode: string }>(await page.request.post('/api/v1/terminals', { data: { branchId: branch.id, code: 'B1', name: 'Front' } }));
+        const { deviceToken } = await json<{ deviceToken: string }>(await page.request.post('/api/v1/terminals/register', { data: { code: counter.registrationCode, devicePublicKey: 'ed25519:e2e' } }));
+        const device = { headers: { authorization: `Device ${deviceToken}` } };
+        const hello = await json<{ shop: object }>(await page.request.post('/api/v1/counter/hello', { ...device, data: {} }));
+        const { items } = await json<{ items: Array<{ variantId: string; name: string; nameTa: string | null; unit: string; hsnCode: string | null }> }>(await page.request.get('/api/v1/counter/items', device));
+        const tea = items.find((i) => i.name === 'Tea 250 g') as (typeof items)[number];
+        const billDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+        const [year, month] = billDate.split('-').map(Number);
+        const fy = String((month >= 4 ? year + 1 : year) % 100).padStart(2, '0');
+        /** One line at 5 %, 105.00 a piece: 100.00 and twice 2.50. */
+        const bill = (n: number, pieces: number, over: Record<string, unknown> = {}) => {
+          const id = `01${Array.from({ length: 24 }, () => '0123456789ABCDEFGHJKMNPQRSTVWXYZ'[Math.floor(Math.random() * 32)]).join('')}`;
+          const sum = { taxablePaise: 10_000 * pieces, cgstPaise: 250 * pieces, sgstPaise: 250 * pieces, cessPaise: 0 };
+          const body = {
+            id, number: `I${branch.invoicePrefix}B1/${fy}/${String(n).padStart(6, '0')}`, type: 'I', billDate, createdAt: new Date(Date.now() - (10 - n) * 60_000).toISOString(), recipient: null, roundOffPaise: 0, grandPaise: 10_500 * pieces, ...sum,
+            shop: { ...hello.shop, address: '1, Old Street, Karur 639001', phone: null, hsnDigits: 4, test: true }, payments: [{ mode: 'cash', amountPaise: 10_500 * pieces, tenderedPaise: 10_500 * pieces + 5_000 }],
+            lines: [{ variantId: tea.variantId, name: 'Tea as printed', nameTa: 'அச்சிட்ட தேயிலை', unit: tea.unit, hsnCode: '0902', qtyMilli: 1000 * pieces, pricePaise: 10_500, mrpPaise: null, discountPaise: 0, ratePercent: 5, cessPercent: 0, totalPaise: 10_500 * pieces, ...sum }], ...over,
+          };
+          return { key: `${id}:BillCreated:1`, type: 'BillCreated', body };
+        };
+        const buyer = { ta: { name: 'செல்வி', address: '12, காந்தி தெரு, மதுரை' }, en: { name: 'Selvi', address: '12, Gandhi Street, Madurai' } }[lang];
+        const messages = [bill(1, 1), bill(2, 2, { recipient: { ...buyer, state: 'Tamil Nadu', stateCode: '33' }, payments: [{ mode: 'cash', amountPaise: 6_000 }, { mode: 'upi', amountPaise: 15_000, unverified: true }] }), bill(3, 3, { grandPaise: 1 })];
+        const { answers } = await json<{ answers: Array<{ status: string }> }>(await page.request.post('/api/v1/counter/messages', { ...device, data: { messages } }));
+        expect(answers.map((a) => a.status)).toEqual(['applied', 'applied', 'refused']);
+
+        await page.goto('/app');
+        await page.getByRole('link', { name: t('nav.bills'), exact: true }).click();
+        await expectPath(page, '/app/bills');
+        await expect(page).toHaveTitle(`${t('nav.bills')} · Webshopify One`);
+        const rows = page.getByTestId('bill');
+        await expect(rows).toHaveCount(2);
+        // The latest first; its buyer and both ways it was paid.
+        await expect(rows.nth(0)).toContainText(messages[1].body.number);
+        await expect(rows.nth(0)).toContainText(buyer.name);
+        await expect(rows.nth(0)).toContainText(`${t('bills.mode.cash')} + ${t('bills.mode.upi')}`);
+        await expect(rows.nth(0)).toContainText('₹210.00');
+        const totals = page.getByTestId('totals');
+        await expect(totals).toContainText('₹315.00');
+        await expect(totals).toContainText(t('bills.count', { count: 2 }));
+        await expect(totals).toContainText('₹15.00');
+        await expect(totals).toContainText(t('bills.onValue', { amount: '₹300.00' }));
+        await expect(totals.locator('.modes')).toHaveText(new RegExp(`${t('bills.mode.cash')}\\s*₹165\\.00.*UPI\\s*₹150\\.00.*${t('bills.unverified')}\\s*₹150\\.00`));
+        await expect(page.getByTestId('refused')).toContainText(`${messages[2].body.number} · ₹0.01`);
+        await expect(page.getByTestId('refused')).toContainText(t('bills.reason.SUM'));
+        await expect(page.getByTestId('silent')).toHaveCount(0);
+        await page.screenshot({ path: test.info().outputPath(`49-bills-${lang}.png`), fullPage: true });
+
+        // One of them, as printed: its own words and the shop's address of that day.
+        await rows.nth(0).getByRole('link').click();
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText(messages[1].body.number);
+        await expect(page.locator('main')).toContainText('1, Old Street, Karur 639001');
+        await expect(page.getByTestId('buyer')).toContainText(buyer.address);
+        await expect(page.locator('tbody')).toContainText(lang === 'ta' ? 'அச்சிட்ட தேயிலை' : 'Tea as printed');
+        await expect(page.getByTestId('sums')).toHaveText(/₹200\.00.*₹5\.00.*₹5\.00.*₹210\.00.*₹60\.00.*₹150\.00/);
+        await expect(page.locator('main')).toContainText(t('bills.final'));
+        await page.screenshot({ path: test.info().outputPath(`50-bill-${lang}.png`), fullPage: true });
+        await page.getByRole('link', { name: `← ${t('bills.back')}`, exact: true }).click();
+        await expect(rows).toHaveCount(2);
+
+        // Yesterday had none; a number finds its bill whatever the day.
+        await page.getByRole('button', { name: t('bills.dayBefore'), exact: true }).click();
+        await expect(page.getByText(t('bills.empty'), { exact: true })).toBeVisible();
+        await expect(totals).toContainText('₹0.00');
+        await page.getByLabel(t('bills.find'), { exact: true }).fill('000001');
+        await page.keyboard.press('Enter');
+        await expect(rows).toHaveCount(1);
+        await expect(rows).toContainText(messages[0].body.number);
+        await expect(totals).toHaveCount(0);
+        await page.getByLabel(t('bills.find'), { exact: true }).fill('a b');
+        await page.keyboard.press('Enter');
+        await expect(page.locator('.ws-banner--error').first()).toHaveText(t('bills.numberWrong'));
+
+        // The counter has not called for an hour: today's sums may lack bills, and the page says so.
+        await asOwner((db) => db.query(`UPDATE core.terminal SET last_sync_at = now() - interval '1 hour' WHERE branch_id = $1 AND code = 'B1'`, [branch.id]));
+        await page.goto('/app/bills');
+        await expect(page.getByTestId('silent')).toContainText('B1 · Front');
+        await expect(rows).toHaveCount(2);
+
+        // On a phone nothing runs past the side.
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expectNoSidewaysScroll(page);
+        await page.setViewportSize({ width: 1280, height: 800 });
+      });
+
       test('every list fits a laptop screen in both languages: nothing in a table is pushed out of sight', async ({ page }) => {
         await page.setViewportSize({ width: 1280, height: 800 });
         const wide: string[] = [];
@@ -2441,6 +2537,11 @@ for (const lang of LANGS) {
         await expect(page.getByRole('columnheader', { name: t('purchases.lineTotal'), exact: true })).toBeVisible();
         await measure('a bill');
         const bill = page.url();
+        await opens('/app/bills', /B1\//);
+        await page.getByTestId('bill').first().getByRole('link').click();
+        await expect(page.getByTestId('sums')).toBeVisible();
+        await measure('a bill of a counter');
+        const sale = page.url();
         for (const path of ['/app/branches', '/app/products', '/app/stock', '/app/expiry', '/app/counts', '/app/transfers']) {
           await page.goto(path);
           await measure(path);
@@ -2449,14 +2550,14 @@ for (const lang of LANGS) {
         const long: Record<string, unknown> = {
           name: 'Sri Venkateswara Wholesale Provisions and General Merchants', nameTa: 'ஸ்ரீ வெங்கடேஸ்வரா மொத்த மளிகை மற்றும் பொதுப் பொருட்கள் விற்பனையாளர்கள்',
           supplierName: 'Sri Venkateswara Wholesale Provisions and General Merchants', supplierNameTa: 'ஸ்ரீ வெங்கடேஸ்வரா மொத்த மளிகை மற்றும் பொதுப் பொருட்கள் விற்பனையாளர்கள்',
-          gstin: '33AAPFU0939F1ZV', supplierInvoiceNo: 'SVW/2026-27/9999', dues: 12345678.9, grandTotal: 12345678.9, returnedTotal: 2345678.9, lineTotal: 12345678.9, taxableValue: 12345678.9, unitCost: 1234567.8901, balance: 12345678.9, mrp: 123456.5, sellingPrice: 123456.5,
+          gstin: '33AAPFU0939F1ZV', supplierInvoiceNo: 'SVW/2026-27/9999', dues: 12345678.9, grandTotal: 12345678.9, returnedTotal: 2345678.9, lineTotal: 12345678.9, taxableValue: 12345678.9, unitCost: 1234567.8901, amount: 12345678.9, unitPrice: 123456.5, buyer: 'Sri Venkateswara Wholesale Provisions and General Merchants', balance: 12345678.9, mrp: 123456.5, sellingPrice: 123456.5,
         };
         const swell = (node: unknown): unknown => JSON.parse(JSON.stringify(node), function (this: unknown, key: string, part: unknown) {
           // A unit and a tax class keep their names: they come from a fixed list, with a code and no status of their own.
           const fixed = typeof this === 'object' && this !== null && 'code' in this && !('status' in this);
           return [swollen(long, key, part), part][Number(fixed)];
         });
-        await page.route(/\/api\/v1\/(users|terminals|purchases|branches|inventory|catalogue\/products)/, async (route) => {
+        await page.route(/\/api\/v1\/(users|terminals|purchases|branches|inventory|sales|catalogue\/products)/, async (route) => {
           const answer = await route.fetch();
           await route.fulfill({ response: answer, json: swell(await answer.json()) as object });
         });
@@ -2465,7 +2566,10 @@ for (const lang of LANGS) {
         await measure('a bill with long names and large amounts');
         await page.getByRole('button', { name: t('returns.start'), exact: true }).click();
         await measure('a bill with goods going back');
-        for (const path of ['/app/users', '/app/terminals', '/app/suppliers', '/app/purchases', '/app/branches', '/app/products', '/app/stock', '/app/expiry', '/app/counts', '/app/transfers']) {
+        await page.goto(sale);
+        await expect(page.getByTestId('sums')).toBeVisible();
+        await measure('a bill of a counter with long names and large amounts');
+        for (const path of ['/app/users', '/app/terminals', '/app/suppliers', '/app/purchases', '/app/bills', '/app/branches', '/app/products', '/app/stock', '/app/expiry', '/app/counts', '/app/transfers']) {
           await page.goto(path);
           await measure(`${path} with long names and large amounts`);
           await page.screenshot({ path: test.info().outputPath(`wide${path.split('/').join('-')}-${lang}.png`), scale: 'css' });

@@ -45,7 +45,7 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 
 ## Next steps
 
-Since 2026-12-31 also WSO-052, in progress ahead of M07: a billing counter joins its shop, bills its items, and its bills reach the cloud once each with their stock (ADR-026, ADR-027). There is no page for them yet.
+Since 2026-12-31 also WSO-052, in progress ahead of M07: a billing counter joins its shop, bills its items, and its bills reach the cloud once each with their stock (ADR-026, ADR-027). The owner sees them on the Bills page.
 
 Tasks in `TASKS.md` on 2026-12-30: 51 in all; 24 completed (confirmed by the owner on 2026-12-30), 14 delivered and waiting for the owner's review, 1 in progress (WSO-006, the M01 benchmark: the counter's store and, since 2026-12-31, its billing screen, receipts without a printer, and Electron measured beside Tauri on a Windows server: Electron recommended, ADR-002; the printer is chosen on a page and Windows' print queues are used, ADR-025), 1 ready to start (WSO-036, which needs a host name for staging), 7 blocked on a decision or on hardware, 4 in the backlog.
 

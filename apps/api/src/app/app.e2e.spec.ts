@@ -2898,6 +2898,53 @@ describe.skipIf(!hasDb)('API end to end', () => {
       await owner.end();
     }
 
+    // What the owner reads: the day's sums over all its bills, each bill in its own words, and what was not taken.
+    interface Day { totals: { bills: number; grandTotal: number; taxableValue: number; byMode: Json[] } | null; bills: Array<Json & { id: string; number: string }>; before: string | null; counters: Json[]; refused: Json[] }
+    const read = async (query: string, headers: Record<string, string> = auth) => {
+      const answer = await call('GET', `/sales/bills${query}`, undefined, headers);
+      return { status: answer.status, day: answer.json as unknown as Day };
+    };
+    const { day } = await read(`?branchId=${branch.id}`);
+    // 5, 3, 11, 1, 1, 1, 1 and 1 pieces at 35.50, each bill rounded to the rupee.
+    const sums = [5, 3, 11, 1, 1, 1, 1, 1].map((n) => Math.round(n * 35.5));
+    expect(day.totals).toEqual({ bills: 8, taxableValue: 24 * 35.5, tax: 0, cess: 0, grandTotal: sums.reduce((a, b) => a + b), byMode: [{ mode: 'cash', amount: sums.reduce((a, b) => a + b), unverified: 0 }] });
+    expect(day.bills).toHaveLength(8);
+    expect(day.bills.find((b) => b.number === first.body.number)).toMatchObject({ items: 3, grandTotal: 178, modes: ['cash'], counter: 'K1', buyer: null, test: true });
+    expect(day.counters).toMatchObject([{ code: 'K1', name: 'Front' }]);
+    expect(day.refused).toHaveLength(9);
+    expect(day.refused.find((x) => x['key'] === damaged.key)).toMatchObject({ reason: 'SUM', counter: 'K1', number: damaged.body.number, grandTotal: damaged.body.grandPaise / 100 });
+    expect((await read('?day=2020-01-01')).day).toMatchObject({ totals: { bills: 0, grandTotal: 0, byMode: [] }, bills: [] });
+    expect((await read(`?number=${encodeURIComponent('/000001'.toLowerCase())}`)).day).toMatchObject({ totals: null, bills: [{ number: first.body.number }] });
+    for (const wrong of ['?day=2027-02-30', '?day=x', '?number=%25', '?branchId=1', '?before=1']) expect((await read(wrong)).status, wrong).toBe(400);
+    const one = await call('GET', `/sales/bills/${day.bills.find((b) => b.number === first.body.number)?.id}`, undefined, auth);
+    expect(one.json).toMatchObject({
+      number: first.body.number, docType: 'S', grandTotal: 178, roundOff: 0.5, shop: { name: 'Bill Stores', state: 'Tamil Nadu' }, recipient: null, payments: [{ mode: 'cash', amount: 178, tendered: 188, unverified: false }],
+      lines: [{ name: 'As printed', nameTa: 'அச்சிட்டபடி', qty: 1, unitPrice: 35.5, lineTotal: 35.5 }, { qty: 3, lineTotal: 106.5 }, { qty: 1 }],
+    });
+    // Not for a cashier, a counter, another shop, or a manager of another branch.
+    const person = async (role: string, n: number, branchIds?: string[]) => {
+      expect((await call('POST', '/users', { name: role, phone: `9${alt}${n}`, role, ...(branchIds ? { branchScope: branchIds } : {}) }, auth)).status).toBe(201);
+      return { authorization: `Bearer ${(await signIn(`9${alt}${n}`)).token}`, 'x-org-id': shop.orgId };
+    };
+    await shiftActiveSubscription(shop.orgId, 48, 72);
+    const second2 = (await call('POST', '/branches', { name: 'Anna Nagar' }, auth)).json['id'] as string;
+    expect((await read('', await person('cashier', 3))).status).toBe(403);
+    expect((await read('', device)).status).toBe(403);
+    expect((await read('', await person('accountant', 4))).day.bills).toHaveLength(8);
+    const elsewhere = await person('manager', 5, [second2]);
+    expect((await read('', elsewhere)).day).toMatchObject({ totals: { bills: 0 }, bills: [], counters: [], refused: [] });
+    expect((await read(`?branchId=${branch.id}`, elsewhere)).status).toBe(403);
+    for (const headers of [elsewhere, stranger.auth]) expect((await call('GET', `/sales/bills/${day.bills[0].id}`, undefined, headers)).status).toBe(404);
+
+    // A busy day: the list comes in pages, the sums are of all of it.
+    const busy = Array.from({ length: 130 }, (_, i) => billOf([[theirs, 1]], { prefix: stranger.branch.invoicePrefix, sequence: i + 1, price: 1_000 }));
+    for (let i = 0; i < 130; i += 65) expect(new Set(await send(busy.slice(i, i + 65), stranger.device))).toEqual(new Set(['applied']));
+    const page1 = (await read('', stranger.auth)).day;
+    const page2 = (await read(`?before=${page1.before}`, stranger.auth)).day;
+    expect([page1.totals?.bills, page1.totals?.grandTotal, page1.bills.length, page2.bills.length, page2.before]).toEqual([130, 1300, 100, 30, null]);
+    // Made within the same millisecond, some have no order among themselves here; a counter's own ids count up.
+    expect([...page1.bills, ...page2.bills].map((b) => b.number).sort()).toEqual(busy.map((b) => b.body.number));
+
     // The counter asks whether its last bill is still there.
     const has = async (lastBill: string, headers = device) => (await call('POST', '/counter/hello', { lastBill }, headers)).json['hasLast'];
     expect([await has(first.body.id), await has(billOf([[soap, 1]]).body.id), await has('nonsense'), await has(first.body.id, stranger.device)]).toEqual([true, false, true, false]);

@@ -11,6 +11,7 @@ import { PurchasesModule } from './purchases/purchases.module';
 import { ObservabilityModule } from './observability/observability.module';
 import { OrganisationsModule } from './organisations/organisations.module';
 import { PlatformModule } from './platform/platform.module';
+import { SalesModule } from './sales/sales.module';
 import { SettingsModule } from './settings/settings.module';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { TerminalsModule } from './terminals/terminals.module';
@@ -34,6 +35,7 @@ import { UsersModule } from './users/users.module';
     CatalogueModule,
     InventoryModule,
     PurchasesModule,
+    SalesModule,
   ],
 })
 export class AppModule {}

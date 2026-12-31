@@ -4,6 +4,14 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — The owner sees the bills (WSO-052, part 3)
+
+- **Bills** in the web application: a day of a branch with its sums, the tax in it and how it was paid; every bill as it was printed; a search by number. For the owner, a manager's own branches and the accountant (`sales.bill.view`, migration 0018).
+- **A sum that may lack bills says so:** the page names a counter that has not been heard from for fifteen minutes, and the bills that were not taken, with the reason in words.
+- Nothing can be changed there. "Sales, coming soon" is gone from the menu.
+- Added: AC-POS-017.
+- Still open in WSO-052: a new code for a replaced PC and the bills of a removed one (ISS-078, ISS-081), the counter's clock (AC-SYNC-008), a copy of the counter's store (AC-SYNC-003).
+
 ## 2026-12-31 — A counter's bills reach the cloud, each once (WSO-052, part 2)
 
 - **What there is.** A bill goes up right after it is saved, with its lines, payments, buyer and the shop as printed. In the same step the stock goes down, from the batch that expires first.
