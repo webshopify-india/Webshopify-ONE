@@ -146,6 +146,10 @@ jobs:
         run: |
           docker compose --env-file "$TILE" -f infra/casaos/docker-compose.yml exec -T backup node scripts/db/backup-loop.mjs --check
           cat "$RUNNER_TEMP/backups/status.json"
+      - name: The watcher's rules
+        run: node --test scripts/deploy/watch-rules.test.mjs
+      - name: Broken on purpose, the tile mends itself (ADR-046)
+        run: node scripts/deploy/heal-check.mjs --env-file "$TILE"
       # Last, because it sends a burst of requests on purpose and the gateway then limits this address for a minute.
       - name: 'Security baseline: the running tile and the gateway''s limits (SB-20 to SB-26, 29)'
         run: node scripts/security/baseline.mjs --tile --limits --env-file "$TILE"

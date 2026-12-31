@@ -40,6 +40,33 @@ x-hardening: &hardening
   security_opt:
     - no-new-privileges:true
 
+# The health check of the two Node services, and their way out of a hang (ADR-046). Docker starts a program again
+# that has ended, and leaves one alone that no longer answers. So a program that has given no answer at all for a
+# minute, three looks in a row or more, is ended here, from inside its own container; "restart" does the rest.
+# An answer of any kind counts: an API that says "the database is away" is not restarted, for that would help nobody.
+# Kept here and not in the images, so that it also works with the images of earlier versions.
+x-alive: &alive |
+  const fs = require('fs'), [ready, alive, program] = process.argv.slice(1), note = '/tmp/silent';
+  const ask = (url) => fetch(url, { signal: AbortSignal.timeout(4000) }).then((r) => (r.body?.cancel(), r.ok ? 'ok' : 'answers'), () => 'silent');
+  const forget = () => fs.rmSync(note, { force: true });
+  (async () => {
+    if ((await ask(ready)) === 'ok') return forget(), 0;
+    if ((await ask(alive)) !== 'silent') return forget(), 1;
+    let silent = { since: Date.now(), looks: 0 };
+    try { silent = JSON.parse(fs.readFileSync(note, 'utf8')); } catch {}
+    silent.looks++;
+    fs.writeFileSync(note, JSON.stringify(silent));
+    if (silent.looks < 3 || Date.now() - silent.since < 60000) return 1;
+    for (const pid of fs.readdirSync('/proc').filter((d) => /^[0-9]+$$/.test(d) && d !== '1')) {
+      try {
+        if (fs.readFileSync('/proc/' + pid + '/cmdline', 'utf8').split('\0')[1] !== program) continue;
+        try { fs.appendFileSync('/proc/1/fd/1', JSON.stringify({ time: new Date().toISOString(), event: 'self-heal', program, silentSeconds: Math.round((Date.now() - silent.since) / 1000) }) + '\n'); } catch {}
+        process.kill(Number(pid), 'SIGKILL');
+      } catch {}
+    }
+    return 1;
+  })().then((code) => process.exit(code));
+
 x-icon: &icon https://www.webshopify.in/brand/icon-512.png
 
 services:
@@ -125,9 +152,12 @@ services:
         - CMD
         - node
         - -e
-        - "fetch('http://127.0.0.1:4000/robots.txt').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+        - *alive
+        - http://127.0.0.1:4000/robots.txt
+        - http://127.0.0.1:4000/robots.txt
+        - server/server.mjs
       interval: 15s
-      timeout: 5s
+      timeout: 10s
       retries: 3
       start_period: 10s
     networks:
@@ -169,9 +199,12 @@ services:
         - CMD
         - node
         - -e
-        - "fetch('http://127.0.0.1:3000/api/v1/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+        - *alive
+        - http://127.0.0.1:3000/api/v1/health/ready
+        - http://127.0.0.1:3000/api/v1/health
+        - main.js
       interval: 15s
-      timeout: 5s
+      timeout: 10s
       retries: 3
       start_period: 15s
     networks:
