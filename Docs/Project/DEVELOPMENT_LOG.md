@@ -4,6 +4,14 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2027-01-01 — The turnover (WSO-068)
+
+- **The owner is asked once a year** whether the turnover went above five crore, with three answers, as the two rules look at different years.
+- **Six digits of the HSN code** where the last year was above it.
+- **No taxed goods to a buyer with a GSTIN** where an e-invoice is needed, or before the owner has answered. Everybody else is billed as usual.
+- ADR-044, RC-108; ISS-080 and ISS-083 closed.
+- On the way: a test installer with quick keys (`59e3e52`, WSO-067).
+
 ## 2026-12-31 — Quick keys (WSO-067)
 
 - **Up to twenty items with a key of their own** on the billing screen, by Alt and a figure or by touch; goods sold by weight ask for it at once.

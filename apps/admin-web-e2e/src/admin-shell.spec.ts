@@ -2807,7 +2807,43 @@ for (const lang of LANGS) {
         await expectNoSidewaysScroll(page);
         await page.setViewportSize({ width: 1280, height: 800 });
 
+        // ---- how big the turnover was: asked of a shop under regular GST, which this one is not ----
+        await page.getByRole('link', { name: t('nav.terminals'), exact: true }).click();
+        await expect(page.getByLabel(t('terminals.discount'), { exact: true })).toBeVisible();
+        await expect(page.getByTestId('turnover')).toHaveCount(0);
+        const said = { asked: true, band: null as string | null, answeredFor: null as string | null, lastYear: '2025-26', due: true, shortHsn: 3 };
+        await page.route('**/api/v1/organisations/turnover', async (route) => {
+          if (route.request().method() === 'PUT') Object.assign(said, { band: (route.request().postDataJSON() as { band: string }).band, answeredFor: '2025-26', due: false });
+          await route.fulfill({ json: said });
+        });
+        await page.getByRole('link', { name: t('nav.dashboard'), exact: true }).first().click();
+        await expect(page.getByTestId('turnover-due')).toContainText(t('turnover.due'));
+        await page.getByRole('link', { name: t('turnover.go'), exact: true }).click();
+        const turnover = page.getByTestId('turnover');
+        await turnover.getByRole('button', { name: t('turnover.save'), exact: true }).click();
+        await expect(page.getByTestId('turnover-told')).toHaveText(t('turnover.choose'));
+        await turnover.getByLabel(t('turnover.never'), { exact: true }).check();
+        await expect(page.getByTestId('e-invoice')).toHaveCount(0);
+        await turnover.getByLabel(t('turnover.last', { year: '2025-26' }), { exact: true }).check();
+        await expect(page.getByTestId('e-invoice')).toBeVisible();
+        await turnover.getByRole('button', { name: t('turnover.save'), exact: true }).click();
+        await expect(page.getByTestId('turnover-told')).toHaveText(t('turnover.saved'));
+        await expect(page.getByTestId('short-hsn')).toContainText(t('turnover.short', { count: 3, digits: 6 }));
+        await page.screenshot({ path: test.info().outputPath(`50j-turnover-${lang}.png`), fullPage: true });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expectNoSidewaysScroll(page);
+        await page.setViewportSize({ width: 1280, height: 800 });
+        // A year later the answer is an old one, and is not chosen for the owner.
+        Object.assign(said, { lastYear: '2026-27', due: true });
+        await page.getByRole('link', { name: t('nav.dashboard'), exact: true }).first().click();
+        await expect(page.getByTestId('turnover-due')).toContainText(t('turnover.dueAgain', { year: '2026-27' }));
+        await page.getByRole('link', { name: t('turnover.go'), exact: true }).click();
+        await expect(turnover).toContainText(t('turnover.old', { year: '2025-26' }));
+        await expect(turnover.getByRole('radio', { checked: true })).toHaveCount(0);
+        await page.unroute('**/api/v1/organisations/turnover');
+
         // ---- its PC breaks down: a new one takes its place ----
+        await page.getByRole('link', { name: t('nav.dashboard'), exact: true }).first().click();
         await page.getByRole('link', { name: t('nav.terminals'), exact: true }).click();
         // How much a counter may take off is the owner's to say.
         const most = page.getByLabel(t('terminals.discount'), { exact: true });

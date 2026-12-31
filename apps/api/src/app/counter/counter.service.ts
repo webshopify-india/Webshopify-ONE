@@ -1,7 +1,7 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { CounterGap, CounterHello, CounterItem, CounterItems, CounterPerson, CounterRate } from '@webshopify-one/contracts';
 import { branch, membership, organisation, terminal, user, withTenant, type DbHandle } from '@webshopify-one/core';
-import { stateName, toPaise } from '@webshopify-one/tax';
+import { hsnDigitsOf, makesEInvoices, stateName, toPaise, type TurnoverBand } from '@webshopify-one/tax';
 import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
 import { DB } from '../db/db.module';
 import { RescueKey } from './rescue-key';
@@ -69,9 +69,11 @@ export class CounterService {
         .orderBy(asc(user.name)))
         .filter((p) => p.role === 'owner' || !p.scope?.length || p.scope.includes(b.id))
         .map(({ id, name, role, pin }): CounterPerson => ({ id, name, role, pin: pin as string }));
+      const said = (await this.settings.getIn(tx, device.orgId, 'gst.turnover')) as { band: TurnoverBand } | null;
       const isId = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(lastBill ?? '');
       const last = isId ? await tx.execute(sql`SELECT 1 FROM sales.counter_message WHERE org_id = ${device.orgId} AND key IN (${`${lastBill}:BillCreated:1`}, ${`${lastBill}:ShiftClosed:1`}, ${`${lastBill}:CreditNoteCreated:1`}, ${`${lastBill}:KadanReceived:1`}, ${`${lastBill}:CustomerCreated:1`})`) : null;
       return {
+        turnover: said || org.gstScheme !== 'regular' ? { hsnDigits: hsnDigitsOf(said?.band ?? null), eInvoice: org.gstScheme === 'regular' && makesEInvoices(said?.band ?? null) } : null,
         rescueKey: this.rescue.public,
         returnedElsewhere: await this.returns.elsewhere(tx, device),
         hasLast: last === null || last.rows.length > 0,

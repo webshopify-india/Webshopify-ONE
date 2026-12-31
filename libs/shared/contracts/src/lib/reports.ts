@@ -25,8 +25,9 @@ export interface GstReport {
   nil: { nilRated: number; exempt: number };
   /** Table 12, and what it lacks. */
   hsn: Array<GstSums & { registered: boolean; hsnCode: string | null; uqc: string; ratePercent: number; qty: number; value: number }>;
-  /** Value sold without an HSN code of at least four digits. */
+  /** Value sold without an HSN code of as many digits as the shop's turnover asks for. */
   withoutHsn: number;
+  hsnDigits: 4 | 6;
   /** Table 13: the numbers used, by series. */
   series: Array<{ credit: boolean; first: string; last: string; count: number; /** Used at the counter and not arrived here. */ missing: number }>;
   /** From the shop's own books, to compare with what the portal fills in; null for a shop that files none. */

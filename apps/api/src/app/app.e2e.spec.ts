@@ -3823,6 +3823,55 @@ describe.skipIf(!hasDb)('API end to end', () => {
     }
   }, 60_000);
 
+  it('asks a shop under regular GST once a year how big its turnover was, and tells the counters what follows (ADR-044, WSO-068, ISS-080, ISS-083)', async () => {
+    const alt = String((Number(suffix) + 101) % 100_000_000).padStart(8, '0');
+    const auth = { authorization: `Bearer ${(await signIn(`9${alt}0`)).token}` };
+    const orgId = ((await call('POST', '/organisations', { legalName: 'Big Stores', tradeName: 'Big Stores', gstScheme: 'regular', gstin: '33AAAAA0000A1Z0', ownerName: 'Devi' }, auth)).json['organisation'] as Json)['id'] as string;
+    const branch = (((await call('GET', '/branches', undefined, auth)).json['branches'] as Json[])[0]) as { id: string };
+    const created = await call('POST', '/terminals', { branchId: branch.id, code: 'K1', name: 'Front' }, auth);
+    const device = { authorization: `Device ${(await call('POST', '/terminals/register', { code: created.json['registrationCode'], devicePublicKey: 'ed25519:test' })).json['deviceToken']}` };
+    for (const [name, tax_class, hsn_code] of [['Tea', 'GST5', '0902'], ['Oil', 'GST5', '151620'], ['Soap', 'GST18', undefined], ['Rice', 'NIL', '1006']]) expect((await call('POST', '/catalogue/products', { name, selling_price: 100, tax_class, ...(hsn_code ? { hsn_code } : {}) }, auth)).status).toBe(201);
+    const view = async (headers: Record<string, string> = auth) => (await call('GET', '/organisations/turnover', undefined, headers)).json;
+    const say = async (band: unknown, headers: Record<string, string> = auth) => call('PUT', '/organisations/turnover', { band }, headers);
+    const told = async () => (await call('POST', '/counter/hello', {}, device)).json['turnover'];
+    const begins = Number(todayInIndia().slice(0, 4)) - (todayInIndia().slice(5, 7) < '04' ? 1 : 0), name = (y: number) => `${y}-${String((y + 1) % 100).padStart(2, '0')}`;
+
+    // Not said yet: the counters are told just that.
+    expect([await view(), await told()]).toEqual([{ asked: true, band: null, answeredFor: null, lastYear: name(begins - 1), due: true, shortHsn: 1 }, null]);
+    for (const wrong of [undefined, 'big', 5]) expect(((await say(wrong)).json['errors'] as Json[]).map((e) => e['field'])).toEqual(['band']);
+    expect((await say('never')).json).toMatchObject({ band: 'never', answeredFor: name(begins - 1), due: false, shortHsn: 1 });
+    expect(await told()).toEqual({ hsnDigits: 4, eInvoice: false });
+    await say('before');
+    expect(await told()).toEqual({ hsnDigits: 4, eInvoice: true });
+    // Six digits now: tea has four, soap none, oil six; rice bears no tax.
+    expect((await say('last')).json).toMatchObject({ band: 'last', due: false, shortHsn: 2 });
+    expect(await told()).toEqual({ hsnDigits: 6, eInvoice: true });
+    expect((await call('GET', '/reports/gst', undefined, auth)).json).toMatchObject({ hsnDigits: 6 });
+
+    // In a new year it is asked again; until then the counters go by what was said.
+    const owner = new pg.Client({ connectionString: process.env['DATABASE_OWNER_URL'] });
+    await owner.connect();
+    try {
+      await owner.query(`UPDATE core.setting SET value = jsonb_set(value, '{year}', to_jsonb($2::int)) WHERE org_id = $1 AND key = 'gst.turnover'`, [orgId, begins - 1]);
+    } finally {
+      await owner.end();
+    }
+    expect([await view(), await told()]).toMatchObject([{ band: 'last', answeredFor: name(begins - 2), due: true }, { hsnDigits: 6, eInvoice: true }]);
+
+    // The owner alone answers.
+    expect((await call('POST', '/users', { name: 'M', phone: `9${alt}1`, role: 'manager' }, auth)).status).toBe(201);
+    const manager = { authorization: `Bearer ${(await signIn(`9${alt}1`)).token}`, 'x-org-id': orgId };
+    expect([(await say('never', manager)).status, (await call('GET', '/organisations/turnover')).status, (await call('GET', '/organisations/turnover', undefined, device)).status]).toEqual([403, 401, 401]);
+    // A shop without registration is not asked, and its counter is told that nothing follows.
+    const small = { authorization: `Bearer ${(await signIn(`9${alt}5`)).token}` };
+    await call('POST', '/organisations', { legalName: 'Small', tradeName: 'Small', gstScheme: 'unregistered', ownerName: 'X' }, small);
+    expect(await view(small)).toMatchObject({ asked: false, due: false, shortHsn: 0 });
+    const theirs = (((await call('GET', '/branches', undefined, small)).json['branches'] as Json[])[0]) as { id: string };
+    const x1 = await call('POST', '/terminals', { branchId: theirs.id, code: 'X1', name: 'X' }, small);
+    const x = { authorization: `Device ${(await call('POST', '/terminals/register', { code: x1.json['registrationCode'], devicePublicKey: 'ed25519:test' })).json['deviceToken']}` };
+    expect((await call('POST', '/counter/hello', {}, x)).json['turnover']).toEqual({ hsnDigits: 4, eInvoice: false });
+  }, 60_000);
+
   it('replaces the PC of a counter by a counter of its own, and takes the bills the old one could not send from its second copy, for whoever may bring them (ADR-028, ISS-078, ISS-081)', async () => {
     const alt = String((Number(suffix) + 11) % 100_000_000).padStart(8, '0');
     const shopOf = async (phone: string) => {

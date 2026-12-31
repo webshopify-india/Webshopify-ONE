@@ -150,6 +150,12 @@ export function taxAsked<T extends { ratePercent: number; cessPercent: number }>
 
 const taxed = (l: BillLineInput) => l.ratePercent > 0 || l.cessPercent > 0;
 
+/**
+ * A document that needs an e-invoice number where the seller's turnover asks for them (rule 48(4)): taxed goods to a buyer
+ * with a GSTIN, sold or returned. Goods without tax go on a bill of supply, which needs none.
+ */
+export const forEInvoice = (recipient: Pick<Recipient, 'gstin'> | null, lines: readonly Pick<BillLineInput, 'ratePercent' | 'cessPercent'>[]): boolean => recipient?.gstin !== undefined && lines.some((l) => l.ratePercent > 0 || l.cessPercent > 0);
+
 /** Which document the law asks for: rules 46, 46A and 49. Goods at a nil rate are exempt supplies (section 2(47)). */
 export function billTypeFor(mode: TaxMode, lines: readonly BillLineInput[]): BillType {
   if (mode === 'unregistered') return 'S';

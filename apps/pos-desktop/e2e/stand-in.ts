@@ -1,4 +1,4 @@
-import type { CounterBill, CounterCustomer, CounterGap, CounterItem, CounterPerson, CounterReturn } from '@webshopify-one/contracts';
+import type { CounterBill, CounterCustomer, CounterGap, CounterHello, CounterItem, CounterPerson, CounterReturn } from '@webshopify-one/contracts';
 import { spkiOf } from '@webshopify-one/pos/rescue';
 import { generateKeyPairSync } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
@@ -25,6 +25,7 @@ export async function standIn() {
       cloud.items.set(variantId, { item: { variantId, name: `Tea ${n}`, nameTa: `தேயிலை ${n}`, hsnCode: '0902', unit: 'PCS', pricePaise: 10_000, mrpPaise: null, taxClass: 'GST5', barcodes: [`77${n}`], ...over }, changed: ++cloud.clock });
     },
     /** Bills of other counters, and what came back of this one's elsewhere. */
+    turnover: { hsnDigits: 4, eInvoice: false } as CounterHello['turnover'],
     others: [] as CounterBill[], gone: [] as string[], returnedElsewhere: [] as CounterReturn[],
     address: '',
     stop: () => Promise.resolve() as Promise<unknown>,
@@ -79,11 +80,11 @@ export async function standIn() {
       if (url.pathname === '/api/v1/counter/hello') cloud.versions.push(String(sent['appVersion']));
       if (url.pathname === '/api/v1/counter/hello')
         return say(200, {
-          rescueKey: spkiOf(cloud.key.publicKey), returnedElsewhere: cloud.returnedElsewhere,
+          rescueKey: spkiOf(cloud.key.publicKey), returnedElsewhere: cloud.returnedElsewhere, turnover: cloud.turnover,
           hasLast: !sent['lastBill'] || cloud.bills.has(sent['lastBill']) || [...cloud.shifts, ...cloud.credits, ...cloud.receipts].some((s) => s['id'] === sent['lastBill']),
           terminalId: cloud.id, branchCode: 'KAN', counterCode: cloud.letter, counterName: 'Front', branchName: 'Karur', gaps: cloud.gaps, discountPercent: cloud.discountPercent, people: cloud.people, lockMinutes: cloud.lockMinutes, shiftRequired: cloud.shiftRequired, now: new Date(Date.now() + cloud.ahead).toISOString(),
           shop: { name: 'Kannan Stores', nameTa: 'கண்ணன் ஸ்டோர்ஸ்', address: '4, Car Street, Karur 639001', state: 'Tamil Nadu', stateCode: '33', taxMode: 'regular', gstin: '33AAAAA0000A1Z0', fssai: null },
-          rates: [{ taxClassCode: 'GST5', ratePercent: 5, cessPercent: 0, effectiveFrom: '2017-07-01', effectiveTo: null }],
+          rates: [{ taxClassCode: 'GST5', ratePercent: 5, cessPercent: 0, effectiveFrom: '2017-07-01', effectiveTo: null }, { taxClassCode: 'NIL', ratePercent: 0, cessPercent: 0, effectiveFrom: '2017-07-01', effectiveTo: null }],
         });
       if (url.pathname === '/api/v1/counter/bills') return say(200, { bills: cloud.others.filter((b) => b.number.includes(url.searchParams.get('number') ?? '')) });
       const from = Number(url.searchParams.get('since') ?? 0);

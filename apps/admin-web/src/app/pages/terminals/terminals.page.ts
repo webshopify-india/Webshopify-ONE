@@ -5,6 +5,7 @@ import { ApiError, ApiService } from '../../core/api.service';
 import { BranchStore } from '../../core/branch.store';
 import { I18nService } from '../../core/i18n.service';
 import { SessionStore } from '../../core/session.store';
+import { TurnoverComponent } from './turnover.component';
 
 interface Branch {
   id: string;
@@ -31,7 +32,7 @@ interface Created {
 
 @Component({
   selector: 'ws-terminals-page',
-  imports: [RouterLink],
+  imports: [RouterLink, TurnoverComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ws-page">
@@ -48,6 +49,7 @@ interface Created {
       }
 
       @if (discountShown()) {
+        <ws-turnover />
         <form class="ws-card ws-row limit" (submit)="saveDiscount($event)">
           <div class="ws-field">
             <label class="ws-label" for="discount">{{ t('terminals.discount') }}</label>

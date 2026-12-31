@@ -59,7 +59,7 @@ const thisMonth = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolka
         @if (v.silent.length) { <div class="ws-banner ws-banner--warn">{{ t('gst.silent', { counters: v.silent.join(', ') }) }}</div> }
         @if (v.refused) { <div class="ws-banner ws-banner--error">{{ t('bills.refused', { count: v.refused }) }}</div> }
         @if (v.purchases.taxWithoutGstin) { <div class="ws-banner ws-banner--warn">{{ t('gst.taxNoGstin', { amount: inr(v.purchases.taxWithoutGstin) }) }}</div> }
-        @if (v.withoutHsn) { <div class="ws-banner ws-banner--warn" data-testid="no-hsn">{{ t('gst.withoutHsn', { amount: inr(v.withoutHsn) }) }}</div> }
+        @if (v.withoutHsn) { <div class="ws-banner ws-banner--warn" data-testid="no-hsn">{{ t('gst.withoutHsn', { amount: inr(v.withoutHsn), digits: v.hsnDigits }) }}</div> }
 
         @if (!v.bills.count && !v.notes.count && !v.purchases.count && !v.purchases.returns.count) {
           <p class="ws-card">{{ t('gst.empty') }}</p>

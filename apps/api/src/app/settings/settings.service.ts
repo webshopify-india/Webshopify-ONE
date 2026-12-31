@@ -1,6 +1,7 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { parsePackDeclarations } from '@webshopify-one/catalogue';
 import { setting, withTenant, type DbHandle, type TenantContext, type Tx } from '@webshopify-one/core';
+import { TURNOVER_BANDS } from '@webshopify-one/tax';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { PermissionsService } from '../auth/permissions.service';
 import { DB } from '../db/db.module';
@@ -43,6 +44,12 @@ export const SETTINGS: Record<string, { default: unknown; describe: string; vali
     default: false,
     describe: 'Whether a counter makes bills only while a shift is open: true or false (the default)',
     valid: (v) => typeof v === 'boolean',
+  },
+  'gst.turnover': {
+    default: null,
+    describe: 'How the turnover stands to five crore rupees, and the financial year it was said in. Set through PUT /organisations/turnover, which adds the year',
+    valid: (v) => typeof v === 'object' && v !== null && (TURNOVER_BANDS as readonly unknown[]).includes((v as { band?: unknown }).band) && Number.isInteger((v as { year?: unknown }).year),
+    clean: (v) => ({ band: (v as { band: string }).band, year: (v as { year: number }).year }),
   },
   'labels.pack_declarations': {
     default: null,

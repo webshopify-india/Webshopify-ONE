@@ -69,6 +69,8 @@ export interface AccountState {
   /** Items that cannot be sold, because their tax class has no rate today. */
   withoutRate: number;
   gaps: CounterGap[];
+  /** What keeps taxed goods from being billed to a buyer with a GSTIN: the shop needs e-invoices, or the owner has not said whether. */
+  toBusinesses: 'E_INVOICE' | 'TURNOVER' | null;
   /** Bills the cloud did not take. They are safe here, and a person has to look at them. */
   refused: number;
   /** When everything was last brought up to date; null: not yet. */
@@ -169,7 +171,7 @@ export interface GiveBack {
 /** `PIN`: the approver's PIN was not right. `APPROVER`: a manager has to allow it and none was named. */
 export type GiveBackResult =
   | { ok: true; id: string; number: string; grandPaise: number }
-  | { ok: false; problem: ReturnProblem | 'LOCKED' | 'CLOCK' | 'REMOVED' | 'SHOP_GAPS' | 'NO_SHIFT' | 'NOT_SAVED' | 'APPROVER' | 'OFFLINE' }
+  | { ok: false; problem: ReturnProblem | 'LOCKED' | 'CLOCK' | 'REMOVED' | 'SHOP_GAPS' | 'NO_SHIFT' | 'NOT_SAVED' | 'APPROVER' | 'OFFLINE' | 'E_INVOICE' | 'TURNOVER' }
   | { ok: false; problem: 'PIN'; pin: PinResult };
 
 /** A payment on an account. */
@@ -190,7 +192,7 @@ export interface ShiftView {
 /** `DIFFERS`: it is not closed; a reason is wanted. `STATE`: a shift is open already, or none is. */
 export type ShiftResult = { ok: true } | { ok: false; problem: 'LOCKED' | 'CLOCK' | 'STATE' | 'REASON' } | { ok: false; problem: 'DIFFERS'; expectedPaise: number };
 
-export type SaveResult = { ok: true; id: string; number: string; grandPaise: number; waiting: number } | { ok: false; problems: Array<BillProblem | 'ITEM_GONE' | 'NOT_SAVED' | 'SHOP_GAPS' | 'REMOVED' | 'CLOCK' | 'DISCOUNT_LIMIT' | 'LOCKED' | 'NO_SHIFT' | KadanProblem> };
+export type SaveResult = { ok: true; id: string; number: string; grandPaise: number; waiting: number } | { ok: false; problems: Array<BillProblem | 'ITEM_GONE' | 'E_INVOICE' | 'TURNOVER' | 'NOT_SAVED' | 'SHOP_GAPS' | 'REMOVED' | 'CLOCK' | 'DISCOUNT_LIMIT' | 'LOCKED' | 'NO_SHIFT' | KadanProblem> };
 
 /** A saved bill's receipt. `rows` are there only when the printer cannot write them and the window has to draw them. */
 export interface ReceiptJob {
