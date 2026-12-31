@@ -2510,6 +2510,22 @@ for (const lang of LANGS) {
         await page.getByRole('link', { name: `← ${t('bills.back')}`, exact: true }).click();
         await expect(rows).toHaveCount(2);
 
+        // One of its two pieces came back, spoilt: on the bill, among the day's returns, and beside the takings.
+        const one = { taxablePaise: 10_000, cgstPaise: 250, sgstPaise: 250, cessPaise: 0 };
+        const note = { ...messages[1].body, ...one, payments: undefined, id: `01${Array.from({ length: 24 }, () => '0123456789ABCDEFGHJKMNPQRSTVWXYZ'[Math.floor(Math.random() * 32)]).join('')}`, type: 'C', number: `C${branch.invoicePrefix}B1/${fy}/000001`, createdAt: new Date().toISOString(), against: { id: messages[1].body.id, number: messages[1].body.number, billDate }, mode: 'cash', reason: 'Packet torn', restock: false, grandPaise: 10_500, by: person, lines: messages[1].body.lines.map((l) => ({ ...l, ...one, lineNo: 1, qtyMilli: 1000, totalPaise: 10_500 })) };
+        expect(await json(await page.request.post('/api/v1/counter/messages', { ...device, data: { messages: [{ key: `${note.id}:CreditNoteCreated:1`, type: 'CreditNoteCreated', body: note }] } }))).toMatchObject({ answers: [{ status: 'applied' }] });
+        await page.reload();
+        const credit = page.getByTestId('credit');
+        for (const text of [note.number, messages[1].body.number, '−₹105.00', 'Packet torn', t('credits.spoilt'), buyer.name, t('credits.by', { name: 'Anbu' })]) await expect(credit).toContainText(text);
+        await expect(page.getByTestId('returned')).toHaveText(t('credits.returned', { amount: '₹105.00', left: '₹210.00' }));
+        await page.screenshot({ path: test.info().outputPath(`49c-returns-${lang}.png`), fullPage: true });
+        await credit.getByRole('link').click();
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText(messages[1].body.number);
+        await expect(credit).toContainText(note.number);
+        await expect(page.getByTestId('sums')).toContainText('₹210.00');
+        await page.getByRole('link', { name: `← ${t('bills.back')}`, exact: true }).click();
+        await expect(rows).toHaveCount(2);
+
         // Yesterday had none; a number finds its bill whatever the day.
         await page.getByRole('button', { name: t('bills.dayBefore'), exact: true }).click();
         await expect(page.getByText(t('bills.empty'), { exact: true })).toBeVisible();

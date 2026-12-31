@@ -4,6 +4,15 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — Goods returned (WSO-057)
+
+- **Shift + F9 on an empty screen**: find the bill by its number, say what came back and why, and give the money back. The counter makes a credit note with its own number; the bill stays as it is.
+- **The amounts come from the bill**, with its discounts and tax. In whatever parts goods come back, together they are the bill to the paisa.
+- **Stock returns to the batches** it came from, or is written off when the goods are spoilt. Cash given back is taken into account when the shift is closed.
+- **A manager or the owner allows it** with a PIN, where the shop has one.
+- **The cloud works each credit note out again** from its own copy of the bill. The owner sees returns on the Bills page, on the bill, and on the first page.
+- Migration 0022; a sixth check of the stock figures. Law: RC-102. What is left: ADR-034 and the new issue on bills of another counter.
+
 ## 2026-12-31 — Shifts and the cash drawer (WSO-056)
 
 - **F6 on an empty screen** opens the drawer's page: open a shift with the cash that is there, write down money taken out or put in, count and close.

@@ -103,7 +103,7 @@ Built by WSO-052 (migration `0017_sales.sql`, ADR-027): `bill` (org_id, id, bran
 - `bill_line` (id, org_id, bill_id, variant_id, batch_id, description, hsn_code, qty, unit_id, unit_price, discount, taxable_value, tax_rate_percent, cgst, sgst, igst, cess, line_total, price_source `list|override|weight_embedded`)
 - `bill_payment` (id, org_id, bill_id, mode `cash|upi|card|kadan|other`, amount, reference, status `recorded|verified|failed`, gateway_payment_id, verified_at)
 - `hold` (id, org_id, terminal_id, payload jsonb, created_at) — transient
-- `return` and `exchange` modelled as `bill` rows with `doc_type = CRN` and `against_bill_id`
+- Built by WSO-057 (migration `0022_credit_notes.sql`, ADR-034), not as `bill` rows: `credit_note` (org_id, id, bill_id, number, note_date, the amounts, refund_mode, reason, restocked, shop, recipient, made_by_name, approved_by_name, shift_id) and `credit_line` (org_id, note_id, bill_id, line_no of the bill, qty and amounts), both written once. An exchange is a credit note and a new bill
 
 ### purchase
 

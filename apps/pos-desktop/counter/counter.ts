@@ -3,13 +3,13 @@ import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { isLang, type Lang } from '@webshopify-one/i18n';
 import type { CounterHello, CounterPerson } from '@webshopify-one/contracts';
-import { BillRefused, CounterStore, billTotals, discounted, pullItems, push, tooMuchOff, PAPER, billTypeFor, isPlain, isWords, oneLine, seal, printPicture, printText, receiptRows, taxAsked, testRows, type BillLineInput, type Off, type CounterProduct, type Paper, type Payment, type TaxMode, type Terminal } from '@webshopify-one/pos';
+import { BillRefused, CounterStore, ReturnRefused, billTotals, discounted, pullItems, push, tooMuchOff, PAPER, billTypeFor, isPlain, isWords, oneLine, seal, printPicture, printText, receiptRows, taxAsked, testRows, type BillLineInput, type Off, type CounterProduct, type Paper, type Payment, type TaxMode, type Terminal } from '@webshopify-one/pos';
 import { TEST_SHOP, product } from '@webshopify-one/pos/testing';
 import { readAccount, writeAccount, type Account, type Vault } from './account';
 import { Clock } from './clock';
 import { SecondCopy } from './copy';
 import { CloudRefused, cloudAt, isServer, register } from './cloud';
-import type { AccountState, Buyer, Held, JoinResult, CounterBridge, CounterState, Item, Line, Person, PinAnswer, PinResult, ReceiptJob, PrinterChoice, SaveResult, Setup, ShiftResult, ShiftView } from './contract';
+import type { AccountState, Buyer, FoundBill, GiveBack, GiveBackResult, Held, JoinResult, CounterBridge, CounterState, Item, Line, Person, PinAnswer, PinResult, ReceiptJob, PrinterChoice, SaveResult, Setup, ShiftResult, ShiftView, SoldBill } from './contract';
 import { People, mayApprove, type Guard } from './people';
 import { isAddress, printerAt, type Printer } from './printer';
 import { installedPrinters } from './windows-printer';
@@ -371,6 +371,15 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
     return { ...draft, allowed: draft.lines.length > 0 ? draftOf(store.draft()).allowed : null };
   };
 
+  /** What keeps a bill or a credit note from being made, whatever is on it. */
+  const billStands = () => {
+    if (account?.removed) return 'REMOVED' as const;
+    if (locked()) return 'LOCKED' as const;
+    if (wrongDay()) return 'CLOCK' as const;
+    // Bills of a shop without address or number would be none.
+    if (account && (!canOpen(account.hello) || account.hello.gaps.length > 0)) return 'SHOP_GAPS' as const;
+    return account?.hello?.shiftRequired && !store.shift() ? ('NO_SHIFT' as const) : null;
+  };
   const by = () => who && { id: who.id, name: who.name };
   /** What keeps a bill from being made keeps the drawer's book from being written as well. */
   const shiftStands = (): ShiftResult | null => (locked() ? { ok: false, problem: 'LOCKED' } : wrongDay() ? { ok: false, problem: 'CLOCK' } : null);
@@ -388,7 +397,49 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
     return isWords(text) ? text : null;
   };
 
+  /** What the window asks to take back, read strictly: it names lines and quantities, never an amount. */
+  const giveBackOf = (value: unknown): GiveBack => {
+    const { billId, lines, mode, reason, restock, buyer } = (value ?? {}) as Partial<GiveBack>;
+    if (!Array.isArray(lines) || lines.length > 1000 || !lines.every((l) => Number.isSafeInteger(l?.lineNo) && Number.isSafeInteger(l?.qtyMilli)) || !['cash', 'upi', 'card'].includes(mode as string) || typeof restock !== 'boolean') throw new Error('not goods that come back');
+    return { billId: textOf(billId), lines: lines.map(({ lineNo, qtyMilli }) => ({ lineNo, qtyMilli })), mode: mode as GiveBack['mode'], reason: reasonOf(reason) ?? '', restock, buyer: buyerOf(buyer) };
+  };
+
   const answers: Answers = {
+    findBills: (text): FoundBill[] => store.findBills(textOf(text)),
+    soldBill: (id): SoldBill | null => {
+      const b = store.bill(textOf(id));
+      return b && { id: b.id, number: b.number, createdAt: b.createdAt, grandPaise: b.grandPaise, lines: b.lines, returned: store.returned(b.id), buyer: b.recipient && { name: b.recipient.name, address: b.recipient.address }, buyerNeeded: terminal.shop.taxMode !== 'unregistered' };
+    },
+    giveBack: async (sent, approver): Promise<GiveBackResult> => {
+      const r = giveBackOf(sent);
+      const stands = billStands();
+      if (stands) return { ok: false, problem: stands };
+      let approvedBy: { id: string; name: string } | null = null;
+      if (people.some(mayApprove)) {
+        const { id, pin } = (approver ?? {}) as { id?: unknown; pin?: unknown };
+        const person = people.find((p) => p.id === id);
+        if (!person || !mayApprove(person)) return { ok: false, problem: 'APPROVER' };
+        const answer = await pins.check(id, pin);
+        if (answer !== 'ok') return { ok: false, problem: 'PIN', pin: pinResult(answer) };
+        // While the PIN was looked at the counter may have been locked.
+        if (locked()) return { ok: false, problem: 'LOCKED' };
+        approvedBy = { id: person.id, name: person.name };
+      }
+      const { state, stateCode } = terminal.shop;
+      const maker = by();
+      try {
+        const note = store.takeBack({ ...r, recipient: r.buyer && { ...r.buyer, state, stateCode } }, todayInIndia(), new Date(now()), { ...(maker ? { by: maker } : {}), ...(approvedBy ? { approvedBy } : {}) });
+        passes(now());
+        const message = copy && store.message(note.id, 'CreditNoteCreated');
+        if (message) void copy?.add(message);
+        soon();
+        return { ok: true, id: note.id, number: note.number, grandPaise: note.grandPaise };
+      } catch (error) {
+        if (error instanceof ReturnRefused) return { ok: false, problem: error.problem };
+        console.error(error);
+        return { ok: false, problem: 'NOT_SAVED' };
+      }
+    },
     shift: (): ShiftView => ({ open: store.shift(), last: store.lastShift() }),
     openShift: (cash): ShiftResult => {
       const stands = shiftStands();
@@ -496,12 +547,8 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
     resume: (id): boolean => draftOf(store.draft()).lines.length === 0 && store.resume(textOf(id)) !== null,
     save: (sentLines, sentPayments, sentBuyer, sentWhole): SaveResult => {
       const buyer = buyerOf(sentBuyer);
-      if (account?.removed) return { ok: false, problems: ['REMOVED'] };
-      if (locked()) return { ok: false, problems: ['LOCKED'] };
-      if (wrongDay()) return { ok: false, problems: ['CLOCK'] };
-      // Bills of a shop without address or number would be none.
-      if (account && (!canOpen(account.hello) || account.hello.gaps.length > 0)) return { ok: false, problems: ['SHOP_GAPS'] };
-      if (account?.hello?.shiftRequired && !store.shift()) return { ok: false, problems: ['NO_SHIFT'] };
+      const stands = billStands();
+      if (stands) return { ok: false, problems: [stands] };
       const { state, stateCode } = terminal.shop;
       const whole = wholeOf(sentWhole);
       const payments = paymentsOf(sentPayments);
@@ -527,18 +574,18 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
       }
     },
     receipt: (id, lang): ReceiptJob | null => {
-      const bill = store.bill(id === null ? undefined : textOf(id));
+      const bill = store.document(id === null ? undefined : textOf(id));
       if (!bill) return null;
       const rows = receiptRows(bill, langOf(lang));
       return { billId: bill.id, number: bill.number, dots: PAPER[choice.paper].dots, rows: isPlain(rows) ? null : rows };
     },
     print: async (id, lang, picture): Promise<boolean> => {
-      const bill = store.bill(textOf(id));
+      const bill = store.document(textOf(id));
       const to = printer;
       if (!to || !bill) return false;
       return sent(async () => {
         // The drawer opens for the bill's first receipt, and only when there is cash to put in it.
-        const options = { paper: choice.paper, openDrawer: bill.printed === 0 && bill.payments.some((p) => p.mode === 'cash') };
+        const options = { paper: choice.paper, openDrawer: bill.printed === 0 && (bill.type === 'C' ? bill.mode === 'cash' : bill.payments.some((p) => p.mode === 'cash')) };
         await to.send(picture instanceof Uint8Array ? printPicture(picture, options) : printText(receiptRows(bill, langOf(lang)), options));
         store.receiptPrinted(bill.id, new Date(now()));
       });

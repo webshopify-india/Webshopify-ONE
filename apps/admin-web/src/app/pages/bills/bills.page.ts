@@ -6,6 +6,7 @@ import { ApiError, ApiService } from '../../core/api.service';
 import { BranchLineComponent } from '../../core/branch-line.component';
 import { BranchStore, whenBranchChanges } from '../../core/branch.store';
 import { I18nService } from '../../core/i18n.service';
+import { CreditsComponent } from './credits.component';
 import { SessionStore } from '../../core/session.store';
 
 const inIndia = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hourCycle: 'h23', ...options });
@@ -22,7 +23,7 @@ const SILENT_MS = 15 * 60_000;
  */
 @Component({
   selector: 'ws-bills-page',
-  imports: [RouterLink, BranchLineComponent],
+  imports: [RouterLink, BranchLineComponent, CreditsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ws-page">
@@ -75,11 +76,13 @@ const SILENT_MS = 15 * 60_000;
               <span class="stat__label">{{ t('bills.takings') }}</span>
               <span class="stat__value num">{{ inr(sum.grandTotal) }}</span>
               <span class="stat__note">{{ t(sum.bills === 1 ? 'bills.countOne' : 'bills.count', { count: sum.bills }) }}</span>
+              @if (sum.returned.notes) { <span class="stat__note" data-testid="returned">{{ t('credits.returned', { amount: inr(sum.returned.amount), left: inr(sum.grandTotal - sum.returned.amount) }) }}</span> }
             </article>
             <article class="ws-card stat">
               <span class="stat__label">{{ t('bills.tax') }}</span>
               <span class="stat__value num">{{ inr(sum.tax + sum.cess) }}</span>
               <span class="stat__note">{{ t('bills.onValue', { amount: inr(sum.taxableValue) }) }}</span>
+              @if (sum.returned.tax + sum.returned.cess > 0) { <span class="stat__note">{{ t('credits.tax', { amount: inr(sum.returned.tax + sum.returned.cess) }) }}</span> }
             </article>
             <article class="ws-card stat">
               <span class="stat__label">{{ t('bills.paidBy') }}</span>
@@ -108,6 +111,7 @@ const SILENT_MS = 15 * 60_000;
                       <div><dt>{{ t('shifts.opening') }}@if (s.openedBy) { ({{ s.openedBy }}) }</dt><dd class="num">{{ inr(s.opening) }}</dd></div>
                       <div><dt>{{ t('shifts.cashSales') }}</dt><dd class="num">{{ inr(s.cashSales) }}</dd></div>
                       @for (m of s.moves; track $index) { <div data-testid="move"><dt>{{ m.reason }} <span class="ws-help">{{ time(m.at) }}@if (m.by) { · {{ m.by }} }</span></dt><dd class="num">{{ m.amount < 0 ? '−' : '+' }}{{ inr(diff(m.amount, 0)) }}</dd></div> }
+                      @if (s.returns) { <div><dt>{{ t('shifts.cashReturns') }}</dt><dd class="num">−{{ inr(s.cashReturns) }}</dd></div> }
                       <div><dt>{{ t('shifts.expected') }}</dt><dd class="num">{{ inr(s.expected) }}</dd></div>
                       <div><dt>{{ t('shifts.counted') }}</dt><dd class="num">{{ inr(s.counted) }}</dd></div>
                       <div class="shift__all"><dt>{{ t('bills.takings') }} ({{ t(s.bills === 1 ? 'bills.countOne' : 'bills.count', { count: s.bills }) }})</dt><dd class="num">{{ inr(s.sales) }}</dd></div>
@@ -125,6 +129,8 @@ const SILENT_MS = 15 * 60_000;
           <p class="ws-row"><strong>{{ t('bills.foundFor', { number: asked() }) }}</strong> <button type="button" class="ws-btn ws-btn--ghost" (click)="show(day())">{{ t('bills.backToDay') }}</button></p>
         }
       }
+
+      @if (view()?.returns?.length) { <ws-credits [credits]="view()!.returns" /> }
 
       <div class="ws-table-wrap">
         <table class="ws-table">
@@ -330,7 +336,7 @@ export class BillsPage {
         this.asked() || before ? null : this.api.get<ShiftsDay>(`/sales/shifts?${new URLSearchParams({ ...of, day: this.day() })}`),
       ]);
       if (mine !== this.asking) return;
-      this.view.set(view);
+      this.view.set(before ? { ...view, returns: this.view()?.returns ?? [] } : view);
       if (!before) this.shifts.set(shifts);
       this.bills.update((all) => [...all, ...view.bills]);
     } catch (error) {

@@ -1,0 +1,58 @@
+@if (asking(); as a) {
+<ws-pin [lang]="lang()" [people]="approvers()" [heading]="t('returns.allow', { amount: inr(amount()) })" [text]="t('returns.allowText')" [canLeave]="true" [check]="allowWith" (passed)="finish()" (closed)="asking.set(null)" />
+} @else {
+<main>
+  <div class="card">
+    <h1>{{ t('returns.title') }}</h1>
+    <div aria-live="assertive">
+      @if (told(); as n) { <div class="ws-banner ws-banner--error" data-testid="told">{{ n }}</div> }
+    </div>
+    @if (bill(); as b) {
+      <form (submit)="$event.preventDefault(); give()">
+        <p data-testid="of-bill"><strong class="num">{{ b.number }}</strong> · {{ when(b.createdAt) }} · {{ inr(b.grandPaise) }}</p>
+        <table class="ws-table">
+          <thead><tr><th scope="col">{{ t('item') }}</th><th scope="col" class="is-numeric">{{ t('returns.sold') }}</th><th scope="col" class="is-numeric">{{ t('returns.came') }}</th></tr></thead>
+          <tbody>
+            @for (l of b.lines; track $index; let i = $index) {
+              <tr data-testid="sold">
+                <td><strong>{{ nameOf(l) }}</strong> <small>{{ inr(l.totalPaise) }}</small></td>
+                <td class="is-numeric num">{{ qty(l.qtyMilli) }} {{ t('unit.' + l.unit) }}@if (left()[i] < l.qtyMilli) { <div class="was">{{ t('returns.was', { qty: qty(l.qtyMilli - left()[i]) }) }}</div> }</td>
+                <td class="is-numeric"><input type="text" class="ws-input num came" inputmode="decimal" autocomplete="off" [attr.aria-label]="t('returns.cameOf', { name: nameOf(l) })" [attr.aria-invalid]="bad(i)" [disabled]="left()[i] === 0" [value]="typed()[i]" (input)="set(i, value($event))" /></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        <button type="button" class="ws-btn ws-btn--ghost all" (click)="everything()">{{ t('returns.all') }}</button>
+
+        <div class="field wide"><label for="why">{{ t('returns.why') }}</label><input id="why" type="text" class="ws-input" maxlength="200" autocomplete="off" [value]="reason()" (input)="reason.set(value($event))" /></div>
+        <label class="pick"><input type="checkbox" [checked]="restock()" (change)="restock.set($any($event.target).checked)" /> {{ t('returns.restock') }}</label>
+        <div class="pair">
+          <div class="field wide"><label for="who">{{ t('buyer.name') }}</label><input id="who" type="text" class="ws-input" maxlength="200" autocomplete="off" [value]="name()" (input)="name.set(value($event))" /></div>
+          <div class="field wide"><label for="who-address">{{ t('returns.address') }}</label><input id="who-address" type="text" class="ws-input" maxlength="200" autocomplete="off" [value]="address()" (input)="address.set(value($event))" /></div>
+        </div>
+        @if (b.buyerNeeded) { <p class="hint">{{ t('returns.buyerHow') }}</p> }
+        <fieldset>
+          <legend>{{ t('returns.how') }}</legend>
+          <div class="row">@for (m of modes; track m) { <label class="pick"><input type="radio" name="mode" [checked]="mode() === m" (change)="mode.set(m)" /> {{ t(m) }}</label> }</div>
+        </fieldset>
+        <p class="back-sum">{{ t('returns.amount') }} <strong class="num" data-testid="give">{{ inr(amount()) }}</strong></p>
+        <div class="row">
+          <button type="submit" class="ws-btn ws-btn--primary" [disabled]="busy()">{{ t('returns.give') }} <kbd>Enter</kbd></button>
+          <button type="button" class="ws-btn ws-btn--ghost back" (click)="other()">{{ t('returns.other') }} <kbd>Esc</kbd></button>
+        </div>
+      </form>
+    } @else {
+      <form (submit)="$event.preventDefault(); choose()">
+        <div class="field wide"><label for="find-bill">{{ t('returns.find') }}</label><input id="find-bill" type="text" class="ws-input num" maxlength="16" autocomplete="off" spellcheck="false" [value]="text()" (input)="search(value($event))" /></div>
+        <ul class="bills" role="listbox" [attr.aria-label]="t('returns.find')">
+          @for (f of found(); track f.id; let i = $index) {
+            <li role="option" [attr.aria-selected]="i === at()" (mousedown)="$event.preventDefault(); choose(i)" data-testid="found-bill"><span><strong class="num">{{ f.number }}</strong> <small>{{ when(f.createdAt) }}@if (f.buyer) { · {{ f.buyer }} }</small></span><span class="num">{{ inr(f.grandPaise) }}</span></li>
+          } @empty { <li class="hint">{{ t('returns.notFound') }}</li> }
+        </ul>
+        <p class="hint">{{ t('returns.only') }}</p>
+        <div class="row"><button type="submit" class="ws-btn ws-btn--primary">{{ t('returns.choose') }} <kbd>Enter</kbd></button><button type="button" class="ws-btn ws-btn--ghost back" (click)="closed.emit()">{{ t('setup.back') }} <kbd>Esc</kbd></button></div>
+      </form>
+    }
+  </div>
+</main>
+}

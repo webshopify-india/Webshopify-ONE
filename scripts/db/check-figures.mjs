@@ -15,7 +15,8 @@
  *   3. what a received transfer line says arrived with what was sent, less what the ledger wrote off for it;
  *   4. a transfer's own rows in the ledger: nothing left over once it is received or cancelled,
  *      and exactly what was sent, taken out, while it is on its way;
- *   5. a counter's bill: what its lines sold with what the ledger took out for it.
+ *   5. a counter's bill: what its lines sold with what the ledger took out for it;
+ *   6. a credit note: what came back with what the ledger put back for it, less what was written off, and never more of a line than was sold.
  *
  * The figures are written in the same transaction as the ledger row and the
  * application cannot rewrite the ledger, so a difference means code wrote around
@@ -71,6 +72,16 @@ const CHECKS = [
             LEFT JOIN sales.bill b ON b.org_id = coalesce(l.org_id, m.org_id) AND b.id = coalesce(l.bill_id, m.bill_id)
            WHERE l.sold IS DISTINCT FROM m.taken`,
   },
+  {
+    name: 'every credit note put its goods back into the stock, once, and no more than was sold',
+    sql: `SELECT n.number, coalesce(l.variant_id, m.variant_id) AS variant_id, l.came, m.entered, m.kept
+            FROM (SELECT x.org_id, x.note_id, b.variant_id, sum(x.qty) AS came FROM sales.credit_line x JOIN sales.bill_line b USING (org_id, bill_id, line_no) JOIN catalogue.variant v ON v.id = b.variant_id JOIN catalogue.product p ON p.id = v.product_id AND p.type = 'goods' GROUP BY 1, 2, 3) l
+            FULL JOIN (SELECT org_id, ref_id AS note_id, variant_id, sum(qty_delta) FILTER (WHERE reason = 'return') AS entered, sum(qty_delta) AS kept FROM inventory.stock_movement WHERE ref_type = 'credit_note' GROUP BY 1, 2, 3) m ON m.org_id = l.org_id AND m.note_id = l.note_id AND m.variant_id = l.variant_id
+            LEFT JOIN sales.credit_note n ON n.org_id = coalesce(l.org_id, m.org_id) AND n.id = coalesce(l.note_id, m.note_id)
+           WHERE l.came IS DISTINCT FROM m.entered OR m.kept IS DISTINCT FROM CASE WHEN n.restocked THEN l.came ELSE 0 END
+          UNION ALL
+          SELECT 'bill line ' || b.line_no, b.variant_id, sum(x.qty), b.qty, NULL FROM sales.credit_line x JOIN sales.bill_line b USING (org_id, bill_id, line_no) GROUP BY b.org_id, b.bill_id, b.line_no, b.variant_id, b.qty HAVING sum(x.qty) > b.qty`,
+  },
 ];
 
 const client = new pg.Client({ connectionString: url });
@@ -80,7 +91,7 @@ try {
   // Tables of a later migration may not exist yet in a database that is behind: say so instead of failing on SQL.
   const has = async (table) => (await client.query('SELECT to_regclass($1) IS NOT NULL AS there', [table])).rows[0].there;
   for (const check of CHECKS) {
-    const needs = ['inventory.batch_stock', 'inventory.transfer_line', 'sales.bill_line'].filter((table) => check.sql.includes(table));
+    const needs = ['inventory.batch_stock', 'inventory.transfer_line', 'sales.bill_line', 'sales.credit_line'].filter((table) => check.sql.includes(table));
     const missing = [];
     for (const table of needs) if (!(await has(table))) missing.push(table);
     if (missing.length) {

@@ -7,6 +7,7 @@ import type { AccountState, Buyer, CounterBridge, CounterState, Held, Item, Line
 import { drawReceipt } from './draw';
 import { PinPage } from './pin';
 import { PrinterSetup } from './setup';
+import { ReturnsPage } from './returns';
 import { ShiftPage } from './shift';
 import { ShopSetup } from './shop';
 import { indianTime } from './time';
@@ -26,7 +27,7 @@ const MODES: ReadonlyArray<{ mode: Mode; key: string }> = [{ mode: 'cash', key: 
  */
 @Component({
   selector: 'ws-billing',
-  imports: [PinPage, PrinterSetup, ShiftPage, ShopSetup],
+  imports: [PinPage, PrinterSetup, ReturnsPage, ShiftPage, ShopSetup],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:keydown)': 'key($event)', '(document:pointerdown)': 'touch()' },
   templateUrl: './billing.html',
@@ -44,7 +45,7 @@ export class BillingScreen implements OnInit {
   private readonly roundToRupee = signal(true);
   protected readonly printer = signal(false);
   /** The printer's or the shop's page is open; the bill waits behind it. */
-  protected readonly settingUp = signal<'printer' | 'shop' | 'shift' | null>(null);
+  protected readonly settingUp = signal<'printer' | 'shop' | 'shift' | 'returns' | null>(null);
   protected readonly account = signal<AccountState | null>(null);
   protected readonly clock = signal<ClockFault | null>(null);
   /** Saved bills whose receipt did not come, the oldest first. They stay until printed or put aside with Esc. */
@@ -380,7 +381,8 @@ export class BillingScreen implements OnInit {
       case 'F3': return idle ? () => this.afterScans(() => this.askOff(event.shiftKey)) : null;
       case 'F5': return idle ? () => this.afterScans(() => this.holdOrTake()) : () => undefined;
       case 'F4': return idle ? () => this.afterScans(() => this.askBuyer()) : null;
-      case 'F9': return () => void this.printAgain();
+      // With a bill on the screen it waits: goods of one buyer come back, and another one's bill is not mixed up with it.
+      case 'F9': return event.shiftKey ? (idle ? () => this.afterScans(() => this.openReturns()) : () => undefined) : () => void this.printAgain();
       case 'F10': return () => (this.paying() ? void this.pay() : this.afterScans(() => this.startPaying('cash')));
       case 'F11': return () => this.afterScans(() => this.openSetup('shop'));
       case 'F12': return () => this.afterScans(() => this.openSetup('printer'));
@@ -443,10 +445,22 @@ export class BillingScreen implements OnInit {
 
   // ---- the printer's page and the shop's ----
 
-  protected openSetup(what: 'printer' | 'shop' | 'shift'): void {
+  protected openSetup(what: 'printer' | 'shop' | 'shift' | 'returns'): void {
     if (this.special() || this.paying() || this.busy()) return;
     this.clearField();
     this.settingUp.set(what);
+  }
+
+  protected openReturns(): void {
+    if (this.lines().length > 0) return this.notice.set({ kind: 'info', text: this.t('returns.first') });
+    this.openSetup('returns');
+  }
+
+  /** The credit note is saved: its paper comes, and the drawer opens where cash goes back. */
+  protected gaveBack(note: { id: string; number: string; grandPaise: number; mode: Mode }): void {
+    this.closeSetup();
+    this.notice.set({ kind: 'done', text: this.t('returns.done', { number: note.number, amount: this.inr(note.grandPaise), mode: this.t(note.mode) }) });
+    if (this.printer()) void this.print(note.id, note.number);
   }
 
   protected closeSetup(): void {

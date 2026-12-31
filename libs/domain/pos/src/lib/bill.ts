@@ -193,8 +193,8 @@ export function financialYear(date: string): string {
   return String((month >= 4 ? year + 1 : year) % 100).padStart(2, '0');
 }
 
-/** `IVNR2/28/000417`: type, branch and counter, financial year, number. At most sixteen characters (rule 46(b)). */
-export function billNumber(type: BillType, branch: string, counter: string, fy: string, sequence: number): string {
+/** `INR2/28/000417`: type, branch and counter, financial year, number. At most sixteen characters (rule 46(b)). */
+export function billNumber(type: BillType | 'C', branch: string, counter: string, fy: string, sequence: number): string {
   if (!/^[A-Z0-9]{2,3}$/.test(branch) || !/^[A-Z0-9]{1,2}$/.test(counter)) throw new Error(`not a branch and a counter: ${branch} ${counter}`);
   if (!whole(sequence) || sequence < 1 || sequence > 999_999) throw new Error(`no bill number left in this series: ${sequence}`);
   return `${type}${branch}${counter}/${fy}/${String(sequence).padStart(6, '0')}`;
