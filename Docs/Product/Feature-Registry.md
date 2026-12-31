@@ -28,7 +28,7 @@ IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in t
 | ID | Feature | Release | Priority | AC |
 | --- | --- | --- | --- | --- |
 | F-POS-001 | Barcode-first billing with local lookup, EAN/UPC, internal codes, GS1 2D parsing | R1 | P0 | AC-POS-001 |
-| F-POS-002 | Quick keys for loose and fast-moving items, configurable per terminal | R1 | P0 | AC-POS-002 |
+| F-POS-002 | Quick keys for loose and fast-moving items, configurable per terminal. Built in WSO-067 (ADR-043) | R1 | P0 | AC-POS-002 |
 | F-POS-003 | Quantity and weight entry with units and conversions; price-per-kg and per-piece | R1 | P0 | AC-POS-003 |
 | F-POS-004 | Item and bill discounts within permission limits; manager PIN override. Built in WSO-054 and WSO-055 (ADR-031, ADR-032) | R1 | P0 | AC-POS-004 |
 | F-POS-005 | Hold and resume bills. Built in WSO-054 | R1 | P0 | AC-POS-005 |

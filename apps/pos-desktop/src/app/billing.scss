@@ -28,6 +28,23 @@ strong + small { margin-left: var(--space-2); }
 .at td { background: var(--brand-50); }
 .at td:first-child { box-shadow: inset 4px 0 0 var(--brand-600); }
 .none { padding: var(--space-12); text-align: center; color: var(--ink-subtle); }
+.quick { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-2); }
+.tile { display: flex; flex-direction: column; justify-content: space-between; gap: 2px; min-height: 72px; padding: var(--space-2) var(--space-3); border: 1px solid var(--brand-100); border-radius: var(--radius-md); background: var(--brand-50); color: var(--brand-800); font: inherit; text-align: left; cursor: pointer; }
+.tile:hover:not(:disabled) { background: var(--brand-100); }
+.tile:focus-visible { outline: var(--focus-ring) solid var(--focus); outline-offset: 2px; }
+.tile:disabled { opacity: .55; cursor: default; }
+.tile__name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-weight: 600; font-size: 16px; line-height: 20px; }
+.tile__foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 var(--space-1); font-size: 13px; line-height: 18px; }
+.tile__foot kbd { margin: 0; padding: 0 4px; font-size: 11px; background: var(--surface); }
+.tile--more { grid-column: 1 / -1; min-height: 36px; align-items: center; justify-content: center; background: var(--surface); }
+// On a low screen the bill comes first: the keys are only name and figure.
+@media (max-height: 800px) {
+  .quick { gap: var(--space-1); }
+  .tile { flex-direction: row; align-items: center; gap: var(--space-1); min-height: 40px; padding: 2px var(--space-1) 2px var(--space-2); }
+  .tile__name { flex: 1; min-width: 0; font-size: 14px; line-height: 17px; }
+  .tile__foot .num, .tile__foot .alt { display: none; }
+  .tile--more { min-height: 26px; font-size: 13px; }
+}
 .keys { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .keys .ws-btn { padding: 0 var(--space-3); white-space: nowrap; }
 .remove { color: var(--red-600); }

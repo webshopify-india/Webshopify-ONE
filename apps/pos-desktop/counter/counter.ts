@@ -11,7 +11,8 @@ import { Clock } from './clock';
 import { SecondCopy } from './copy';
 import { CloudRefused, cloudAt, isServer, register } from './cloud';
 import { Customers } from './customers';
-import type { AccountPayment, AccountResult, AccountState, AddResult, Buyer, ElsewhereResult, FoundBill, GiveBack, GiveBackResult, Held, JoinResult, CounterBridge, CounterState, Item, Line, Person, PinAnswer, PinResult, ReceiptJob, PrinterChoice, SaveResult, Setup, ShiftResult, ShiftView, SoldBill } from './contract';
+import type { AccountPayment, AccountResult, AccountState, AddResult, Buyer, ElsewhereResult, FoundBill, GiveBack, GiveBackResult, Held, JoinResult, CounterBridge, CounterState, Item, Line, Person, PinAnswer, PinResult, QuickKey, ReceiptJob, PrinterChoice, SaveResult, Setup, ShiftResult, ShiftView, SoldBill } from './contract';
+import { QUICK_KEYS } from './contract';
 import { People, mayApprove, type Guard } from './people';
 import { isAddress, printerAt, type Printer } from './printer';
 import { installedPrinters } from './windows-printer';
@@ -465,6 +466,14 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
   };
   const keptOf = (b: CounterBill): KeptBill => ({ ...b, payments: [], printed: 0, customer: b.customer && { ...b.customer, owedPaise: 0 } });
 
+  const quickKeys = (): QuickKey[] => {
+    const kept = store.setting('quickKeys');
+    return (Array.isArray(kept) ? (kept as string[]) : []).map((variantId) => {
+      const found = store.byId(variantId);
+      return { variantId, item: found && itemOf(terminal.shop.taxMode, found) };
+    });
+  };
+
   const answers: Answers = {
     sheet: (id, lang) => {
       const doc = store.document(id === null ? undefined : textOf(id));
@@ -678,6 +687,13 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
     search: (text) => {
       lastScan = performance.now();
       return store.search(textOf(text), 8).map((p) => itemOf(terminal.shop.taxMode, p));
+    },
+    quickKeys: () => quickKeys(),
+    setQuickKeys: (ids) => {
+      const wanted: unknown[] = Array.isArray(ids) ? ids : [];
+      if (locked() || !Array.isArray(ids) || wanted.length > QUICK_KEYS || new Set(wanted).size !== wanted.length || !wanted.every((id) => typeof id === 'string' && id.length <= 60)) throw new Error('not the keys of a counter');
+      store.saveSetting('quickKeys', wanted);
+      return quickKeys();
     },
     draft: (lines, buyer, whole, customerId) => store.saveDraft(keptDraft(lines, buyer, whole, customerId)),
     hold: (lines, buyer, whole, customerId): void => {

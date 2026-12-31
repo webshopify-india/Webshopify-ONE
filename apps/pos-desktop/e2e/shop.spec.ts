@@ -854,6 +854,138 @@ for (const lang of ['ta', 'en'] as const) {
 }
 
 for (const lang of ['ta', 'en'] as const) {
+  test(`quick keys: chosen at the counter without the mouse, one press adds the item or asks how much of it, at today's price, and they are there after a restart without a line (${lang})`, async () => {
+    test.slow();
+    const t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, lang, key, params);
+    const cloud = await standIn();
+    try {
+      for (let n = 1; n <= 12; n++) cloud.put(n, { pricePaise: 1_000 * n, barcodes: n === 1 ? ['771'] : [] });
+      cloud.put(20, { name: 'Ponni boiled rice, first quality, old', nameTa: 'பொன்னி புழுங்கல் அரிசி, முதல் தரம், பழையது', unit: 'KG', pricePaise: 6_000, barcodes: [] });
+      let page = await start(lang, cloud.address);
+      let keys = page.keyboard;
+      await keys.press('F11');
+      await expect(page.locator('#code')).toBeFocused();
+      await keys.type('ABCD2345\n');
+      await expect(page.getByTestId('account')).toContainText('Kannan Stores');
+      await keys.press('Escape');
+      await expect(page.locator('#field')).toBeFocused();
+      await expect(page.getByTestId('quick')).toHaveCount(0);
+
+      await keys.press('Control+k');
+      const [find, told, all] = [page.locator('#quick-find'), page.getByTestId('told'), page.getByTestId('quick-key')];
+      await expect(find).toBeFocused();
+      const put = async (text: string, first: string) => {
+        await find.fill(text);
+        await expect(page.getByTestId('quick-found').first()).toContainText(first);
+        const before = await all.count();
+        await keys.press('Enter');
+        await expect(all).toHaveCount(before + 1);
+        await expect(find).toHaveValue('');
+        await expect(find).toBeFocused();
+      };
+      const rice = lang === 'ta' ? 'பொன்னி' : 'Ponni';
+      await put('Ponni', rice);
+      await put('771', lang === 'ta' ? 'தேயிலை 1' : 'Tea 1');
+      await find.fill('Ponni');
+      await expect(page.getByTestId('quick-found')).toHaveCount(1);
+      await keys.press('Enter');
+      await expect(told).toHaveText(t('quick.already'));
+      await find.fill('zzz');
+      await keys.press('Enter');
+      await expect(told).toHaveText(t('quick.notFound'));
+      expect(await pastTheEdge(page)).toEqual([]);
+      if (!process.env['CI']) await page.screenshot({ path: path.join(root, `dist/.playwright/pos-quick-setup-${lang}.png`) });
+      await keys.press('Escape');
+
+      // The weight is asked at once; the packet is there at once, and again one more of it.
+      const tiles = page.getByTestId('tile');
+      const line = page.getByTestId('line');
+      await expect(tiles).toHaveCount(2);
+      await expect(page.locator('#field')).toBeFocused();
+      // What was typed of a name before is not taken for the weight.
+      await keys.type('tea');
+      await keys.press('Alt+1');
+      await expect(page.locator('label[for=field]')).toContainText(t('unit.KG'));
+      await expect(page.locator('#field')).toHaveValue('');
+      await keys.type('1.5\n');
+      await expect(line).toHaveCount(1);
+      await expect(line.first()).toContainText('₹90.00');
+      await keys.press('Alt+2');
+      await keys.press('Alt+2');
+      await expect(line).toHaveCount(2);
+      await expect(line.nth(1)).toContainText('₹20.00');
+      await expect(page.locator('#field')).toBeFocused();
+      // Pressed one behind the other: the packet waits until the weight is said, and none of it is lost. A key without an item does nothing.
+      await keys.press('Alt+1');
+      await keys.press('Alt+2');
+      await keys.type('0.25\n');
+      await expect(line).toHaveCount(3);
+      await keys.press('Alt+7');
+      await tiles.nth(1).click();
+      await expect(line.nth(1)).toContainText(lang === 'ta' ? 'தேயிலை 1' : 'Tea 1');
+      const total = page.getByTestId('total');
+      await expect(total).toHaveText('₹135.00');
+      // While the money is asked no key adds anything.
+      await keys.press('F10');
+      await expect(page.getByTestId('due')).toBeVisible();
+      await expect(tiles.first()).toBeDisabled();
+      await keys.press('Alt+2');
+      await expect(total).toHaveText('₹135.00');
+      await keys.type('200\n');
+      await expect(page.getByTestId('notice')).toContainText('000001');
+
+      // Twelve keys: the second row with Shift, on both sizes of a screen.
+      const ids = await page.evaluate(async () => { const have = (await window.counter.quickKeys()).map((k) => k.variantId); const more = Array.from({ length: 11 }, (_, i) => `v${i + 2}`); return (await window.counter.setQuickKeys([...have, ...more])).length; });
+      expect(ids).toBe(13);
+      await expect(tiles).toHaveCount(10, { timeout: 10_000 });
+      expect(await pastTheEdge(page)).toEqual([]);
+      await keys.press('Alt+Shift+1');
+      await expect(line).toHaveCount(1);
+      await expect(line).toContainText('₹100.00');
+      await page.getByTestId('more-keys').click();
+      await expect(tiles).toHaveCount(3);
+      await page.getByTestId('more-keys').click();
+      await expect(page.locator('#field')).toBeFocused();
+      if (!process.env['CI']) await page.screenshot({ path: path.join(root, `dist/.playwright/pos-quick-${lang}.png`) });
+      if (!process.env['CI']) {
+        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1600, 900));
+        await page.waitForFunction(() => innerHeight > 800);
+        await page.screenshot({ path: path.join(root, `dist/.playwright/pos-quick-large-${lang}.png`) });
+        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1024, 700));
+        await page.waitForFunction(() => innerHeight <= 700);
+      }
+      // The bill keeps its room above the keys, on the smallest screen too.
+      expect(await page.locator('.lines').evaluate((el) => el.clientHeight)).toBeGreaterThan(150);
+      for (const wrong of [['v1', 'v1'], Array.from({ length: 21 }, (_, i) => `x${i}`), 'v1', [7]]) expect(await page.evaluate((w) => window.counter.setQuickKeys(w as never).then(() => 'taken', () => 'refused'), wrong)).toBe('refused');
+      await keys.press('F10');
+      await expect(page.getByTestId('due')).toBeVisible();
+      await keys.press('Enter');
+      await expect(page.getByTestId('notice')).toContainText('000002');
+
+      // Dearer now, and one of them gone; then off and on again without a line.
+      cloud.put(20, { name: 'Ponni boiled rice, first quality, old', nameTa: 'பொன்னி புழுங்கல் அரிசி, முதல் தரம், பழையது', unit: 'KG', pricePaise: 6_500, barcodes: [] });
+      cloud.gone.push('v1');
+      await expect(tiles.nth(1)).toContainText(t('quick.none'), { timeout: 20_000 });
+      await expect(tiles.first()).toContainText('₹65.00');
+      await expect(tiles.nth(1)).toBeDisabled();
+      await keys.press('Alt+2');
+      await expect(page.getByTestId('notice')).toHaveText(t('quick.gone'));
+      cloud.up = false;
+      await app.close();
+      page = await start(lang, cloud.address);
+      keys = page.keyboard;
+      await expect(page.getByTestId('tile').first()).toContainText('₹65.00');
+      await expect(page.locator('#field')).toBeFocused();
+      await keys.press('Alt+1');
+      await keys.type('2\n');
+      await expect(page.getByTestId('total')).toHaveText('₹130.00');
+    } finally {
+      await cloud.stop();
+    }
+  });
+}
+
+for (const lang of ['ta', 'en'] as const) {
   test(`kadan: a part of a bill on somebody's account, without a line too, over the limit only with a manager, paid back at the counter, and lowered by what comes back (${lang})`, async () => {
     test.slow();
     const t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, lang, key, params);

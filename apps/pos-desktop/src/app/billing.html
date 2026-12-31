@@ -22,6 +22,8 @@
 <ws-shift [lang]="lang()" [billWaits]="lines().length > 0" (closed)="closeSetup()" />
 } @else if (settingUp() === 'sheet') {
 <ws-sheet-page [lang]="lang()" (closed)="closeSetup()" />
+} @else if (settingUp() === 'quick') {
+<ws-quick-keys [lang]="lang()" (closed)="closeSetup()" />
 } @else if (settingUp() === 'returns') {
 <ws-returns [lang]="lang()" [approvers]="approvers()" (closed)="closeSetup()" (given)="gaveBack($event)" />
 } @else if (settingUp()) {
@@ -103,6 +105,17 @@
       </table>
     </div>
 
+    @if (quick().length) {
+      <div class="quick" role="group" [attr.aria-label]="t('quick.title')" data-testid="quick">
+        @for (k of quickShown(); track k.variantId; let i = $index) {
+          <button type="button" class="tile" [disabled]="!k.item || special() || !!paying()" [title]="k.item ? nameOf(k.item) : ''" (click)="press(quickRow() * 10 + i)" data-testid="tile">
+            <span class="tile__name">{{ k.item ? nameOf(k.item) : t('quick.none') }}</span>
+            <span class="tile__foot"><span class="num">@if (k.item; as it) { {{ inr(it.pricePaise) }}@if (it.unit !== 'PCS') { / {{ unit(it) }} } }</span><kbd><span class="alt">Alt </span>{{ quickRow() ? '⇧' : '' }}{{ (i + 1) % 10 }}</kbd></span>
+          </button>
+        }
+        @if (quick().length > 10) { <button type="button" class="tile tile--more" [attr.aria-pressed]="quickRow() === 1" (click)="quickRow.set(1 - quickRow())" data-testid="more-keys">{{ t(quickRow() ? 'quick.first' : 'quick.second') }}</button> }
+      </div>
+    }
     <div class="keys">
       <button type="button" class="ws-btn ws-btn--secondary" [disabled]="!lines().length || special() || !!paying()" (click)="askQty()">{{ t('key.qty') }} <kbd>F2</kbd></button>
       <button type="button" class="ws-btn ws-btn--secondary remove" [disabled]="!lines().length || special() || !!paying()" (click)="remove()">{{ t('key.remove') }} <kbd>Del</kbd></button>
@@ -132,6 +145,7 @@
       <button type="button" class="ws-btn ws-btn--secondary drawer" [disabled]="special() || busy()" (click)="openSetup('shift')" data-testid="drawer"><span>{{ shiftSince() ? t('shift.isOpen', { when: when(shiftSince()!) }) : t('shift.isClosed') }}</span> <kbd>F6</kbd></button>
       <button type="button" class="ws-btn ws-btn--secondary drawer" [disabled]="special() || busy()" (click)="openReturns()" data-testid="returns"><span>{{ t('returns.title') }}</span> <kbd>Shift F9</kbd></button>
       <button type="button" class="ws-btn ws-btn--secondary drawer" [disabled]="special() || busy()" (click)="openAccounts()" data-testid="accounts"><span>{{ t('accounts.title') }}</span> <kbd>Shift F8</kbd></button>
+      <button type="button" class="ws-btn ws-btn--secondary drawer" [disabled]="special() || busy()" (click)="openSetup('quick')" data-testid="quick-setup"><span>{{ t('quick.title') }}</span> <kbd>Ctrl K</kbd></button>
     }
     @if (customer(); as c) {
       <div class="account" data-testid="on-account"><span><small>{{ t('kadan.on') }}</small><strong>{{ customerName(c) }}</strong><small class="num">{{ t(c.balancePaise < 0 ? 'accounts.advance' : 'accounts.owed') }} {{ inr(c.balancePaise < 0 ? -c.balancePaise : c.balancePaise) }}</small></span><button type="button" class="ws-btn ws-btn--ghost" [disabled]="busy()" (click)="choosing.set('bill')">{{ t('kadan.change') }}</button></div>
