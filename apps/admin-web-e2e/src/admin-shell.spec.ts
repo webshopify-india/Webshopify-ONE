@@ -2691,6 +2691,33 @@ for (const lang of LANGS) {
         await expect(phone.getByText(t('shared.gone'), { exact: true })).toBeVisible();
         await visitor.close();
 
+        // ---- the month for the accountant ----
+        const own = { ...hello.shop, address: 'x', phone: null, hsnDigits: 4, taxMode: 'regular', gstin: '33AAAAA0000A1Z0', test: true };
+        const sold = bill(11, 2, { shop: own }), firm = bill(12, 1, { shop: own, recipient: { name: 'Karur Traders', address: 'Karur', state: 'Tamil Nadu', stateCode: '33', gstin: '33AAAFA1234A1ZL' } });
+        expect(await json(await page.request.post('/api/v1/counter/messages', { ...device, data: { messages: [sold, firm] } }))).toMatchObject({ answers: [{ status: 'applied' }, { status: 'applied' }] });
+        await page.getByRole('link', { name: t('nav.reports'), exact: true }).click();
+        await expect(page.getByRole('heading', { level: 1, name: t('gst.title'), exact: true })).toBeVisible();
+        // The bills of a test counter are no bills: nothing is shown until they are asked for.
+        await expect(page.getByText(t('gst.empty'), { exact: true })).toBeVisible();
+        await page.getByRole('button', { name: t('gst.testShow'), exact: true }).click();
+        await expect(page.getByTestId('b2b')).toHaveText(/₹100\.00.*₹2\.50.*₹2\.50/);
+        await expect(page.getByTestId('b2cs')).toHaveText(/₹200\.00.*₹5\.00.*₹5\.00/);
+        await expect(page.getByTestId('hsn')).toContainText('0902');
+        await expect(page.getByTestId('missing')).toBeVisible();
+        // What the shop sold before it had a GSTIN is said, and not mixed in.
+        await expect(page.getByTestId('outside')).toBeVisible();
+        // Every column is in sight on a laptop.
+        expect(await page.locator('.ws-table-wrap').evaluateAll((frames) => frames.map((el) => el.scrollWidth - el.clientWidth).filter((px) => px > 1))).toEqual([]);
+        await page.screenshot({ path: test.info().outputPath(`50g-gst-${lang}.png`), fullPage: true });
+        const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: t('gst.excel'), exact: true }).click()]);
+        expect(file.suggestedFilename()).toBe(`TEST-GST-sales-33AAAAA0000A1Z0-${billDate.slice(0, 7)}.xlsx`);
+        await file.saveAs(test.info().outputPath(`gst-${lang}.xlsx`));
+        await page.getByLabel(t('gst.span'), { exact: true }).selectOption('3');
+        await expect(page.getByTestId('b2b')).toBeVisible();
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expectNoSidewaysScroll(page);
+        await page.setViewportSize({ width: 1280, height: 800 });
+
         // ---- its PC breaks down: a new one takes its place ----
         await page.getByRole('link', { name: t('nav.terminals'), exact: true }).click();
         // How much a counter may take off is the owner's to say.
@@ -2744,12 +2771,12 @@ for (const lang of LANGS) {
         await expect(brought).toContainText(t('bring.taken', { count: 1 }));
         await expect(brought).toContainText(t('bring.known', { count: 1 }));
         await expect(brought).toContainText(t('bring.unreadable', { count: 1 }));
-        await expect(rows).toHaveCount(4);
-        await expect(totals).toContainText('₹840.00');
+        await expect(rows).toHaveCount(6);
+        await expect(totals).toContainText('₹1,155.00');
         await page.screenshot({ path: test.info().outputPath(`52-bring-in-${lang}.png`), fullPage: true });
         await choose();
         await expect(brought).toContainText(t('bring.taken', { count: 0 }));
-        await expect(totals).toContainText('₹840.00');
+        await expect(totals).toContainText('₹1,155.00');
 
         // On a phone nothing runs past the side.
         await page.setViewportSize({ width: 390, height: 844 });

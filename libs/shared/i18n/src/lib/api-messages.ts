@@ -12,6 +12,8 @@ const TAMIL: Record<string, string> = {
   'Required, up to {0} characters': 'இது தேவை; {0} எழுத்துகளுக்குள்.',
   'Words, up to {0} characters': 'சொற்களில், {0} எழுத்துகளுக்குள்.',
   'A mobile number of ten digits': 'பத்து இலக்க மொபைல் எண்.',
+  'A month that has begun, as 2026-12': 'தொடங்கிவிட்ட மாதம், 2026-12 போல.',
+  'One month, or three from January, April, July or October': 'ஒரு மாதம், அல்லது ஜனவரி, ஏப்ரல், ஜூலை, அக்டோபரிலிருந்து மூன்று மாதங்கள்.',
   'Not a GSTIN': 'இது GSTIN அல்ல.',
   'Rupees, not below zero': 'ரூபாயில், பூஜ்ஜியத்துக்குக் குறையாமல்.',
   Rupees: 'ரூபாயில், இரண்டு தசம இடம் வரை.',

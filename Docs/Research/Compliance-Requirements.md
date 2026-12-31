@@ -95,6 +95,9 @@ Each rule below was read from the primary source named on 2026-12-29 unless stat
 13. Say whether a credit note to an unregistered buyer may go without name and address where the bill itself needed none; rule 53(1A)(f) names no least amount, so the counter asks for them each time (ADR-034).
 14. Confirm that the round-off of a bill may be given back in the same proportion as its goods, and that a shop under composition writes a credit note against its bill of supply in the same form (ADR-034).
 15. Say what a buyer with a GSTIN of another State is charged who takes the goods along at the counter: IGST, as section 10(1)(a) of the IGST Act reads (the way of the goods ends in the buyer's State), or CGST and SGST. The counter asks where the goods go and proposes the State of the GSTIN (ADR-036).
+16. Compare the GST report of a sample month with a computation of their own (AC-FIN-002), in particular that table 12 is less returns, and that a credit note on a sale above one lakh to another State stands in table 9B whatever its own value (ADR-038).
+17. Say whether bills of supply belong into table 13, and under which name; the form names invoices and credit notes. The report lists them under invoices for outward supply.
+18. Say what is to be done with a bill that arrives from a counter after its month was filed.
 
 ## 9. Unverified items carried forward
 

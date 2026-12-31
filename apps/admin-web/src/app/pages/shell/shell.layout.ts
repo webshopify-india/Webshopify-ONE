@@ -82,9 +82,9 @@ type NoticeTone = 'info' | 'warn' | 'stop';
           @if (seesBooks()) {
             <a routerLink="/app/purchases" routerLinkActive="is-active">{{ t('nav.purchases') }}</a>
             <a routerLink="/app/suppliers" routerLinkActive="is-active">{{ t('nav.suppliers') }}</a>
+            <a routerLink="/app/reports" routerLinkActive="is-active">{{ t('nav.reports') }}</a>
           }
           <a routerLink="/app/subscription" routerLinkActive="is-active">{{ t('nav.subscription') }}</a>
-          <span class="shell__nav-soon" aria-disabled="true">{{ t('nav.reports') }} <small>{{ t('nav.comingSoon') }}</small></span>
         </nav>
         <main class="shell__main" id="main" tabindex="-1">
           <router-outlet />
@@ -108,16 +108,13 @@ type NoticeTone = 'info' | 'warn' | 'stop';
     .shell__notice--stop { background: var(--red-50); border-bottom-color: var(--red-600); }
     .shell__body { flex: 1; display: flex; flex-wrap: wrap; }
     .shell__nav { flex: 0 0 var(--sidebar); display: flex; flex-direction: column; gap: 2px; padding: var(--space-4) var(--space-3); background: var(--surface); border-right: 1px solid var(--border); }
-    .shell__nav a, .shell__nav-soon { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: 44px; padding: 0 var(--space-3); border-radius: var(--radius-md); color: var(--ink); text-decoration: none; font-weight: 500; }
+    .shell__nav a { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: 44px; padding: 0 var(--space-3); border-radius: var(--radius-md); color: var(--ink); text-decoration: none; font-weight: 500; }
     .shell__nav a:hover { background: var(--surface-3); }
     .shell__nav a.is-active { background: var(--brand-50); color: var(--brand-800); font-weight: 600; }
-    .shell__nav-soon { color: var(--ink-subtle); }
-    .shell__nav-soon small { font-size: 12px; line-height: 16px; color: var(--ink-subtle); }
     .shell__main { flex: 999 1 560px; min-width: 0; padding: var(--space-6) var(--space-6) var(--space-12); }
     @media (max-width: 760px) {
       .shell__nav { flex: 1 1 100%; flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border); padding: var(--space-2) var(--space-3); }
       .shell__nav a { flex: 0 0 auto; white-space: nowrap; }
-      .shell__nav-soon { display: none; }
       .shell__main { flex: 1 1 100%; max-width: 100%; padding: var(--space-4); }
     }
   `,
