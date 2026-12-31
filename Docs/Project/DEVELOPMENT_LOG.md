@@ -4,6 +4,11 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — The project's records brought up to date
+
+- M07 and M10 are in progress in the schedule and on the board, with their true first days; both stood in the backlog although much of the counter and the ledgers is built. WSO-058 belongs to M10, not M08.
+- The status page says what is live, what is only on `main`, and where each piece of the counter stands. README and wiki follow it.
+
 ## 2026-12-31 — Customers and the kadan book (WSO-058)
 
 - **A Customers page**: who buys here and who owes how much, found by name in either language or by number. The old kadan book comes in as each customer's balance of today.
