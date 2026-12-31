@@ -4,6 +4,11 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — Released: counters, bills and what goes with them
+
+- **On the live site** since 2026-12-31, version `2026.12.31-e5266bb`, on the owner's word: everything of WSO-052 (pull requests #63 to #67) with migrations 0016 to 0019. Going back: `node scripts/deploy/release.mjs --no-build --version 2026.12.30-acf69de`; what that means is in the runbook.
+- The counter itself is not part of the site: it has no installer for Windows yet.
+
 ## 2026-12-31 — No bill with a wrong date (WSO-052, part 5)
 
 - **The clock.** The counter compares its PC with the cloud: minutes to hours off are mentioned, more than a day stops billing until the date is put right. Without a line it knows by its last bill that a PC with an empty battery has gone back in time (ADR-029).

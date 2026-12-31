@@ -86,6 +86,10 @@ A second case: versions before `2026.12.30-3a63c4c` do not hold a person to the 
 
 A third case: versions before `2026.12.30-1ebc0a6` know nothing of transfers between branches or of the shop's own barcodes (ADR-020, ADR-021). They read the database as it is now and leave the new tables alone, but while one of them runs, goods that are on their way between two branches are in nobody's stock and on no screen, a branch with goods on their way can be closed, and a barcode that carries a weight finds no item. Go back past that version only while no transfer is on its way.
 
+A fourth case: versions before `2026.12.31-e5266bb` know nothing of the counters' bills (ADR-026 to ADR-029). They read the database as it is now, but while one of them runs no counter is answered: counters bill on and keep their bills, which come in when the newer version is back. Nothing is lost by it, and the owner sees no bills meanwhile.
+
+`AUTH_SECRET` in the tile's settings also opens the second copies of the counters (ADR-028). If it is changed, files on USB sticks made before cannot be read any more: let every counter send its bills first.
+
 ## Check the tile at any time
 
 ```sh
