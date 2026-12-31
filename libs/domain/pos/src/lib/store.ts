@@ -55,7 +55,8 @@ export interface OutboxEvent {
   seq: number;
   key: string;
   type: 'BillCreated';
-  body: SavedBill;
+  /** With the shop as the receipt names it: the cloud keeps the shop's own copy of the document. */
+  body: SavedBill & { shop: Shop };
 }
 
 export class BillRefused extends Error {
@@ -296,7 +297,7 @@ export class CounterStore {
       );
       bill.payments.forEach((p, i) => this.sql('INSERT INTO bill_payment VALUES (?, ?, ?, ?, ?, ?)').run(id, i + 1, p.mode, p.amountPaise, p.tenderedPaise ?? null, p.unverified ? 1 : 0));
       const saved: SavedBill = { id, number, type: bill.type, billDate: bill.billDate, createdAt: now.toISOString(), payments: bill.payments, recipient, ...totals };
-      this.sql("INSERT INTO outbox (key, type, body) VALUES (?, 'BillCreated', ?)").run(`${id}:BillCreated:1`, JSON.stringify(saved));
+      this.sql("INSERT INTO outbox (key, type, body) VALUES (?, 'BillCreated', ?)").run(`${id}:BillCreated:1`, JSON.stringify({ ...saved, shop: this.terminal.shop }));
       this.sql('DELETE FROM draft').run();
       return saved;
     });
@@ -349,6 +350,17 @@ export class CounterStore {
     this.transaction(() => {
       for (const a of answers) this.sql("UPDATE outbox SET state = ?, reason = ? WHERE key = ? AND state = 'waiting'").run(a.status === 'refused' ? 'refused' : 'done', a.reason ?? null, a.key);
     });
+  }
+
+  /** The last bill the cloud has said it holds. */
+  lastDone(): string | null {
+    const row = this.sql("SELECT key FROM outbox WHERE state = 'done' ORDER BY seq DESC LIMIT 1").get() as { key: string } | undefined;
+    return row ? row.key.slice(0, 26) : null;
+  }
+
+  /** The cloud has lost bills it held: every one goes again, and those it still has it knows by their keys. */
+  sendAgain(): void {
+    this.sql("UPDATE outbox SET state = 'waiting' WHERE state = 'done'").run();
   }
 
   // ---- looking at itself ----

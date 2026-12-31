@@ -205,6 +205,10 @@ if (flag('database')) {
         'purchase.purchase_return_line',
         'purchase.supplier_payment',
         'purchase.supplier_ledger_entry',
+        'sales.bill',
+        'sales.bill_line',
+        'sales.bill_payment',
+        'sales.counter_message',
       ];
       const NEVER_DELETED = ['purchase.supplier', 'inventory.batch', 'inventory.batch_stock', 'core.branch', 'inventory.transfer', 'inventory.transfer_line', 'catalogue.barcode_scheme'];
 
@@ -253,7 +257,7 @@ if (flag('database')) {
         const t = byName.get(name);
         return !t || t.can_update || t.can_delete || !t.can_insert;
       });
-      check('SB-04', `the application can add to history and never change or delete it (${HISTORY.length} tables: audit log, stock ledger, purchase documents)`, rewritable.length === 0, rewritable.join(', '));
+      check('SB-04', `the application can add to history and never change or delete it (${HISTORY.length} tables: audit log, stock ledger, purchase documents, bills of the counters)`, rewritable.length === 0, rewritable.join(', '));
       const deletable = NEVER_DELETED.filter((name) => byName.get(name)?.can_delete !== false);
       check('SB-04', 'a supplier, a batch, a batch\'s stock figure, a branch, a transfer with its lines and a shop\'s barcode scheme can be changed and never deleted', deletable.length === 0, deletable.join(', '));
       const billColumns = (

@@ -46,6 +46,8 @@ async function standIn() {
   const cloud = {
     code: 'ABCD2345', secret: 'the-secret-of-this-counter', up: true, known: true, gaps: [] as CounterGap[], clock: 1,
     items: new Map<string, { item: CounterItem; changed: number }>(), wrong: [] as string[],
+    /** Bills by id, each with how often it came; the answer to the next so many batches is lost on the line. */
+    bills: new Map<string, { number: string; times: number; shop: string }>(), lose: 0, refuse: '',
     put(n: number, over: Partial<CounterItem> = {}) {
       const variantId = `v${n}`;
       cloud.items.set(variantId, { item: { variantId, name: `Tea ${n}`, nameTa: `தேயிலை ${n}`, hsnCode: '0902', unit: 'PCS', pricePaise: 10_000, mrpPaise: null, taxClass: 'GST5', barcodes: [`77${n}`], ...over }, changed: ++cloud.clock });
@@ -71,8 +73,19 @@ async function standIn() {
       }
       if (request.headers.authorization !== `Device ${cloud.secret}`) cloud.wrong.push(String(request.headers.authorization));
       if (!cloud.known) return say(401, {});
+      if (url.pathname === '/api/v1/counter/messages') {
+        const { messages } = sent as unknown as { messages: Array<{ key: string; body: { id: string; number: string; shop: { name: string } } }> };
+        const answers = messages.map(({ key, body: b }) => {
+          if (b.number.endsWith(cloud.refuse || 'none')) return { key, status: 'refused', reason: 'NUMBER_IN_USE' };
+          const had = cloud.bills.get(b.id);
+          cloud.bills.set(b.id, { number: b.number, times: (had?.times ?? 0) + 1, shop: b.shop.name });
+          return { key, status: had ? 'duplicate' : 'applied' };
+        });
+        return cloud.lose-- > 0 ? response.destroy() : say(200, { answers });
+      }
       if (url.pathname === '/api/v1/counter/hello')
         return say(200, {
+          hasLast: !sent['lastBill'] || cloud.bills.has(sent['lastBill']),
           terminalId: '00000000-0000-4000-8000-000000000001', branchCode: 'KAN', counterCode: 'K1', counterName: 'Front', branchName: 'Karur', gaps: cloud.gaps, now: new Date().toISOString(),
           shop: { name: 'Kannan Stores', nameTa: 'கண்ணன் ஸ்டோர்ஸ்', address: '4, Car Street, Karur 639001', state: 'Tamil Nadu', stateCode: '33', taxMode: 'regular', gstin: '33AAAAA0000A1Z0', fssai: null },
           rates: [{ taxClassCode: 'GST5', ratePercent: 5, cessPercent: 0, effectiveFrom: '2017-07-01', effectiveTo: null }],
@@ -92,6 +105,7 @@ async function standIn() {
 
 for (const lang of ['ta', 'en'] as const) {
   test(`a counter joins its shop with a code and bills the shop's own items (${lang})`, async () => {
+    test.slow();
     const t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, lang, key, params);
     const cloud = await standIn();
     try {
@@ -145,10 +159,13 @@ for (const lang of ['ta', 'en'] as const) {
 
       // The price goes up while the bill is open: this buyer pays what was scanned, the next one the new price.
       cloud.put(1, { pricePaise: 12_000 });
+      cloud.lose = 1;
       await page.waitForTimeout(1_500);
       await pay(page);
       await expect(page.getByTestId('notice')).toContainText('IKANK1/');
-      await expect(page.getByTestId('waiting')).toContainText('1');
+      // Up it goes by itself, with the shop as printed; the answer is lost once, and the cloud has it once.
+      await expect(page.getByTestId('waiting')).toHaveText(t('waiting', { count: 0 }), { timeout: 20_000 });
+      expect([...cloud.bills.values()]).toMatchObject([{ times: 2, shop: 'Kannan Stores' }]);
       await expect.poll(() => (existsSync(paper()) ? readFileSync(paper()).length : 0)).toBeGreaterThan(0);
       if (lang === 'en') expect(readPrinter(readFileSync(paper()), 48).lines.map((l) => l.text).join(' ')).toMatch(/Kannan Stores[^]*4, Car Street, Karur 639001[^]*100\.00/);
       await page.waitForTimeout(5_000);
@@ -165,14 +182,28 @@ for (const lang of ['ta', 'en'] as const) {
       await pay(page);
       await expect(page.getByTestId('notice')).toContainText('IKANK1/');
       await expect(page.getByTestId('notice')).toContainText('000002');
+      await expect(page.getByTestId('waiting')).toHaveText(t('waiting', { count: 1 }), { timeout: 20_000 });
+      // Back on the line, and the cloud has lost what it had, as after a restored backup: both come, the old one again.
+      cloud.bills.clear();
+      cloud.up = true;
+      await expect.poll(() => [...cloud.bills.values()].map((b) => b.number.slice(-6)).sort(), { timeout: 30_000 }).toEqual(['000001', '000002']);
+      await expect(page.getByTestId('waiting')).toHaveText(t('waiting', { count: 0 }), { timeout: 20_000 });
+      // One is not taken: it is said, and the next goes all the same.
+      cloud.refuse = '000003';
+      for (const n of ['000003', '000004']) {
+        await page.keyboard.type('771\n');
+        await pay(page);
+        await expect(page.getByTestId('notice')).toContainText(n);
+      }
+      await expect(page.getByTestId('refused')).toHaveText(t('shop.refused', { count: 1 }), { timeout: 20_000 });
+      await expect.poll(() => cloud.bills.size, { timeout: 20_000 }).toBe(3);
 
       // Removed by the owner: it says so, and stops no bill by itself.
-      cloud.up = true;
       cloud.known = false;
       await expect(page.getByTestId('cut-off')).toHaveText(t('shop.cutOff'), { timeout: 30_000 });
       await page.keyboard.type('771\n');
       await pay(page);
-      await expect(page.getByTestId('notice')).toContainText('000003');
+      await expect(page.getByTestId('notice')).toContainText('000005');
       expect(cloud.wrong).toEqual([]);
     } finally {
       await cloud.stop();
@@ -231,6 +262,11 @@ test('the same with the real cloud: a shop is made, its counter joins, and a cha
   await pay(page);
   // Without registration: a cash memo in the shop's own series.
   await expect(page.getByTestId('notice')).toContainText(`S${branch.invoicePrefix}K1/`);
+  // The bill is in the cloud and one soap has left the stock.
+  await expect(page.getByTestId('waiting')).toContainText('0', { timeout: 20_000 });
+  const { variant } = soap as unknown as { variant: { id: string } };
+  const ledger = (await call('GET', `/inventory/movements?variantId=${variant.id}&branchId=${branch.id}`, undefined, token)) as unknown as Array<{ reason: string; qtyDelta: number }>;
+  expect(ledger.map((m) => [m.reason, m.qtyDelta])).toEqual([['sale', -1]]);
   await call('PATCH', `/catalogue/products/${soap['id']}`, { selling_price: 37 }, token);
   await expect.poll(async () => (await page.evaluate(() => window.counter.scan('8901030895494')))?.pricePaise, { intervals: [4_000], timeout: 30_000 }).toBe(3_700);
 });

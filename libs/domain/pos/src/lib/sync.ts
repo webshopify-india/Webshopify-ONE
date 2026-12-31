@@ -13,10 +13,14 @@ export type Send = (events: OutboxEvent[]) => Promise<Answer[]>;
  * Send all that waits, oldest first. A lost answer is no loss: the batch is sent again and the cloud knows its messages by
  * their keys. Stops at the first failure and says how many are settled; the caller tries again later.
  */
-export async function push(store: CounterStore, send: Send, batch = 500): Promise<{ settled: number; online: boolean }> {
+export async function push(store: CounterStore, send: Send, batch = 500, letters = Infinity): Promise<{ settled: number; online: boolean }> {
   let settled = 0;
   for (;;) {
     const events = store.waiting(batch);
+    // No more at once than the cloud takes, and never less than one.
+    let size = 0;
+    const most = events.findIndex((e, i) => (size += JSON.stringify(e.body).length) > letters && i > 0);
+    if (most > 0) events.length = most;
     if (events.length === 0) return { settled, online: true };
     let answers: Answer[];
     try {

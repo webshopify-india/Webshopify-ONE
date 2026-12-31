@@ -3,7 +3,7 @@ import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { isLang, type Lang } from '@webshopify-one/i18n';
 import type { CounterHello } from '@webshopify-one/contracts';
-import { BillRefused, CounterStore, pullItems, PAPER, billTypeFor, isPlain, isWords, oneLine, printPicture, printText, receiptRows, taxAsked, testRows, type BillLineInput, type CounterProduct, type Paper, type Payment, type TaxMode, type Terminal } from '@webshopify-one/pos';
+import { BillRefused, CounterStore, pullItems, push, PAPER, billTypeFor, isPlain, isWords, oneLine, printPicture, printText, receiptRows, taxAsked, testRows, type BillLineInput, type CounterProduct, type Paper, type Payment, type TaxMode, type Terminal } from '@webshopify-one/pos';
 import { TEST_SHOP, product } from '@webshopify-one/pos/testing';
 import { readAccount, writeAccount, type Account, type Vault } from './account';
 import { CloudRefused, cloudAt, isServer, register } from './cloud';
@@ -29,6 +29,8 @@ const SERVER = given('cloud') ?? 'https://one.webshopify.in';
 /** How often the cloud is asked (Offline-Sync-Architecture §6); less often while it does not answer. */
 const EVERY_MS = Number(given('every') ?? 30_000);
 const VERSION = 'm01';
+/** The cloud takes a megabyte at a time; a bill of ten lines is about four thousand letters. */
+const AT_ONCE = { bills: 20, letters: 300_000 };
 /** A scan may still be on its way to the screen: that long after the last one nothing changes under it. */
 const AFTER_A_SCAN_MS = 3_000;
 
@@ -107,8 +109,16 @@ export function openCounter(folder: string, vault: Vault | null = null): { answe
     if (!account || !vault || closed) return;
     try {
       const cloud = cloudAt(account.server, vault.open(account.token), VERSION);
-      const hello = await cloud.hello();
+      // Until the shop's details have come once, the open store is the trial's: its bills are nobody's and never leave.
+      const own = canOpen(account.hello);
+      const last = own ? store.lastDone() : null;
+      const hello = await cloud.hello(last);
       if (closed) return;
+      if (last && hello.hasLast === false) store.sendAgain();
+      // Bills first: they wait for nothing, and nothing the cashier does is in their way.
+      const sent = !own ? { online: true } : await push(store, (events) => cloud.send(events.map(({ key, type, body }) => ({ key, type, body }))), AT_ONCE.bills, AT_ONCE.letters);
+      if (closed) return;
+      if (!sent.online) throw new Error('the cloud took no more bills');
       const was = account.hello;
       const opens = !canOpen(was) && canOpen(hello);
       // The number of a bill hangs on these two; a store keeps the ones it was made with.
@@ -145,6 +155,16 @@ export function openCounter(folder: string, vault: Vault | null = null): { answe
     failures = line === 'ok' || line === 'waiting' ? 0 : Math.min(failures + 1, 4);
     timer = setTimeout(() => void syncOnce().finally(later), EVERY_MS * 2 ** failures);
   };
+  /** A bill was saved: it goes at once, or right after what is under way. */
+  let asked = false;
+  const soon = () => {
+    if (!account || !vault || asked) return;
+    asked = true;
+    void (running ?? Promise.resolve()).finally(() => {
+      asked = false;
+      if (!closed && line !== 'offline' && line !== 'cutOff') void syncOnce();
+    });
+  };
   if (account) void syncOnce().finally(later);
 
   async function join(typed: unknown): Promise<JoinResult> {
@@ -173,7 +193,7 @@ export function openCounter(folder: string, vault: Vault | null = null): { answe
     if (!account) return null;
     const h = account.hello;
     const own = canOpen(h);
-    return { shop: h?.shop.name ?? '', branch: h?.branchName ?? '', counter: h ? `${h.branchCode}${h.counterCode}` : '', items: own ? store.productCount() : 0, withoutRate: own ? store.withoutRate() : 0, gaps: h?.gaps ?? [], last: own ? (store.setting('upToDate') as string | null) : null, line };
+    return { shop: h?.shop.name ?? '', branch: h?.branchName ?? '', counter: h ? `${h.branchCode}${h.counterCode}` : '', items: own ? store.productCount() : 0, withoutRate: own ? store.withoutRate() : 0, gaps: h?.gaps ?? [], last: own ? (store.setting('upToDate') as string | null) : null, refused: own ? store.counts().refused : 0, line };
   };
 
   // ---- the printer ----
@@ -240,6 +260,7 @@ export function openCounter(folder: string, vault: Vault | null = null): { answe
       }
       try {
         const saved = store.commit({ type: billTypeFor(terminal.shop.taxMode, lines), billDate: todayInIndia(), lines, payments, recipient: buyer && { ...buyer, state, stateCode } });
+        soon();
         return { ok: true, id: saved.id, number: saved.number, grandPaise: saved.grandPaise, waiting: store.counts().waiting };
       } catch (error) {
         if (error instanceof BillRefused) return { ok: false, problems: error.problems };

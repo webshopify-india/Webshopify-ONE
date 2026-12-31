@@ -78,6 +78,8 @@ sequenceDiagram
 - The cloud applies each event in its own transaction and records the idempotency key in `sync.inbox` (unique index). A replay returns `duplicate` with the original result.
 - Results are per event. `rejected` carries a machine-readable reason. Events that causally depend on a rejected event (same bill) are held; independent later events continue. Rejections are rare by design (schema violations, forbidden series) and appear in the terminal's attention queue and the admin app.
 
+Built since 2026-12-31 (WSO-052, ADR-027) as `POST /counter/messages`, at most 100 at a time and in practice 20; the inbox is `sales.counter_message`. Nothing depends on a refused message yet, since bills are the only kind.
+
 ### Pull
 
 - The cloud keeps a per-organisation `change_log` with a monotonically increasing `seq`. Terminals pull changes after their cursor, filtered to their branch where relevant (prices, stock snapshots), and apply them in order. Large initial loads use a snapshot endpoint, then the log.

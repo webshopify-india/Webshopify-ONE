@@ -92,3 +92,14 @@ The same window, the same counter logic and the same 100,000 made-up items, once
 An earlier run of two minutes (52830468329, on an AMD EPYC 9V74) says the same: start p50 353 and 534 ms, after the start 313 and 387 MB, after 53 bills 312 and 436 MB, 53 of 53 bills kept by both.
 
 **Against the decision rule** (ADR-002): memory lower by 40 percent: no, it is higher. A cold start two seconds faster from a hard disk: not measured; the warm start is 0.2 s slower. A hardware test that Electron fails: none has been run. Electron stays the working choice, and G06 decides with the low-end PC.
+
+## 8. Bills into the real cloud over a bad line (2026-12-31)
+
+`apps/pos-desktop/e2e/replay.ts`, on the company server of §1: the counter's own store and sender against the built API and PostgreSQL 18.7 on the same machine. 5,000 bills of seven days, 1 to 19 lines each; 15 % of the batches never left, of the rest 20 % lost their answer and 10 % of the others were sent twice; the counter was closed and opened again now and then.
+
+| Plan | What | Asked | Measured | |
+| --- | --- | --- | --- | --- |
+| B8 | Bills in the cloud after seven days without a line | 0 lost, 0 twice | 5,000 of 5,000, none twice; stock right for all 40 items | holds here |
+| B10 | 5,000 waiting bills handed over | record; no duplicates | 162 s, 32 ms a bill, with 58 answers lost and 43 restarts, and other work on the machine | recorded |
+
+There was no real network in between, and the counter was not on a shop's PC.

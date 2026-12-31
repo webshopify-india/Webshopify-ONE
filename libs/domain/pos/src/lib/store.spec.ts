@@ -95,7 +95,7 @@ describe('the store of a counter', () => {
     const was = store.bill(saved.id);
     expect(was).toMatchObject({ ...saved, printed: 0, shop: TEST_SHOP });
     expect(was?.lines[1]).toMatchObject({ unit: 'KG', nameTa: product(10).nameTa });
-    expect(store.waiting(1)[0].body).toEqual(saved);
+    expect(store.waiting(1)[0].body).toEqual({ ...saved, shop: TEST_SHOP });
     store.receiptPrinted(saved.id);
     store.putProducts([{ ...product(10), name: 'Other', unit: 'G' }]);
     store.close();
