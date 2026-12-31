@@ -15,6 +15,7 @@ import type { AccountPayment, AccountResult, AccountState, AddResult, Buyer, Els
 import { QUICK_KEYS } from './contract';
 import { People, mayApprove, type Guard } from './people';
 import { isAddress, printerAt, type Printer } from './printer';
+import { Voice } from './voice';
 import { installedPrinters } from './windows-printer';
 
 /**
@@ -112,12 +113,14 @@ export interface Around {
   version?: string;
   /** How many made-up goods a counter without a shop has to try things with. */
   demo?: number;
+  /** The folder with the recogniser's files, and the program that runs them (ADR-047). */
+  voice?: { folder: string; program: string } | null;
   /** For tests: milliseconds the PC's clock is wrong by. */
   clock?: number;
 }
 
 /** Opens the counter in a folder. Throws where another program has its store open. Without a vault it cannot join a shop. */
-export function openCounter(folder: string, { vault = null, askFolder = async () => null, page = { print: async () => false, pdf: async () => false }, version = 'dev', demo = 0, clock: wrongBy = 0 }: Around = {}): { answers: Answers; close: () => void } {
+export function openCounter(folder: string, { vault = null, askFolder = async () => null, page = { print: async () => false, pdf: async () => false }, version = 'dev', demo = 0, voice: heardBy = null, clock: wrongBy = 0 }: Around = {}): { answers: Answers; hears: () => boolean; close: () => void } {
   setWrong = wrongBy;
   let account: Account | null = readAccount(folder);
   let terminal: Terminal = TRIAL;
@@ -133,6 +136,7 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
     return trial;
   };
   let store = open();
+  const voice = heardBy && new Voice(heardBy.folder, heardBy.program);
 
   // ---- the clock ----
 
@@ -678,6 +682,7 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
       lockMinutes: account?.hello?.lockMinutes ?? 10,
       shiftSince: store.shift()?.openedAt ?? null,
       shiftRequired: account?.hello?.shiftRequired === true,
+      voice: voice?.ready === true,
       printer: printer !== null,
       waiting: store.counts().waiting,
       draft: draft.lines.flatMap((l) => {
@@ -696,6 +701,12 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
     search: (text) => {
       lastScan = performance.now();
       return store.search(textOf(text), 8).map((p) => itemOf(terminal.shop.taxMode, p));
+    },
+    hear: async (pcm) => {
+      const from = store;
+      const heard = await (voice?.hear(pcm, `${account?.terminalId ?? ''}:${from.namesVersion()}`, () => from.names()) ?? null);
+      // Another shop's store since: its items are other ones.
+      return heard && from === store ? { said: heard.said, items: heard.ids.flatMap((id) => store.byId(id) ?? []).map((p) => itemOf(terminal.shop.taxMode, p)) } : null;
     },
     quickKeys: () => quickKeys(),
     setQuickKeys: (ids) => {
@@ -806,8 +817,10 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
 
   return {
     answers,
+    hears: () => voice?.ready === true,
     close: () => {
       closed = true;
+      voice?.close();
       clearTimeout(timer);
       store.close();
     },

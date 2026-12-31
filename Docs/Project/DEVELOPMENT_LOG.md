@@ -4,6 +4,12 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2027-01-01 — Items found by voice, for tests (WSO-071)
+
+- **A trial of TinyASR**: good near the microphone, poor in noise.
+- **A first version at the counter**: hold `Insert`, say the name, choose from the list. On the PC, without internet, and only where its files were brought along.
+- ADR-047. No migration, nothing for the cloud. Pull request #87 was merged and released on the owner's word.
+
 ## 2027-01-01 — The tile mends itself (WSO-070)
 
 - **The owner asked about two tools.** Hermes Agent for repair: not taken, reasons in ADR-046. TinyASR for speech: worth a trial for finding items by voice at the counter; its own figures give about one Tamil word in four wrong ([its page](https://huggingface.co/TelegramMessenger/TinyASR), read 2027-01-01), so never for amounts. No trial yet.

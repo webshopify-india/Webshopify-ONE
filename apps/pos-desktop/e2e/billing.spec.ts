@@ -240,7 +240,7 @@ test('a bill that was being made is there again after the counter is cut off, an
   await expect(page.getByTestId('line')).toHaveCount(0);
 });
 
-test('the window reaches the counter by its thirty-nine questions and nothing else', async () => {
+test('the window reaches the counter by its forty questions and nothing else', async () => {
   const page = await start('en');
   const seen = await page.evaluate(async () => {
     const out: Record<string, unknown> = { bridge: Object.keys(window.counter).sort(), node: typeof (window as unknown as { require?: unknown }).require, process: typeof (window as unknown as { process?: unknown }).process };
@@ -259,7 +259,7 @@ test('the window reaches the counter by its thirty-nine questions and nothing el
     return out;
   });
   expect(seen).toEqual({
-    bridge: ['addCustomer', 'allowKadan', 'approve', 'askElsewhere', 'business', 'closeShift', 'copyTo', 'dateIsRight', 'draft', 'findBills', 'findCustomers', 'giveBack', 'held', 'hold', 'join', 'lock', 'moveCash', 'openShift', 'print', 'printPage', 'printTest', 'quickKeys', 'receipt', 'receive', 'refresh', 'resume', 'save', 'savePdf', 'scan', 'search', 'setQuickKeys', 'setup', 'sheet', 'shift', 'soldBill', 'state', 'testPage', 'unlock', 'usePrinter'], file: false, printer: null, node: 'undefined', process: 'undefined', web: 'refused',
+    bridge: ['addCustomer', 'allowKadan', 'approve', 'askElsewhere', 'business', 'closeShift', 'copyTo', 'dateIsRight', 'draft', 'findBills', 'findCustomers', 'giveBack', 'hear', 'held', 'hold', 'join', 'lock', 'moveCash', 'openShift', 'print', 'printPage', 'printTest', 'quickKeys', 'receipt', 'receive', 'refresh', 'resume', 'save', 'savePdf', 'scan', 'search', 'setQuickKeys', 'setup', 'sheet', 'shift', 'soldBill', 'state', 'testPage', 'unlock', 'usePrinter'], file: false, printer: null, node: 'undefined', process: 'undefined', web: 'refused',
     price: { ok: false, problems: ['PAYMENT_TOTAL'] }, lines: 'refused', mode: 'refused', buyer: 'refused', gone: { ok: false, problems: ['ITEM_GONE'] }, outside: 'refused', bills: 0,
   });
 });

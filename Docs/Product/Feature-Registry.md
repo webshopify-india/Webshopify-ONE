@@ -51,6 +51,7 @@ IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in t
 | F-POS-022 | Per-terminal hash chain for tamper evidence | R1 | P1 | AC-SYNC-007 |
 | F-POS-023 | Restaurant mode (order types, tables, courses, modifiers) | R2 | P0 | — |
 | F-POS-024 | Room charge posting from POS to hotel folio | R3 | P0 | — |
+| F-POS-025 | Find an item by speaking its name, without internet; a person chooses. First version for tests in WSO-071 (ADR-047) | later | P2 | — |
 
 ## INV — One Inventory
 

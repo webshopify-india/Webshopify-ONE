@@ -5,7 +5,7 @@ name: Counter on Windows
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['apps/pos-desktop/**', 'tools/counter-installer/**', 'libs/domain/pos/**', 'package.json', 'pnpm-lock.yaml', '.github/workflows/pos-windows.yml']
+    paths: ['apps/pos-desktop/**', 'tools/counter-installer/**', 'libs/domain/pos/**', 'tools/voice/**', 'package.json', 'pnpm-lock.yaml', '.github/workflows/pos-windows.yml']
 
 permissions:
   contents: read
@@ -62,6 +62,8 @@ jobs:
             $queues.newer = 'WSO newer driver'; $queues.newerPaper = "$dir\newer.prn"
           } catch { "no driver of the newer kind: $_" }
           'WSO_TEST_QUEUES=' + ($queues | ConvertTo-Json -Compress) | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: The recogniser's files, by their numbers (ADR-047)
+        run: node tools/voice/fetch.mjs
       - name: The window by keyboard, and printing
         run: pnpm exec playwright test --config apps/pos-desktop/playwright.config.mts --reporter=list
 
