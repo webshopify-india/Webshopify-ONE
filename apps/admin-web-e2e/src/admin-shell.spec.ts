@@ -2763,6 +2763,21 @@ for (const lang of LANGS) {
         expect(days.suggestedFilename()).toBe(`Day-book-${billDate.slice(0, 7)}.xlsx`);
         await days.saveAs(test.info().outputPath(`day-${lang}.xlsx`));
 
+        // ---- what was earned ----
+        await page.getByRole('link', { name: t('profit.title'), exact: true }).click();
+        const figures = page.getByTestId('figures');
+        await expect(figures.getByTestId('expenses')).toContainText('−₹200.00');
+        const amounts = await Promise.all(['sales', 'cost', 'gross', 'writtenOff', 'expenses', 'profit'].map(async (f) => Math.round(Number((await figures.getByTestId(f).getByRole('cell').nth(1).innerText()).replace('−', '-').replace(/[₹,]/g, '')) * 100)));
+        expect(amounts[0] + amounts[1]).toBe(amounts[2]);
+        expect(amounts[2] + amounts[3] + amounts[4]).toBe(amounts[5]);
+        expect(amounts[0]).toBe(30_000);
+        expect(amounts[1]).toBeLessThan(0);
+        expect(await page.locator('.ws-table-wrap').evaluateAll((frames) => frames.map((el) => el.scrollWidth - el.clientWidth).filter((px) => px > 1))).toEqual([]);
+        await page.screenshot({ path: test.info().outputPath(`50i-profit-${lang}.png`), fullPage: true });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expectNoSidewaysScroll(page);
+        await page.setViewportSize({ width: 1280, height: 800 });
+
         // ---- the month for the accountant ----
         const own = { ...hello.shop, address: 'x', phone: null, hsnDigits: 4, taxMode: 'regular', gstin: '33AAAAA0000A1Z0', test: true };
         const sold = bill(11, 2, { shop: own }), firm = bill(12, 1, { shop: own, recipient: { name: 'Karur Traders', address: 'Karur', state: 'Tamil Nadu', stateCode: '33', gstin: '33AAAFA1234A1ZL' } });

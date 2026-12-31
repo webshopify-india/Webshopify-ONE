@@ -189,7 +189,7 @@ export class BillsService {
     await this.putBack(tx, device, id, billId, c.restock, came);
   }
 
-  /** Into the batches the bill took them from, the one that expires last first; what cannot be sold again goes out as wastage at once. */
+  /** Into the batches the bill took them from, the one that expires last first, at the cost they went out with; what cannot be sold again goes out as wastage at once. */
   private async putBack(tx: Tx, device: DeviceContext, noteId: string, billId: string, restock: boolean, came: Map<string, number>): Promise<void> {
     const items = await tx.select({ id: variant.id, type: product.type, unitId: product.baseUnitId }).from(variant).innerJoin(product, eq(product.id, variant.productId)).where(and(eq(variant.orgId, device.orgId), inArray(variant.id, [...came.keys()])));
     const goods = items.filter((i) => i.type === 'goods').sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -197,21 +197,21 @@ export class BillsService {
     const place = await this.inventory.defaultLocation(tx, device.orgId, device.branchId);
     await this.inventory.lockItems(tx, device.orgId, place.id, goods.map((i) => i.id));
     // What the bill took from each batch, less what came back into it.
-    const { rows: from } = await tx.execute<{ variant_id: string; batch_id: string | null; left: string }>(sql`
-      SELECT m.variant_id, m.batch_id, -sum(m.qty_delta) AS left FROM inventory.stock_movement m LEFT JOIN inventory.batch x ON x.id = m.batch_id
+    const { rows: from } = await tx.execute<{ variant_id: string; batch_id: string | null; left: string; cost: string | null }>(sql`
+      SELECT m.variant_id, m.batch_id, -sum(m.qty_delta) AS left, max(m.cost_price) FILTER (WHERE m.ref_type = 'bill') AS cost FROM inventory.stock_movement m LEFT JOIN inventory.batch x ON x.id = m.batch_id
       WHERE m.org_id = ${device.orgId} AND ((m.ref_type = 'bill' AND m.ref_id = ${billId}) OR (m.ref_type = 'credit_note' AND m.reason = 'return' AND m.ref_id IN (SELECT n.id FROM sales.credit_note n WHERE n.org_id = ${device.orgId} AND n.bill_id = ${billId})))
       GROUP BY m.variant_id, m.batch_id, x.expiry_date HAVING -sum(m.qty_delta) > 0 ORDER BY x.expiry_date DESC NULLS FIRST, m.batch_id`);
     for (const { id: variantId, unitId } of goods) {
       let rest = came.get(variantId) as number;
-      const parts: Array<{ batchId: string | null; qty: number }> = [];
+      const parts: Array<{ batchId: string | null; qty: number; costPrice?: number | null }> = [];
       for (const f of from.filter((x) => x.variant_id === variantId)) {
         const qty = roundQty(Math.min(rest, Number(f.left)));
-        if (qty > 0) parts.push({ batchId: f.batch_id, qty });
+        if (qty > 0) parts.push({ batchId: f.batch_id, qty, costPrice: f.cost === null ? null : Number(f.cost) });
         rest = roundQty(rest - qty);
       }
       if (rest > 0) parts.push({ batchId: null, qty: rest });
       for (const p of parts) {
-        const posting = { branchId: device.branchId, locationId: place.id, variantId, unitId, refType: 'credit_note', refId: noteId, batchId: p.batchId };
+        const posting = { branchId: device.branchId, locationId: place.id, variantId, unitId, refType: 'credit_note', refId: noteId, batchId: p.batchId, costPrice: p.costPrice };
         await this.inventory.post(tx, device, { ...posting, delta: p.qty, reason: 'return' });
         if (!restock) await this.inventory.post(tx, device, { ...posting, delta: -p.qty, reason: 'wastage' });
       }

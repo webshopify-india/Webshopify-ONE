@@ -82,6 +82,7 @@ export interface StockPosting {
   refType: string;
   refId?: string | null;
   batchId?: string | null;
+  /** What one unit cost; left out, the batch's or else the item's cost price of now is written. */
   costPrice?: number | null;
   note?: string | null;
 }
@@ -669,7 +670,8 @@ export class InventoryService {
         refType: m.refType,
         refId: m.refId ?? null,
         note: m.note ?? null,
-        costPrice: m.costPrice === null || m.costPrice === undefined ? null : m.costPrice.toFixed(4),
+        // Kept with the movement: what the goods had cost is asked for long after the cost price has changed (ADR-041).
+        costPrice: m.costPrice === null || m.costPrice === undefined ? sql`coalesce((SELECT cost_price FROM inventory.batch WHERE org_id = ${ctx.orgId} AND id = ${m.batchId ?? null}), (SELECT cost_price FROM catalogue.variant WHERE org_id = ${ctx.orgId} AND id = ${m.variantId}))` : m.costPrice.toFixed(4),
         terminalId: ctx.terminalId,
         createdBy: ctx.userId,
       })
