@@ -3,6 +3,7 @@ import type { ClockFault } from './clock';
 import type { Lang } from '@webshopify-one/i18n';
 import type { ReceiptRow } from '@webshopify-one/pos/receipt-row';
 import type { BillProblem, Off, Payment } from '@webshopify-one/pos/bill';
+import type { OpenShift, ShiftReport } from '@webshopify-one/pos/shift';
 
 /**
  * What the billing window may ask of the counter, and nothing else. The window never says a price: it names items and
@@ -107,9 +108,21 @@ export interface CounterState {
   locked: boolean;
   /** After so many minutes without a touch it locks itself. */
   lockMinutes: number;
+  /** Since when the shift is open; null: none is. */
+  shiftSince: string | null;
+  /** The owner wants no bill without an open shift. */
+  shiftRequired: boolean;
 }
 
-export type SaveResult = { ok: true; id: string; number: string; grandPaise: number; waiting: number } | { ok: false; problems: Array<BillProblem | 'ITEM_GONE' | 'NOT_SAVED' | 'SHOP_GAPS' | 'REMOVED' | 'CLOCK' | 'DISCOUNT_LIMIT' | 'LOCKED'> };
+/** What the page may know. What the drawer should hold is told only after it was counted. */
+export interface ShiftView {
+  open: OpenShift | null;
+  last: ShiftReport | null;
+}
+/** `DIFFERS`: it is not closed; a reason is wanted. `STATE`: a shift is open already, or none is. */
+export type ShiftResult = { ok: true } | { ok: false; problem: 'LOCKED' | 'CLOCK' | 'STATE' | 'REASON' } | { ok: false; problem: 'DIFFERS'; expectedPaise: number };
+
+export type SaveResult = { ok: true; id: string; number: string; grandPaise: number; waiting: number } | { ok: false; problems: Array<BillProblem | 'ITEM_GONE' | 'NOT_SAVED' | 'SHOP_GAPS' | 'REMOVED' | 'CLOCK' | 'DISCOUNT_LIMIT' | 'LOCKED' | 'NO_SHIFT'> };
 
 /** A saved bill's receipt. `rows` are there only when the printer cannot write them and the window has to draw them. */
 export interface ReceiptJob {
@@ -146,6 +159,12 @@ export interface CounterBridge {
   lock(): Promise<void>;
   /** A manager allows the discounts of this bill, which becomes the one being made. They reach as far as these need, and no further. */
   approve(id: string, pin: string, lines: Line[], buyer: Buyer | null, whole: Off | null): Promise<PinResult>;
+  shift(): Promise<ShiftView>;
+  openShift(cashPaise: number): Promise<ShiftResult>;
+  /** Money put into the drawer, or, below zero, taken out. */
+  moveCash(amountPaise: number, reason: string): Promise<ShiftResult>;
+  /** What was counted. A count that differs is refused once, with what was expected, and taken with a reason. */
+  closeShift(countedPaise: number, reason: string | null): Promise<ShiftResult>;
   /** The receipt of a bill, of the last one if none is named; null when there is none. */
   receipt(billId: string | null, lang: Lang): Promise<ReceiptJob | null>;
   /** Send it: in the printer's own letters, or the picture the window drew. False: it did not go. */
@@ -172,4 +191,4 @@ declare global {
   }
 }
 
-export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save', 'receipt', 'print', 'setup', 'usePrinter', 'testPage', 'printTest', 'join', 'refresh', 'copyTo', 'dateIsRight', 'hold', 'held', 'resume', 'unlock', 'lock', 'approve'] as const satisfies ReadonlyArray<keyof CounterBridge>;
+export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save', 'receipt', 'print', 'setup', 'usePrinter', 'testPage', 'printTest', 'join', 'refresh', 'copyTo', 'dateIsRight', 'hold', 'held', 'resume', 'unlock', 'lock', 'approve', 'shift', 'openShift', 'moveCash', 'closeShift'] as const satisfies ReadonlyArray<keyof CounterBridge>;

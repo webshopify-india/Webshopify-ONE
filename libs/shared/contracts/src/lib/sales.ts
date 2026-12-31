@@ -59,3 +59,34 @@ export interface BroughtIn {
   /** Of another shop, or made for another cloud. */
   notOurs: number;
 }
+
+/** A closed shift of a counter (ADR-033). Amounts are rupees. */
+export interface ShiftRow {
+  id: string;
+  counter: string;
+  openedAt: string;
+  openedBy: string | null;
+  closedAt: string;
+  closedBy: string | null;
+  bills: number;
+  /** How many of them have arrived here. */
+  arrived: number;
+  sales: number;
+  byMode: Array<{ mode: PayMode; amount: number; unverified: number }>;
+  opening: number;
+  cashSales: number;
+  expected: number;
+  counted: number;
+  /** What was counted before the counter said what it expected. */
+  firstCount: number;
+  reason: string | null;
+  moves: Array<{ at: string; by: string | null; amount: number; reason: string }>;
+}
+
+export interface ShiftsDay {
+  day: string;
+  /** Closed on that day, the latest first. */
+  shifts: ShiftRow[];
+  /** Bills of that day that belong to no shift: their cash was never counted. */
+  outside: { bills: number; cash: number };
+}

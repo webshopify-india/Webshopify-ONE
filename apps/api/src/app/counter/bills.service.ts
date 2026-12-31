@@ -9,7 +9,8 @@ import { DB } from '../db/db.module';
 import { InventoryService } from '../inventory/inventory.service';
 import { AuditService } from '../platform/audit.service';
 import type { DeviceContext } from '../tenant/tenant-context';
-import { addsUp, isBill, personOf, sequenceOf, uuidOf, type SentBill } from './bill-message';
+import { cashOf, movedPaise, type ShiftReport } from '@webshopify-one/pos/shift';
+import { addsUp, isBill, isShift, isUlid, personOf, sequenceOf, shiftAddsUp, uuidOf, type SentBill } from './bill-message';
 
 /** Why a message was not taken. It is kept, and a person has to look at it. */
 export type Refusal = 'SHAPE' | 'SUM' | 'NUMBER' | 'NUMBER_IN_USE' | 'ITEM';
@@ -56,12 +57,14 @@ export class BillsService {
       return await withTenant(this.handle.db, device, async (tx) => {
         const before = await this.known(tx, device, m.key);
         if (before) return before;
-        if (m.type !== 'BillCreated' || !isBill(m.body) || m.key !== `${m.body.id}:BillCreated:1`) throw new Refused('SHAPE');
-        if (!addsUp(m.body)) throw new Refused('SUM');
+        const what = m.type === 'BillCreated' && isBill(m.body) ? { bill: m.body, id: m.body.id, right: addsUp(m.body) } : m.type === 'ShiftClosed' && isShift(m.body) ? { shift: m.body, id: m.body.id, right: shiftAddsUp(m.body) } : null;
+        if (!what || m.key !== `${what.id}:${m.type}:1`) throw new Refused('SHAPE');
+        if (!what.right) throw new Refused('SUM');
         // The second of two that came at the same moment waits here for the first, and then finds the key.
         const { rowCount } = await tx.execute(sql`INSERT INTO sales.counter_message (org_id, key, terminal_id, status) VALUES (${device.orgId}, ${m.key}, ${device.terminalId}, 'applied') ON CONFLICT DO NOTHING`);
         if (rowCount === 0) return (await this.known(tx, device, m.key)) as CounterAnswer;
-        await this.keep(tx, device, m.body);
+        if (what.bill) await this.keep(tx, device, what.bill);
+        else await this.keepShift(tx, device, what.shift);
         return { key: m.key, status: 'applied' };
       });
     } catch (error) {
@@ -105,10 +108,10 @@ export class BillsService {
     const id = uuidOf(b.id);
     const [by, approvedBy] = [personOf(b.by), personOf(b.approvedBy)];
     await tx.execute(sql`
-      INSERT INTO sales.bill (org_id, id, branch_id, terminal_id, doc_type, number, financial_year, sequence, bill_date, taxable_value, cgst, sgst, cess, round_off, grand_total, shop, recipient, made_at, made_by, made_by_name, approved_by, approved_by_name)
+      INSERT INTO sales.bill (org_id, id, branch_id, terminal_id, doc_type, number, financial_year, sequence, bill_date, taxable_value, cgst, sgst, cess, round_off, grand_total, shop, recipient, made_at, made_by, made_by_name, approved_by, approved_by_name, shift_id)
       VALUES (${device.orgId}, ${id}, ${device.branchId}, ${device.terminalId}, ${b.type}, ${b.number}, ${financialYear(b.billDate)}, ${sequence}, ${b.billDate}, ${rupees(b.taxablePaise)}, ${rupees(b.cgstPaise)}, ${rupees(b.sgstPaise)}, ${rupees(b.cessPaise)},
               ${rupees(b.roundOffPaise)}, ${rupees(b.grandPaise)}, ${JSON.stringify(b.shop)}::jsonb, ${b.recipient && JSON.stringify(b.recipient)}::jsonb, ${b.createdAt},
-              ${by?.id ?? null}, ${by?.name ?? null}, ${approvedBy?.id ?? null}, ${approvedBy?.name ?? null})`);
+              ${by?.id ?? null}, ${by?.name ?? null}, ${approvedBy?.id ?? null}, ${approvedBy?.name ?? null}, ${isUlid(b.shiftId) ? uuidOf(b.shiftId) : null})`);
     // Both persons, where the owner looks for what was out of the ordinary (AC-POS-004).
     if (approvedBy) await this.audit.record(tx, device, { entity: 'bill', entityId: id, action: 'discount_approved', after: { number: b.number, by, approvedBy, discount: rupees(b.lines.reduce((n, l) => n + l.discountPaise, 0)) } });
     await tx.execute(sql`INSERT INTO sales.bill_line (org_id, bill_id, line_no, variant_id, name, name_ta, unit, hsn_code, qty, unit_price, mrp, discount, tax_rate_percent, cess_percent, taxable_value, cgst, sgst, cess, line_total) VALUES ${sql.join(
@@ -125,6 +128,22 @@ export class BillsService {
     const sold = new Map<string, number>();
     for (const l of b.lines) if (items.get(l.variantId)?.type === 'goods') sold.set(l.variantId, roundQty((sold.get(l.variantId) ?? 0) + l.qtyMilli / 1000));
     await this.takeStock(tx, device, id, b, sold, items);
+  }
+
+  /** A shift as the counter closed it. Its bills are not counted again here: one that was refused is told of elsewhere, and the page shows how many have arrived. */
+  private async keepShift(tx: Tx, device: DeviceContext, s: ShiftReport): Promise<void> {
+    const id = uuidOf(s.id);
+    const [openedBy, closedBy] = [personOf(s.openedBy), personOf(s.closedBy)];
+    await tx.execute(sql`
+      INSERT INTO sales.shift (org_id, id, branch_id, terminal_id, opened_at, opened_by_name, closed_at, closed_by_name, bills, sales, by_mode, opening, cash_sales, moved, expected, counted, first_count, reason)
+      VALUES (${device.orgId}, ${id}, ${device.branchId}, ${device.terminalId}, ${s.openedAt}, ${openedBy?.name ?? null}, ${s.closedAt}, ${closedBy?.name ?? null}, ${s.bills}, ${rupees(s.salesPaise)},
+              ${JSON.stringify(s.byMode.map((m) => ({ mode: m.mode, amount: m.amountPaise / 100, unverified: m.unverifiedPaise / 100 })))}::jsonb, ${rupees(s.openingPaise)}, ${rupees(cashOf(s.byMode))}, ${rupees(movedPaise(s.moves))}, ${rupees(s.expectedPaise)}, ${rupees(s.countedPaise)}, ${rupees(s.firstCountPaise)}, ${s.reason})`);
+    if (s.moves.length > 0)
+      await tx.execute(sql`INSERT INTO sales.cash_move (org_id, shift_id, line_no, at, by_name, amount, reason) VALUES ${sql.join(
+        s.moves.map((m, i) => sql`(${device.orgId}, ${id}, ${i + 1}, ${m.at}, ${personOf(m.by)?.name ?? null}, ${rupees(m.amountPaise)}, ${m.reason})`),
+        sql`, `,
+      )}`);
+    if (s.countedPaise !== s.expectedPaise) await this.audit.record(tx, device, { entity: 'shift', entityId: id, action: 'cash_differs', reason: s.reason ?? undefined, after: { expected: rupees(s.expectedPaise), counted: rupees(s.countedPaise), firstCount: rupees(s.firstCountPaise), closedBy } });
   }
 
   /**

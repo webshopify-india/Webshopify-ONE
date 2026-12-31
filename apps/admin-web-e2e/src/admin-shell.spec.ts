@@ -2477,6 +2477,27 @@ for (const lang of LANGS) {
         await expect(page.getByTestId('silent')).toHaveCount(0);
         await page.screenshot({ path: test.info().outputPath(`49-bills-${lang}.png`), fullPage: true });
 
+        // A shift was closed ten rupees short; the bills above were made outside it.
+        const person = { id: '0190a0a0-0000-7000-8000-000000000001', name: 'Anbu' };
+        const moment = new Date().toISOString();
+        const shift = { id: `01${Array.from({ length: 24 }, () => '0123456789ABCDEFGHJKMNPQRSTVWXYZ'[Math.floor(Math.random() * 32)]).join('')}`, openedAt: moment, openedBy: person, openingPaise: 50_000, moves: [{ at: moment, by: person, amountPaise: -20_000, reason: 'Milk' }], closedAt: moment, closedBy: person, bills: 2, salesPaise: 31_500, byMode: [{ mode: 'cash', amountPaise: 16_500, unverifiedPaise: 0 }, { mode: 'upi', amountPaise: 15_000, unverifiedPaise: 15_000 }], expectedPaise: 46_500, countedPaise: 45_500, firstCountPaise: 45_000, reason: 'A note was torn' };
+        expect(await json(await page.request.post('/api/v1/counter/messages', { ...device, data: { messages: [{ key: `${shift.id}:ShiftClosed:1`, type: 'ShiftClosed', body: shift }] } }))).toMatchObject({ answers: [{ status: 'applied' }] });
+        await page.reload();
+        const closed = page.getByTestId('shift');
+        await expect(closed).toHaveCount(1);
+        await expect(closed.locator('summary')).toContainText(t('shifts.short', { amount: '₹10.00' }));
+        await closed.locator('summary').click();
+        for (const text of ['A note was torn', t('shifts.firstCount', { amount: '₹450.00' }), t('shifts.arrived', { arrived: 0, bills: 2 }), 'Milk', '−₹200.00', '₹465.00', '₹455.00']) await expect(closed).toContainText(text);
+        await expect(page.getByTestId('outside')).toHaveText(t('shifts.outside', { count: 2, amount: '₹165.00' }));
+        await page.screenshot({ path: test.info().outputPath(`49a-shifts-${lang}.png`), fullPage: true });
+        // The owner sees it on the first page, with the day's takings.
+        await page.getByRole('link', { name: t('nav.dashboard'), exact: true }).first().click();
+        await expect(page.getByTestId('today')).toHaveText('₹315.00');
+        await expect(page.getByTestId('shift')).toContainText(t('shifts.short', { amount: '₹10.00' }));
+        await page.screenshot({ path: test.info().outputPath(`49b-dashboard-${lang}.png`), fullPage: true });
+        await page.getByTestId('shift').getByRole('link').click();
+        await expect(rows).toHaveCount(2);
+
         // One of them, as printed: its own words and the shop's address of that day.
         await rows.nth(0).getByRole('link').click();
         await expect(page.getByRole('heading', { level: 1 })).toHaveText(messages[1].body.number);
@@ -2530,6 +2551,12 @@ for (const lang of LANGS) {
         await lock.fill('5');
         await page.getByRole('button', { name: t('terminals.lockSave'), exact: true }).click();
         await expect(page.locator('.ws-banner--success')).toHaveText(t('terminals.lockSaved', { minutes: 5 }));
+        const shifts = page.getByLabel(t('terminals.shift'), { exact: true });
+        await expect(shifts).not.toBeChecked();
+        await shifts.check();
+        await expect(page.locator('.ws-banner--success')).toHaveText(t('terminals.shiftOn'));
+        await page.reload();
+        await expect(shifts).toBeChecked();
         const old = page.getByRole('row').filter({ hasText: 'B1' }).first();
         await old.getByRole('button', { name: t('terminals.replace'), exact: true }).click();
         const before = page.getByTestId('before');

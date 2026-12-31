@@ -1,5 +1,5 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import type { PayMode, Sale, SaleRow, SalesDay } from '@webshopify-one/contracts';
+import type { PayMode, Sale, SaleRow, SalesDay, ShiftRow, ShiftsDay } from '@webshopify-one/contracts';
 import { withTenant, type DbHandle, type TenantContext } from '@webshopify-one/core';
 import { isCalendarDay, todayInIndia } from '@webshopify-one/inventory';
 import { sql, type SQL } from 'drizzle-orm';
@@ -72,6 +72,37 @@ export class SalesService {
         before: rows.length === PAGE ? bills[bills.length - 1].id : null,
         counters: counters.map((c) => ({ code: c['code'] as string, name: c['name'] as string, lastHeardAt: c['last_sync_at'] ? at(c['last_sync_at']) : null })),
         refused: refused.map((r) => ({ key: r['key'] as string, reason: r['reason'] as string, counter: r['counter'] as string, number: r['number'] as string | null, grandTotal: r['grand'] === null ? null : Number(r['grand']), receivedAt: at(r['received_at']) })),
+      };
+    });
+  }
+
+  /** The shifts closed on a day at the caller's branches: what should have been in each drawer, and what was. */
+  async shifts(ctx: TenantContext, q: { branchId?: string; day?: string }): Promise<ShiftsDay> {
+    await this.permissions.require(ctx, VIEW);
+    if (q.branchId && !UUID.test(q.branchId)) throw new BadRequestException('branchId must be a UUID');
+    const day = q.day || todayInIndia();
+    if (!isCalendarDay(day)) throw new BadRequestException('day must be a calendar day, YYYY-MM-DD');
+    return withTenant(this.handle.db, ctx, async (tx) => {
+      const ids = await this.access.within(tx, ctx, q.branchId);
+      const from = sql`(${day}::date::timestamp AT TIME ZONE 'Asia/Kolkata')`;
+      const { rows } = await tx.execute<Row>(sql`
+        SELECT s.*, t.code AS counter, (SELECT count(*)::int FROM sales.bill b WHERE b.org_id = s.org_id AND b.shift_id = s.id) AS arrived,
+               coalesce((SELECT jsonb_agg(jsonb_build_object('at', m.at, 'by', m.by_name, 'amount', m.amount, 'reason', m.reason) ORDER BY m.line_no) FROM sales.cash_move m WHERE m.org_id = s.org_id AND m.shift_id = s.id), '[]') AS moves
+        FROM sales.shift s JOIN core.terminal t ON t.id = s.terminal_id
+        WHERE s.org_id = ${ctx.orgId} AND ${inBranches(sql`s.branch_id`, ids)} AND s.closed_at >= ${from} AND s.closed_at < ${from} + interval '1 day'
+        ORDER BY s.closed_at DESC, s.id DESC LIMIT ${PAGE}`);
+      const { rows: [outside] } = await tx.execute<Row>(sql`
+        SELECT count(DISTINCT b.id)::int AS bills, coalesce(sum(p.amount) FILTER (WHERE p.mode = 'cash'), 0) AS cash
+        FROM sales.bill b LEFT JOIN sales.bill_payment p ON p.org_id = b.org_id AND p.bill_id = b.id
+        WHERE b.org_id = ${ctx.orgId} AND ${inBranches(sql`b.branch_id`, ids)} AND b.bill_date = ${day} AND b.shift_id IS NULL`);
+      return {
+        day,
+        shifts: rows.map((r): ShiftRow => ({
+          id: r['id'] as string, counter: r['counter'] as string, openedAt: at(r['opened_at']), openedBy: r['opened_by_name'] as string | null, closedAt: at(r['closed_at']), closedBy: r['closed_by_name'] as string | null, bills: r['bills'] as number, arrived: r['arrived'] as number, sales: Number(r['sales']),
+          byMode: r['by_mode'] as ShiftRow['byMode'], opening: Number(r['opening']), cashSales: Number(r['cash_sales']), expected: Number(r['expected']), counted: Number(r['counted']), firstCount: Number(r['first_count']), reason: r['reason'] as string | null,
+          moves: (r['moves'] as ShiftRow['moves']).map((m) => ({ ...m, at: at(m.at) })),
+        })),
+        outside: { bills: outside['bills'] as number, cash: Number(outside['cash']) },
       };
     });
   }

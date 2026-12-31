@@ -14,6 +14,8 @@
 <ws-pin [lang]="lang()" [people]="approvers()" [first]="null" [heading]="t('approve.title', { percent: a.percent })" [text]="t('approve.text', { percent: discountPercent() })" [canLeave]="true" [check]="approveWith" (passed)="approved()" (closed)="approving.set(null)" />
 } @else if (settingUp() === 'shop') {
 <ws-shop-setup [lang]="lang()" (closed)="closeSetup()" />
+} @else if (settingUp() === 'shift') {
+<ws-shift [lang]="lang()" [billWaits]="lines().length > 0" (closed)="closeSetup()" />
 } @else if (settingUp()) {
 <ws-printer-setup [lang]="lang()" (closed)="closeSetup()" />
 } @else {
@@ -117,6 +119,9 @@
       <p class="buyer" data-testid="buyer"><span>{{ t('buyer') }}</span> <strong>{{ b.name }}</strong> {{ b.address }}, {{ state() }}</p>
     }
 
+    @if (!lines().length) {
+      <button type="button" class="ws-btn ws-btn--secondary drawer" [disabled]="special() || busy()" (click)="openSetup('shift')" data-testid="drawer"><span>{{ shiftSince() ? t('shift.isOpen', { when: when(shiftSince()!) }) : t('shift.isClosed') }}</span> <kbd>F6</kbd></button>
+    }
     <div class="modes" role="group" [attr.aria-label]="t('key.pay')">
       @for (m of modes; track m.mode) {
         <button type="button" class="ws-btn ws-btn--secondary" [class.on]="paying() === m.mode" [attr.aria-pressed]="paying() === m.mode" [disabled]="!lines().length || special() || busy()" (click)="startPaying(m.mode)">{{ t(m.mode) }} <kbd>{{ m.key }}</kbd></button>

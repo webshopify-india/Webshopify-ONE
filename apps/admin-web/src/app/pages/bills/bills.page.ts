@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import type { BroughtIn, SaleRow, SalesDay } from '@webshopify-one/contracts';
+import type { BroughtIn, SaleRow, SalesDay, ShiftsDay } from '@webshopify-one/contracts';
 import { formatInr } from '@webshopify-one/i18n';
 import { ApiError, ApiService } from '../../core/api.service';
 import { BranchLineComponent } from '../../core/branch-line.component';
@@ -91,6 +91,36 @@ const SILENT_MS = 15 * 60_000;
               </dl>
             </article>
           </section>
+          @if (shifts(); as day) {
+            @if (day.shifts.length) {
+              <section class="ws-card ws-stack" data-testid="shifts">
+                <h2 class="shifts__title">{{ t('shifts.title') }}</h2>
+                @for (s of day.shifts; track s.id) {
+                  <details class="shift" data-testid="shift">
+                    <summary>
+                      <span><strong class="num">{{ s.counter }}</strong> · <span class="num">{{ when(s.openedAt) }} – {{ when(s.closedAt) }}</span>@if (s.closedBy) { · {{ s.closedBy }} }</span>
+                      <span class="ws-pill" [class.ws-pill--danger]="s.counted < s.expected" [class.ws-pill--pending]="s.counted > s.expected" [class.ws-pill--online]="s.counted === s.expected">{{ s.counted === s.expected ? t('shifts.right') : t(s.counted < s.expected ? 'shifts.short' : 'shifts.over', { amount: inr(diff(s.counted, s.expected)) }) }}</span>
+                    </summary>
+                    @if (s.reason) { <p><strong>{{ t('shifts.reason') }}:</strong> {{ s.reason }}</p> }
+                    @if (s.firstCount !== s.counted) { <p class="ws-help" data-testid="first-count">{{ t('shifts.firstCount', { amount: inr(s.firstCount) }) }}</p> }
+                    @if (s.arrived < s.bills) { <p class="ws-help">{{ t('shifts.arrived', { arrived: s.arrived, bills: s.bills }) }}</p> }
+                    <dl class="modes">
+                      <div><dt>{{ t('shifts.opening') }}@if (s.openedBy) { ({{ s.openedBy }}) }</dt><dd class="num">{{ inr(s.opening) }}</dd></div>
+                      <div><dt>{{ t('shifts.cashSales') }}</dt><dd class="num">{{ inr(s.cashSales) }}</dd></div>
+                      @for (m of s.moves; track $index) { <div data-testid="move"><dt>{{ m.reason }} <span class="ws-help">{{ time(m.at) }}@if (m.by) { · {{ m.by }} }</span></dt><dd class="num">{{ m.amount < 0 ? '−' : '+' }}{{ inr(diff(m.amount, 0)) }}</dd></div> }
+                      <div><dt>{{ t('shifts.expected') }}</dt><dd class="num">{{ inr(s.expected) }}</dd></div>
+                      <div><dt>{{ t('shifts.counted') }}</dt><dd class="num">{{ inr(s.counted) }}</dd></div>
+                      <div class="shift__all"><dt>{{ t('bills.takings') }} ({{ t(s.bills === 1 ? 'bills.countOne' : 'bills.count', { count: s.bills }) }})</dt><dd class="num">{{ inr(s.sales) }}</dd></div>
+                      @for (m of s.byMode; track m.mode) {
+                        @if (m.mode !== 'cash') { <div><dt>{{ t('bills.mode.' + m.mode) }}@if (m.unverified > 0) { <span class="ws-help"> · {{ t('bills.unverified') }}: {{ inr(m.unverified) }}</span> }</dt><dd class="num">{{ inr(m.amount) }}</dd></div> }
+                      }
+                    </dl>
+                  </details>
+                }
+                @if (day.outside.bills) { <p class="ws-banner ws-banner--warn" data-testid="outside">{{ t('shifts.outside', { count: day.outside.bills, amount: inr(day.outside.cash) }) }}</p> }
+              </section>
+            }
+          }
         } @else {
           <p class="ws-row"><strong>{{ t('bills.foundFor', { number: asked() }) }}</strong> <button type="button" class="ws-btn ws-btn--ghost" (click)="show(day())">{{ t('bills.backToDay') }}</button></p>
         }
@@ -169,6 +199,12 @@ const SILENT_MS = 15 * 60_000;
     .modes div { display: flex; justify-content: space-between; gap: var(--space-3); }
     .modes dd { margin: 0; font-weight: 600; }
     .modes__note { font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+    .shifts__title { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; }
+    .shift { border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+    .shift summary { cursor: pointer; min-height: 44px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-3); padding-block: var(--space-2); }
+    .shift .modes { max-width: 560px; padding-block-end: var(--space-4); }
+    .shift dd { white-space: nowrap; }
+    .shift__all { margin-block-start: var(--space-2); padding-block-start: var(--space-2); border-top: 1px solid var(--border); }
     .one-line { white-space: nowrap; }
     td .ws-pill { margin-inline-start: var(--space-2); }
     .buyer { overflow-wrap: anywhere; }
@@ -194,6 +230,7 @@ export class BillsPage {
   protected readonly asked = signal('');
   protected readonly view = signal<SalesDay | null>(null);
   protected readonly bills = signal<SaleRow[]>([]);
+  protected readonly shifts = signal<ShiftsDay | null>(null);
   protected readonly loading = signal(true);
   protected readonly error = signal<string | null>(null);
   /** Only today's figures can still grow: of a day long past a silent counter says nothing new. */
@@ -211,6 +248,7 @@ export class BillsPage {
 
   protected t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
   protected inr = (amount: number) => formatInr(amount);
+  protected diff = (a: number, b: number) => Math.abs(a - b);
   protected time = (iso: string) => clock.format(new Date(iso));
   protected when = (iso: string) => dayAndClock.format(new Date(iso)).replace(/\//g, '-');
   protected modes = (b: SaleRow) => b.modes.map((m) => this.t(`bills.mode.${m}`)).join(' + ');
@@ -286,9 +324,14 @@ export class BillsPage {
     if (!before) this.bills.set([]);
     try {
       const branch = this.branches.current();
-      const view = await this.api.get<SalesDay>(`/sales/bills?${new URLSearchParams({ ...(branch ? { branchId: branch.id } : {}), ...(this.asked() ? { number: this.asked() } : { day: this.day() }), ...(before ? { before } : {}) })}`);
+      const of: Record<string, string> = branch ? { branchId: branch.id } : {};
+      const [view, shifts] = await Promise.all([
+        this.api.get<SalesDay>(`/sales/bills?${new URLSearchParams({ ...of, ...((this.asked() ? { number: this.asked() } : { day: this.day() }) as Record<string, string>), ...(before ? { before } : {}) })}`),
+        this.asked() || before ? null : this.api.get<ShiftsDay>(`/sales/shifts?${new URLSearchParams({ ...of, day: this.day() })}`),
+      ]);
       if (mine !== this.asking) return;
       this.view.set(view);
+      if (!before) this.shifts.set(shifts);
       this.bills.update((all) => [...all, ...view.bills]);
     } catch (error) {
       if (mine !== this.asking) return;

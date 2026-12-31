@@ -7,6 +7,7 @@ import type { AccountState, Buyer, CounterBridge, CounterState, Held, Item, Line
 import { drawReceipt } from './draw';
 import { PinPage } from './pin';
 import { PrinterSetup } from './setup';
+import { ShiftPage } from './shift';
 import { ShopSetup } from './shop';
 import { indianTime } from './time';
 import { amountPaise, discountText, discountTyped, qtyMilli, qtyText, soldInParts } from './typed';
@@ -25,7 +26,7 @@ const MODES: ReadonlyArray<{ mode: Mode; key: string }> = [{ mode: 'cash', key: 
  */
 @Component({
   selector: 'ws-billing',
-  imports: [PinPage, PrinterSetup, ShopSetup],
+  imports: [PinPage, PrinterSetup, ShiftPage, ShopSetup],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:keydown)': 'key($event)', '(document:pointerdown)': 'touch()' },
   templateUrl: './billing.html',
@@ -43,7 +44,7 @@ export class BillingScreen implements OnInit {
   private readonly roundToRupee = signal(true);
   protected readonly printer = signal(false);
   /** The printer's or the shop's page is open; the bill waits behind it. */
-  protected readonly settingUp = signal<'printer' | 'shop' | null>(null);
+  protected readonly settingUp = signal<'printer' | 'shop' | 'shift' | null>(null);
   protected readonly account = signal<AccountState | null>(null);
   protected readonly clock = signal<ClockFault | null>(null);
   /** Saved bills whose receipt did not come, the oldest first. They stay until printed or put aside with Esc. */
@@ -75,6 +76,8 @@ export class BillingScreen implements OnInit {
   protected readonly locked = signal(false);
   protected readonly lastWho = signal(localStorage.getItem('wso.who'));
   private lockMinutes = 10;
+  protected readonly shiftSince = signal<string | null>(null);
+  protected readonly shiftRequired = signal(false);
   private touched = { at: Date.now(), up: performance.now() };
   /** Another page stands before the bill, which waits behind it. */
   protected readonly away = computed(() => !!this.settingUp() || this.locked() || !!this.approving());
@@ -178,6 +181,8 @@ export class BillingScreen implements OnInit {
     this.people.set(s.people);
     this.who.set(s.who);
     this.lockMinutes = s.lockMinutes;
+    this.shiftSince.set(s.shiftSince);
+    this.shiftRequired.set(s.shiftRequired);
     // A bill that is being saved ends first.
     if (!s.locked || !this.busy()) this.locked.set(s.locked);
   }
@@ -364,6 +369,8 @@ export class BillingScreen implements OnInit {
   private actionFor(event: KeyboardEvent): (() => void) | null {
     const idle = !this.special() && !this.paying();
     const mode = MODES.find((m) => m.key === event.key)?.mode;
+    // The key of cash with nothing to pay: the drawer itself.
+    if (mode === 'cash' && idle && this.lines().length === 0) return () => this.afterScans(() => (this.lines().length > 0 ? this.startPaying(mode) : this.openSetup('shift')));
     if (mode) return this.lines().length > 0 && !this.special() ? () => this.afterScans(() => this.startPaying(mode)) : null;
     switch (event.key) {
       case 'Enter': return (event.target as HTMLElement).tagName === 'BUTTON' ? null : () => this.enter();
@@ -436,7 +443,7 @@ export class BillingScreen implements OnInit {
 
   // ---- the printer's page and the shop's ----
 
-  protected openSetup(what: 'printer' | 'shop'): void {
+  protected openSetup(what: 'printer' | 'shop' | 'shift'): void {
     if (this.special() || this.paying() || this.busy()) return;
     this.clearField();
     this.settingUp.set(what);
@@ -451,6 +458,7 @@ export class BillingScreen implements OnInit {
       this.printer.set(s.printer);
       this.account.set(s.account);
       this.clock.set(s.clock);
+      this.usePeople(s);
     }, () => this.stopped());
   }
 
@@ -609,8 +617,9 @@ export class BillingScreen implements OnInit {
     if (this.lines().length === 0 || this.special()) return;
     // What would refuse the bill is said before the money is taken. The counter looks again when it saves.
     const [a, clock] = [this.account(), this.clock()];
-    const stands = a?.removed ? 'REMOVED' : clock && clock.kind !== 'off' ? 'CLOCK' : a?.gaps.length ? 'SHOP_GAPS' : this.tooMuch(this.offs(), this.whole()) ? 'DISCOUNT_LIMIT' : null;
+    const stands = a?.removed ? 'REMOVED' : clock && clock.kind !== 'off' ? 'CLOCK' : a?.gaps.length ? 'SHOP_GAPS' : this.shiftRequired() && !this.shiftSince() ? 'NO_SHIFT' : this.tooMuch(this.offs(), this.whole()) ? 'DISCOUNT_LIMIT' : null;
     if (stands === 'DISCOUNT_LIMIT') return this.refuseOrAsk(this.offs(), this.whole());
+    if (stands === 'NO_SHIFT') return this.openSetup('shift');
     if (stands) return this.notice.set({ kind: 'error', text: this.t(`problem.${stands}`, { percent: this.discountPercent() }) });
     // The law asks who buys before the money is taken, not after.
     if (!this.buyer() && needsRecipient(this.totals().lines)) return this.askBuyer(mode);
@@ -642,7 +651,7 @@ export class BillingScreen implements OnInit {
     try {
       const result = await this.counter.save(this.sent(), payments, this.buyer(), this.whole());
       if (!result.ok) {
-        const known = ['REMOVED', 'LOCKED', 'CLOCK', 'SHOP_GAPS', 'DISCOUNT_LIMIT', 'ABOVE_MRP', 'ITEM_GONE', 'RECIPIENT', 'PAYMENT_TOTAL'].find((p) => (result.problems as string[]).includes(p));
+        const known = ['REMOVED', 'LOCKED', 'CLOCK', 'SHOP_GAPS', 'NO_SHIFT', 'DISCOUNT_LIMIT', 'ABOVE_MRP', 'ITEM_GONE', 'RECIPIENT', 'PAYMENT_TOTAL'].find((p) => (result.problems as string[]).includes(p));
         this.back();
         if (known === 'LOCKED') this.locked.set(true);
         return this.notice.set({ kind: 'error', text: this.t(`problem.${known ?? 'other'}`, { percent: this.discountPercent() }) });

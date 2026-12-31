@@ -1,10 +1,14 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import type { SalesDay, ShiftRow, ShiftsDay } from '@webshopify-one/contracts';
+import { formatInr } from '@webshopify-one/i18n';
 import { ApiService } from '../../core/api.service';
 import { BranchLineComponent } from '../../core/branch-line.component';
 import { whenBranchChanges } from '../../core/branch.store';
 import { I18nService } from '../../core/i18n.service';
 import { SessionStore } from '../../core/session.store';
+
+const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hourCycle: 'h23', hour: '2-digit', minute: '2-digit' });
 
 @Component({
   selector: 'ws-dashboard-page',
@@ -21,8 +25,13 @@ import { SessionStore } from '../../core/session.store';
       <section class="ws-grid" aria-label="{{ t('dashboard.title') }}">
         <article class="ws-card stat">
           <span class="stat__label">{{ t('dashboard.todaySales') }}</span>
-          <span class="stat__value num">—</span>
-          <span class="stat__note">{{ t('dashboard.afterBilling') }}</span>
+          @if (today(); as d) {
+            <span class="stat__value num" data-testid="today">{{ inr(d.takings) }}</span>
+            <span class="stat__note">{{ t(d.bills === 1 ? 'bills.countOne' : 'bills.count', { count: d.bills }) }} · <a routerLink="/app/bills">{{ t('nav.bills') }}</a></span>
+          } @else {
+            <span class="stat__value num">—</span>
+            <span class="stat__note">{{ t('dashboard.afterBilling') }}</span>
+          }
         </article>
         <article class="ws-card stat">
           <span class="stat__label">{{ t('dashboard.kadanDue') }}</span>
@@ -48,6 +57,13 @@ import { SessionStore } from '../../core/session.store';
           <span class="stat__note">{{ t('dashboard.afterBilling') }}</span>
         </article>
       </section>
+
+      @for (s of today()?.shifts ?? []; track s.id) {
+        <div class="ws-banner" role="status" data-testid="shift" [class.ws-banner--error]="s.counted < s.expected" [class.ws-banner--warn]="s.counted > s.expected" [class.ws-banner--success]="s.counted === s.expected">
+          {{ t('dashboard.shift', { counter: s.counter, time: time(s.closedAt) }) }}: {{ s.counted === s.expected ? t('shifts.right') : t(s.counted < s.expected ? 'shifts.short' : 'shifts.over', { amount: inr(diff(s)) }) }}@if (s.reason) { ({{ s.reason }}) } ·
+          <a routerLink="/app/bills">{{ t('dashboard.viewShift') }}</a>
+        </div>
+      }
 
       @if (incoming() > 0) {
         <div class="ws-banner ws-banner--info" role="status" data-testid="incoming">
@@ -114,6 +130,11 @@ export class DashboardPage {
   protected readonly expiry = signal<{ expired: number; expiring: number; days: number } | null>(null);
   /** Transfers sent to this branch that nobody has received yet. */
   protected readonly incoming = signal(0);
+  /** Today's bills and closed shifts, for those who may see a day's takings; null for others, and until there is one. */
+  protected readonly today = signal<{ takings: number; bills: number; shifts: ShiftRow[] } | null>(null);
+  protected inr = (amount: number) => formatInr(amount);
+  protected diff = (s: ShiftRow) => Math.abs(s.counted - s.expected);
+  protected time = (iso: string) => clock.format(new Date(iso));
   protected t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
 
   constructor() {
@@ -121,7 +142,19 @@ export class DashboardPage {
     whenBranchChanges((branch) => {
       void this.load(branch ? `?branchId=${branch.id}` : '');
       void this.loadIncoming(branch?.id ?? null);
+      void this.loadToday(branch ? `?branchId=${branch.id}` : '');
     });
+  }
+
+  private async loadToday(of: string): Promise<void> {
+    this.today.set(null);
+    if (!['owner', 'manager', 'accountant'].includes(this.session.selected()?.role ?? '')) return;
+    try {
+      const [{ totals }, { shifts }] = await Promise.all([this.api.get<SalesDay>(`/sales/bills${of}`), this.api.get<ShiftsDay>(`/sales/shifts${of}`)]);
+      if (totals && (totals.bills > 0 || shifts.length > 0)) this.today.set({ takings: totals.grandTotal, bills: totals.bills, shifts });
+    } catch {
+      this.today.set(null);
+    }
   }
 
   private async loadIncoming(branchId: string | null): Promise<void> {

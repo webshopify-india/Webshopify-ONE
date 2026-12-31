@@ -4,6 +4,14 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — Shifts and the cash drawer (WSO-056)
+
+- **F6 on an empty screen** opens the drawer's page: open a shift with the cash that is there, write down money taken out or put in, count and close.
+- **The cashier counts first**, and then the counter says what it expected. A difference needs a reason. The first count stays visible to the owner.
+- **The owner sees** each closed shift on the Bills page, and today's sales and shifts on the first page. On the counters' page the owner can allow bills only while a shift is open.
+- The counter now asks the cloud for its last message, a bill or a shift, and not only for its last bill.
+- Migration 0021. What is left is in ADR-033.
+
 ## 2026-12-31 — Who stands at the counter (WSO-055)
 
 - **A PIN says who is there.** As soon as one person of the branch has a PIN, the counter asks for it, also without internet. Each bill says who made it, on the Bills pages too.

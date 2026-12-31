@@ -25,6 +25,12 @@ export class SalesController {
     return this.sales.day(requireTenant(), { branchId, day, number, before });
   }
 
+  /** Shifts closed on a day, and the bills that belong to none. */
+  @Get('shifts')
+  shifts(@Query('branchId') branchId?: string, @Query('day') day?: string) {
+    return this.sales.shifts(requireTenant(), { branchId, day });
+  }
+
   @Get('bills/:id')
   bill(@Param('id') id: string) {
     return this.sales.bill(requireTenant(), id);

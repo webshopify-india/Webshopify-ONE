@@ -4,7 +4,6 @@ import { branch, membership, organisation, terminal, user, withTenant, type DbHa
 import { stateName, toPaise } from '@webshopify-one/tax';
 import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
 import { DB } from '../db/db.module';
-import { uuidOf } from './bill-message';
 import { RescueKey } from './rescue-key';
 import { SettingsService } from '../settings/settings.service';
 import type { DeviceContext } from '../tenant/tenant-context';
@@ -69,7 +68,7 @@ export class CounterService {
         .filter((p) => p.role === 'owner' || !p.scope?.length || p.scope.includes(b.id))
         .map(({ id, name, role, pin }): CounterPerson => ({ id, name, role, pin: pin as string }));
       const isId = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(lastBill ?? '');
-      const last = isId ? await tx.execute(sql`SELECT 1 FROM sales.bill WHERE org_id = ${device.orgId} AND id = ${uuidOf(lastBill as string)}`) : null;
+      const last = isId ? await tx.execute(sql`SELECT 1 FROM sales.counter_message WHERE org_id = ${device.orgId} AND key IN (${`${lastBill}:BillCreated:1`}, ${`${lastBill}:ShiftClosed:1`})`) : null;
       return {
         rescueKey: this.rescue.public,
         hasLast: last === null || last.rows.length > 0,
@@ -79,6 +78,7 @@ export class CounterService {
         discountPercent: Number(await this.settings.getIn(tx, device.orgId, 'bills.discount_percent')),
         people,
         lockMinutes: Number(await this.settings.getIn(tx, device.orgId, 'counter.lock_minutes')),
+        shiftRequired: (await this.settings.getIn(tx, device.orgId, 'counter.shift_required')) === true,
         rates: rates.rows.map((r): CounterRate => ({ taxClassCode: r.code, ratePercent: Number(r.rate), cessPercent: Number(r.cess), effectiveFrom: r.from, effectiveTo: r.to })),
         now: new Date().toISOString(),
       };

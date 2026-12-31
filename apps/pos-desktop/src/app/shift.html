@@ -1,0 +1,69 @@
+<main>
+  <div class="card">
+    <h1>{{ t('shift.title') }}</h1>
+    <div aria-live="polite">
+      @if (told(); as n) { <div class="ws-banner" [class.ws-banner--error]="n.error" [class.ws-banner--success]="!n.error" data-testid="told">{{ n.text }}</div> }
+    </div>
+
+    @if (view()?.open; as s) {
+      <p class="hint" data-testid="since">{{ t('shift.since', { when: when(s.openedAt) }) }}@if (s.openedBy; as p) { · {{ p.name }} } · {{ t('shift.opening') }}: <strong class="num">{{ inr(s.openingPaise) }}</strong></p>
+
+      <form class="part" (submit)="$event.preventDefault(); move(-1)">
+        <h2>{{ t('shift.move') }}</h2>
+        <div class="pair">
+          <div class="field"><label for="amount">{{ t('shift.amount') }}</label><input id="amount" class="ws-input num" inputmode="decimal" autocomplete="off" [value]="amount()" (input)="amount.set(value($event))" /></div>
+          <div class="field wide"><label for="move-reason">{{ t('shift.why') }}</label><input id="move-reason" class="ws-input" maxlength="200" autocomplete="off" [value]="moveReason()" (input)="moveReason.set(value($event))" /></div>
+        </div>
+        <div class="row">
+          <button type="submit" class="ws-btn ws-btn--secondary" [disabled]="busy()">{{ t('shift.out') }} <kbd>Enter</kbd></button>
+          <button type="button" class="ws-btn ws-btn--secondary" [disabled]="busy()" (click)="move(1)">{{ t('shift.in') }}</button>
+        </div>
+        @if (s.moves.length) {
+          <ul class="moves">
+            @for (m of s.moves; track $index) { <li data-testid="move"><span>{{ m.reason }} <small>{{ when(m.at) }}@if (m.by; as p) { · {{ p.name }} }</small></span><span class="num">{{ m.amountPaise < 0 ? '−' : '+' }}{{ inr(abs(m.amountPaise)) }}</span></li> }
+          </ul>
+        }
+      </form>
+
+      <form class="part" (submit)="$event.preventDefault(); close()">
+        <h2>{{ t('shift.close') }}</h2>
+        <div class="field"><label for="counted">{{ t('shift.counted') }}</label><input id="counted" class="ws-input num" inputmode="decimal" autocomplete="off" aria-describedby="count-how" [value]="counted()" (input)="counted.set(value($event))" /></div>
+        <p id="count-how" class="hint">{{ t('shift.countHow') }}</p>
+        @if (differs(); as d) {
+          <div class="ws-banner ws-banner--warn" data-testid="differs">
+            {{ t('shift.expected') }}: <strong class="num">{{ inr(d.expected) }}</strong> · {{ t('shift.counted') }}: <strong class="num">{{ inr(d.counted) }}</strong> · {{ t(d.counted < d.expected ? 'shift.short' : 'shift.over') }}: <strong class="num">{{ inr(abs(d.counted - d.expected)) }}</strong>
+          </div>
+          <div class="field wide"><label for="reason">{{ t('shift.reason') }}</label><input id="reason" class="ws-input" maxlength="200" autocomplete="off" [value]="reason()" (input)="reason.set(value($event))" /></div>
+        }
+        <div class="row"><button type="submit" class="ws-btn ws-btn--primary" [disabled]="busy()">{{ t('shift.close') }}</button></div>
+      </form>
+    } @else if (view()) {
+      @if (billWaits()) { <p class="ws-banner ws-banner--warn" data-testid="bill-waits">{{ t('problem.NO_SHIFT') }}</p> }
+      <form class="part first" (submit)="$event.preventDefault(); open()">
+        <h2>{{ t('shift.open') }}</h2>
+        <div class="field"><label for="opening">{{ t('shift.openingAsk') }}</label><input id="opening" class="ws-input num" inputmode="decimal" autocomplete="off" [value]="opening()" (input)="opening.set(value($event))" /></div>
+        <div class="row"><button type="submit" class="ws-btn ws-btn--primary" [disabled]="busy()">{{ t('shift.open') }} <kbd>Enter</kbd></button></div>
+      </form>
+    }
+
+    @if (report(); as r) {
+      <section class="part" data-testid="report">
+        <h2>{{ t('shift.last') }}</h2>
+        <p class="hint">{{ when(r.openedAt) }}@if (r.openedBy; as p) { ({{ p.name }}) } – {{ when(r.closedAt) }}@if (r.closedBy; as p) { ({{ p.name }}) }</p>
+        <dl class="sums">
+          <div><dt>{{ t('shift.sales', { count: r.bills }) }}</dt><dd class="num">{{ inr(r.salesPaise) }}</dd></div>
+          @for (m of r.byMode; track m.mode) {
+            <div class="sub"><dt>{{ t(m.mode) }}@if (m.unverifiedPaise) { <small>{{ t('shift.unverified', { amount: inr(m.unverifiedPaise) }) }}</small> }</dt><dd class="num">{{ inr(m.amountPaise) }}</dd></div>
+          }
+          <div><dt>{{ t('shift.opening') }}</dt><dd class="num">{{ inr(r.openingPaise) }}</dd></div>
+          @for (m of r.moves; track $index) { <div class="sub"><dt>{{ m.reason }}</dt><dd class="num">{{ m.amountPaise < 0 ? '−' : '+' }}{{ inr(abs(m.amountPaise)) }}</dd></div> }
+          <div><dt>{{ t('shift.expected') }}</dt><dd class="num">{{ inr(r.expectedPaise) }}</dd></div>
+          <div><dt>{{ t('shift.counted') }}</dt><dd class="num">{{ inr(r.countedPaise) }}</dd></div>
+          <div class="end" [class.bad]="r.countedPaise !== r.expectedPaise"><dt>{{ t(r.countedPaise === r.expectedPaise ? 'shift.right' : r.countedPaise < r.expectedPaise ? 'shift.short' : 'shift.over') }}@if (r.reason) { <small>{{ r.reason }}</small> }</dt><dd class="num">{{ inr(abs(r.countedPaise - r.expectedPaise)) }}</dd></div>
+        </dl>
+      </section>
+    }
+
+    <div class="row"><button type="button" class="ws-btn ws-btn--ghost back" (click)="closed.emit()">{{ t('setup.back') }} <kbd>Esc</kbd></button></div>
+  </div>
+</main>

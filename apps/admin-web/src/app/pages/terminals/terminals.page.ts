@@ -64,6 +64,10 @@ interface Created {
           </div>
           <p id="lock-help" class="ws-help">{{ t('terminals.lockHelp') }} <a routerLink="/app/users">{{ t('users.title') }}</a></p>
         </form>
+        <div class="ws-card ws-row limit">
+          <label class="ws-row shift"><input type="checkbox" aria-describedby="shift-help" [checked]="shiftRequired()" [disabled]="busy()" (change)="saveShift($event)" /> <span class="ws-label">{{ t('terminals.shift') }}</span></label>
+          <p id="shift-help" class="ws-help">{{ t('terminals.shiftHelp') }}</p>
+        </div>
       }
 
       @if (created(); as c) {
@@ -177,6 +181,8 @@ interface Created {
     .code-card__help { font-size: 14px; line-height: 20px; color: #a3b0bd; max-width: 560px; }
     .code-card__close { color: var(--ink-inverse); }
     .limit { align-items: center; }
+    .shift { min-height: 44px; cursor: pointer; }
+    .shift input { width: 20px; height: 20px; accent-color: var(--brand-600); }
     .limit .ws-input { width: 72px; }
     .limit .ws-help { flex: 1 1 320px; margin: 0; }
     .detail td { background: var(--surface-2); }
@@ -197,6 +203,7 @@ export class TerminalsPage implements OnInit {
   protected readonly discountShown = computed(() => this.session.selected()?.role === 'owner');
   protected readonly discount = signal('');
   protected readonly lock = signal('');
+  protected readonly shiftRequired = signal(false);
   protected readonly adding = signal(false);
   protected readonly created = signal<Created | null>(null);
   protected readonly copied = signal(false);
@@ -245,6 +252,7 @@ export class TerminalsPage implements OnInit {
         const settings = await this.api.get<Record<string, unknown>>('/settings');
         this.discount.set(String(settings['bills.discount_percent'] ?? 0));
         this.lock.set(String(settings['counter.lock_minutes'] ?? 10));
+        this.shiftRequired.set(settings['counter.shift_required'] === true);
       }
     } catch (error) {
       this.notice.set({ kind: 'error', text: this.messageFor(error) });
@@ -279,32 +287,42 @@ export class TerminalsPage implements OnInit {
     this.deactivating.set(id);
   }
 
-  protected saveDiscount(event: Event): Promise<void> {
+  protected async saveDiscount(event: Event): Promise<void> {
     event.preventDefault();
     const percent = Number(this.discount());
     if (!/^\d{1,2}$/.test(this.discount().trim()) || percent > 90) return this.wrong('terminals.discountWrong');
-    return this.saveSetting('bills.discount_percent', percent, this.t(percent === 0 ? 'terminals.discountNone' : 'terminals.discountSaved', { percent }));
+    await this.saveSetting('bills.discount_percent', percent, this.t(percent === 0 ? 'terminals.discountNone' : 'terminals.discountSaved', { percent }));
   }
 
-  protected saveLock(event: Event): Promise<void> {
+  protected async saveLock(event: Event): Promise<void> {
     event.preventDefault();
     const minutes = Number(this.lock());
     if (!/^\d{1,3}$/.test(this.lock().trim()) || minutes < 1 || minutes > 120) return this.wrong('terminals.lockWrong');
-    return this.saveSetting('counter.lock_minutes', minutes, this.t('terminals.lockSaved', { minutes }));
+    await this.saveSetting('counter.lock_minutes', minutes, this.t('terminals.lockSaved', { minutes }));
+  }
+
+  protected async saveShift(event: Event): Promise<void> {
+    const box = event.target as HTMLInputElement;
+    const on = box.checked;
+    // The box shows what is saved, also where saving failed.
+    if (await this.saveSetting('counter.shift_required', on, this.t(on ? 'terminals.shiftOn' : 'terminals.shiftOff'))) this.shiftRequired.set(on);
+    else box.checked = this.shiftRequired();
   }
 
   private async wrong(key: string): Promise<void> {
     this.notice.set({ kind: 'error', text: this.t(key) });
   }
 
-  private async saveSetting(key: string, value: number, saved: string): Promise<void> {
+  private async saveSetting(key: string, value: number | boolean, saved: string): Promise<boolean> {
     this.busy.set(true);
     this.notice.set(null);
     try {
       await this.api.put(`/settings/${key}`, { value });
       this.notice.set({ kind: 'success', text: saved });
+      return true;
     } catch (error) {
       this.notice.set({ kind: 'error', text: this.messageFor(error) });
+      return false;
     } finally {
       this.busy.set(false);
     }
