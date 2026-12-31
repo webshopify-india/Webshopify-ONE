@@ -4,6 +4,12 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2027-01-01 — All data to take away (WSO-069)
+
+- **An owner downloads everything the shop has here** in one zip, from the page of the plan, also after the account has run out: every table as CSV and as JSON.
+- **Nothing is kept on the server**; the file is made while it is sent.
+- Migration 0030, ADR-045. Pull requests #84 and #85 were merged on the owner's word; nothing was released.
+
 ## 2027-01-01 — The turnover (WSO-068)
 
 - **The owner is asked once a year** whether the turnover went above five crore, with three answers, as the two rules look at different years.
