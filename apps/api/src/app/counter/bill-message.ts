@@ -1,3 +1,4 @@
+import { expectedPaise, type ShiftReport } from '@webshopify-one/pos/shift';
 import { isCalendarDay } from '@webshopify-one/inventory';
 import { billNumber, financialYear, type BillLine, type BillTotals, type BillType, type Payment, type Recipient, type Shop } from '@webshopify-one/pos/bill';
 
@@ -14,6 +15,7 @@ export interface SentBill extends BillTotals {
   /** Who made it, and who allowed more than the counter may give; by name and membership. */
   by?: unknown;
   approvedBy?: unknown;
+  shiftId?: unknown;
 }
 
 /** A person as the counter names them; null for anything else. A bill is not refused for it. */
@@ -41,6 +43,10 @@ const whole = (v: unknown, least = 0): v is number => Number.isSafeInteger(v) &&
 const percent = (v: unknown) => typeof v === 'number' && v >= 0 && v <= 500;
 const object = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+const moment = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(v) && !Number.isNaN(Date.parse(v));
+const signed = (v: unknown): v is number => Number.isSafeInteger(v) && Math.abs(v as number) < 1e12;
+export const isUlid = (v: unknown): v is string => typeof v === 'string' && ULID.test(v);
+
 const line = (l: unknown): l is BillLine =>
   object(l) && UUID.test(String(l['variantId'])) && text(l['name'], 500) && maybe(l['nameTa'], 500) && text(l['unit'], 20) && maybe(l['hsnCode'], 8) &&
   whole(l['qtyMilli'], 1) && ['pricePaise', 'discountPaise', 'taxablePaise', 'cgstPaise', 'sgstPaise', 'cessPaise', 'totalPaise'].every((k) => whole(l[k])) && (l['mrpPaise'] === null || whole(l['mrpPaise'])) && percent(l['ratePercent']) && percent(l['cessPercent']);
@@ -51,7 +57,7 @@ export function isBill(body: unknown): body is SentBill {
   if (!object(body)) return false;
   const { lines, payments, recipient, shop } = body;
   return (
-    ULID.test(String(body['id'])) && ['I', 'B', 'M', 'S'].includes(String(body['type'])) && text(body['number'], 16) && isCalendarDay(body['billDate']) && typeof body['createdAt'] === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(body['createdAt']) && !Number.isNaN(Date.parse(body['createdAt'])) &&
+    ULID.test(String(body['id'])) && ['I', 'B', 'M', 'S'].includes(String(body['type'])) && text(body['number'], 16) && isCalendarDay(body['billDate']) && moment(body['createdAt']) &&
     ['taxablePaise', 'cgstPaise', 'sgstPaise', 'cessPaise', 'grandPaise'].every((k) => whole(body[k])) && Number.isSafeInteger(body['roundOffPaise']) &&
     Array.isArray(lines) && lines.length > 0 && lines.length <= 1_000 && lines.every(line) && Array.isArray(payments) && payments.length <= 20 && payments.every(payment) &&
     (recipient === null || (object(recipient) && ['name', 'address', 'state', 'stateCode'].every((k) => text(recipient[k], 200)))) &&
@@ -74,3 +80,17 @@ export function sequenceOf(b: SentBill, branch: string, counter: string): number
   const sequence = Number(/\/(\d{6})$/.exec(b.number)?.[1] ?? 0);
   return sequence > 0 && billNumber(b.type, branch, counter, financialYear(b.billDate), sequence) === b.number ? sequence : null;
 }
+
+/** A closed shift as a counter sends it (`CounterStore.closeShift`). */
+export function isShift(body: unknown): body is ShiftReport {
+  if (!object(body)) return false;
+  const { moves, byMode, reason } = body;
+  return (
+    isUlid(body['id']) && moment(body['openedAt']) && moment(body['closedAt']) && ['openingPaise', 'bills', 'salesPaise', 'countedPaise', 'firstCountPaise'].every((k) => whole(body[k])) && (body['bills'] as number) < 1e9 && signed(body['expectedPaise']) &&
+    maybe(reason, 200) && Array.isArray(moves) && moves.length <= 1_000 && moves.every((m) => object(m) && moment(m['at']) && signed(m['amountPaise']) && m['amountPaise'] !== 0 && text(m['reason'], 200)) &&
+    Array.isArray(byMode) && byMode.length <= 4 && new Set(byMode.map((m) => (object(m) ? m['mode'] : null))).size === byMode.length && byMode.every((m) => object(m) && ['cash', 'upi', 'card', 'kadan'].includes(String(m['mode'])) && whole(m['amountPaise']) && whole(m['unverifiedPaise']))
+  );
+}
+
+/** What was there, what came in and what went out make what is expected; and a difference has its reason. */
+export const shiftAddsUp = (s: ShiftReport): boolean => expectedPaise(s) === s.expectedPaise && s.byMode.reduce((n, m) => n + m.amountPaise, 0) === s.salesPaise && (s.countedPaise === s.expectedPaise || s.reason !== null);

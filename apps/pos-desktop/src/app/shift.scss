@@ -1,0 +1,17 @@
+.part { display: grid; gap: var(--space-3); padding-top: var(--space-4); border-top: 1px solid var(--border); }
+.first { padding-top: 0; border-top: 0; }
+.pair { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.field { display: grid; gap: var(--space-1); max-width: 240px; }
+.field label { font-size: 14px; color: var(--ink-muted); }
+.wide { flex: 1 1 320px; max-width: none; }
+.moves { display: grid; margin: 0; padding: 0; list-style: none; }
+.moves li, .sums > div { display: flex; justify-content: space-between; gap: var(--space-4); padding: var(--space-2) 0; overflow-wrap: anywhere; }
+.moves li { border-top: 1px solid var(--border); }
+.num { white-space: nowrap; }
+small { margin-left: var(--space-2); color: var(--ink-muted); font-weight: 400; }
+.sums { margin: 0; }
+.sums > div { border-top: 1px solid var(--border); }
+.sums .sub { padding: 0 0 var(--space-1) var(--space-6); border-top: 0; color: var(--ink-muted); }
+.sums dd { margin: 0; font-weight: 600; }
+.sums .sub dd { font-weight: 400; }
+.end { font-weight: 600; }

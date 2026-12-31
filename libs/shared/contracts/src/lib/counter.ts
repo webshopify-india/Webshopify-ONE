@@ -36,6 +36,8 @@ export interface CounterHello {
   people: CounterPerson[];
   /** After so many minutes without a touch the counter asks again. */
   lockMinutes: number;
+  /** No bill without an open shift. */
+  shiftRequired: boolean;
   /** Every rate with its days, so that a counter without a line changes over on the right one. */
   rates: CounterRate[];
   /** The cloud's clock. */

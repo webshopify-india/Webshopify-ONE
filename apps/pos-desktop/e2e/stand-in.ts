@@ -9,7 +9,7 @@ export async function standIn() {
   const cloud = {
     code: 'ABCD2345', secret: 'the-secret-of-this-counter', up: true, known: true, removed: false,
     /** By how many milliseconds the cloud's clock is before the PC's; the PC's is the one that is wrong. */
-    ahead: 0, discountPercent: 0, people: [] as CounterPerson[], lockMinutes: 10, id: '00000000-0000-4000-8000-000000000001', letter: 'K1', key: generateKeyPairSync('x25519'), counterKey: '', gaps: [] as CounterGap[], clock: 1,
+    ahead: 0, discountPercent: 0, people: [] as CounterPerson[], lockMinutes: 10, shiftRequired: false, shifts: [] as Array<Record<string, unknown>>, id: '00000000-0000-4000-8000-000000000001', letter: 'K1', key: generateKeyPairSync('x25519'), counterKey: '', gaps: [] as CounterGap[], clock: 1,
     items: new Map<string, { item: CounterItem; changed: number }>(), wrong: [] as string[], versions: [] as string[],
     /** Bills by id, each with how often it came; the answer to the next so many batches is lost on the line. */
     bills: new Map<string, { number: string; times: number; shop: string; by?: string; approvedBy?: string }>(), lose: 0, refuse: '',
@@ -41,7 +41,13 @@ export async function standIn() {
       if (!cloud.known) return say(401, cloud.removed ? { code: 'COUNTER_REMOVED' } : {});
       if (url.pathname === '/api/v1/counter/messages') {
         const { messages } = sent as unknown as { messages: Array<{ key: string; body: { id: string; number: string; shop: { name: string }; by?: { name: string }; approvedBy?: { name: string } } }> };
+        const known = (id: string) => cloud.shifts.some((s) => s['id'] === id);
         const answers = messages.map(({ key, body: b }) => {
+          if (key.endsWith(':ShiftClosed:1')) {
+            const had = known(b.id);
+            if (!had) cloud.shifts.push(b);
+            return { key, status: had ? 'duplicate' : 'applied' };
+          }
           if (b.number.endsWith(cloud.refuse || 'none')) return { key, status: 'refused', reason: 'NUMBER_IN_USE' };
           const had = cloud.bills.get(b.id);
           cloud.bills.set(b.id, { number: b.number, times: (had?.times ?? 0) + 1, shop: b.shop.name, by: b.by?.name, approvedBy: b.approvedBy?.name });
@@ -53,8 +59,8 @@ export async function standIn() {
       if (url.pathname === '/api/v1/counter/hello')
         return say(200, {
           rescueKey: spkiOf(cloud.key.publicKey),
-          hasLast: !sent['lastBill'] || cloud.bills.has(sent['lastBill']),
-          terminalId: cloud.id, branchCode: 'KAN', counterCode: cloud.letter, counterName: 'Front', branchName: 'Karur', gaps: cloud.gaps, discountPercent: cloud.discountPercent, people: cloud.people, lockMinutes: cloud.lockMinutes, now: new Date(Date.now() + cloud.ahead).toISOString(),
+          hasLast: !sent['lastBill'] || cloud.bills.has(sent['lastBill']) || cloud.shifts.some((s) => s['id'] === sent['lastBill']),
+          terminalId: cloud.id, branchCode: 'KAN', counterCode: cloud.letter, counterName: 'Front', branchName: 'Karur', gaps: cloud.gaps, discountPercent: cloud.discountPercent, people: cloud.people, lockMinutes: cloud.lockMinutes, shiftRequired: cloud.shiftRequired, now: new Date(Date.now() + cloud.ahead).toISOString(),
           shop: { name: 'Kannan Stores', nameTa: 'கண்ணன் ஸ்டோர்ஸ்', address: '4, Car Street, Karur 639001', state: 'Tamil Nadu', stateCode: '33', taxMode: 'regular', gstin: '33AAAAA0000A1Z0', fssai: null },
           rates: [{ taxClassCode: 'GST5', ratePercent: 5, cessPercent: 0, effectiveFrom: '2017-07-01', effectiveTo: null }],
         });

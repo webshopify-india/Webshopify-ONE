@@ -2,6 +2,7 @@ import type { CounterItem, CounterRate } from '@webshopify-one/contracts';
 import { rateOn } from '@webshopify-one/tax';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { billNumber, billProblems, billTotals, documentProblems, financialYear, type BillLine, type BillLineInput, type BillProblem, type BillTotals, type BillType, type Payment, type Recipient, type Shop } from './bill';
+import { expectedPaise, type CashMove, type OpenShift, type Person, type ShiftReport } from './shift';
 import { ulid } from './ulid';
 
 export interface Terminal {
@@ -52,18 +53,17 @@ export interface KeptBill extends SavedBill {
 
 /** Who made a bill, and who allowed what the counter may not give by itself. */
 export interface BillPeople {
-  by?: { id: string; name: string } | null;
-  approvedBy?: { id: string; name: string } | null;
+  by?: Person | null;
+  approvedBy?: Person | null;
 }
 
 /** One message to the cloud. The key is the same however often it is sent. */
-export interface OutboxEvent {
-  seq: number;
-  key: string;
-  type: 'BillCreated';
+export type OutboxEvent = { seq: number; key: string } & (
   /** With the shop as the receipt names it: the cloud keeps the shop's own copy of the document. */
-  body: SavedBill & { shop: Shop } & BillPeople;
-}
+  | { type: 'BillCreated'; body: SavedBill & { shop: Shop; shiftId?: string } & BillPeople }
+  /** Goes after the bills of the shift. */
+  | { type: 'ShiftClosed'; body: ShiftReport }
+);
 
 export class BillRefused extends Error {
   constructor(readonly problems: BillProblem[]) {
@@ -84,7 +84,7 @@ CREATE TABLE IF NOT EXISTS series (type TEXT NOT NULL, fy TEXT NOT NULL, last IN
 CREATE TABLE IF NOT EXISTS shop (id INTEGER PRIMARY KEY, body TEXT NOT NULL UNIQUE) STRICT;
 CREATE TABLE IF NOT EXISTS bill (
   id TEXT PRIMARY KEY, shop_id INTEGER NOT NULL REFERENCES shop (id), recipient TEXT, number TEXT NOT NULL UNIQUE, type TEXT NOT NULL, fy TEXT NOT NULL, sequence INTEGER NOT NULL, bill_date TEXT NOT NULL,
-  created_at TEXT NOT NULL, taxable INTEGER NOT NULL, cgst INTEGER NOT NULL, sgst INTEGER NOT NULL, cess INTEGER NOT NULL, round_off INTEGER NOT NULL, grand INTEGER NOT NULL,
+  created_at TEXT NOT NULL, taxable INTEGER NOT NULL, cgst INTEGER NOT NULL, sgst INTEGER NOT NULL, cess INTEGER NOT NULL, round_off INTEGER NOT NULL, grand INTEGER NOT NULL, shift_id TEXT,
   UNIQUE (type, fy, sequence), CHECK (taxable + cgst + sgst + cess + round_off = grand)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS bill_line (
@@ -109,6 +109,13 @@ CREATE TABLE IF NOT EXISTS tax_rate (class TEXT NOT NULL, rate REAL NOT NULL, ce
 CREATE TABLE IF NOT EXISTS setting (name TEXT PRIMARY KEY, body TEXT NOT NULL) STRICT, WITHOUT ROWID;
 -- Bills put aside for a while: a buyer went to fetch something. They have no number yet.
 CREATE TABLE IF NOT EXISTS held (id TEXT PRIMARY KEY, at TEXT NOT NULL, body TEXT NOT NULL) STRICT;
+-- One drawer, one open shift at a time. The report is written when it is closed, and then nothing of it changes.
+CREATE TABLE IF NOT EXISTS shift (id TEXT PRIMARY KEY, opened_at TEXT NOT NULL, opened_by TEXT, opening INTEGER NOT NULL CHECK (opening >= 0), first_count INTEGER, report TEXT) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS shift_open ON shift ((1)) WHERE report IS NULL;
+CREATE TABLE IF NOT EXISTS cash_move (id INTEGER PRIMARY KEY, shift_id TEXT NOT NULL REFERENCES shift (id), at TEXT NOT NULL, by TEXT, amount INTEGER NOT NULL CHECK (amount <> 0), reason TEXT NOT NULL) STRICT;
+CREATE TRIGGER IF NOT EXISTS shift_closed BEFORE UPDATE ON shift WHEN OLD.report IS NOT NULL BEGIN SELECT RAISE(ABORT, 'a closed shift is final'); END;
+CREATE TRIGGER IF NOT EXISTS shift_no_delete BEFORE DELETE ON shift BEGIN SELECT RAISE(ABORT, 'a shift is final'); END;
+${['UPDATE', 'DELETE'].map((what) => `CREATE TRIGGER IF NOT EXISTS cash_move_no_${what.toLowerCase()} BEFORE ${what} ON cash_move BEGIN SELECT RAISE(ABORT, 'money moved stays written'); END;`).join('\n')}
 -- A saved bill is final: a correction is another document (ADR-004).
 ${['shop', 'bill', 'bill_line', 'bill_payment'].flatMap((t) => ['UPDATE', 'DELETE'].map((what) => `CREATE TRIGGER IF NOT EXISTS ${t}_no_${what.toLowerCase()} BEFORE ${what} ON ${t} BEGIN SELECT RAISE(ABORT, 'a saved bill is final'); END;`)).join('\n')}
 `;
@@ -137,6 +144,8 @@ export class CounterStore {
       this.db.exec(SCHEMA);
       // A store made before items came from the cloud.
       if (!(this.db.prepare('PRAGMA table_info(product)').all() as Array<{ name: string }>).some((c) => c.name === 'tax_class')) this.db.exec('ALTER TABLE product ADD COLUMN tax_class TEXT');
+      if (!(this.db.prepare('PRAGMA table_info(bill)').all() as Array<{ name: string }>).some((c) => c.name === 'shift_id')) this.db.exec('ALTER TABLE bill ADD COLUMN shift_id TEXT');
+      this.db.exec('CREATE INDEX IF NOT EXISTS bill_shift ON bill (shift_id) WHERE shift_id IS NOT NULL');
       return this.shopRow(terminal.shop);
     });
     this.rates = this.readRates();
@@ -323,9 +332,10 @@ export class CounterStore {
     return this.transaction(() => {
       const { last } = this.sql('INSERT INTO series VALUES (?, ?, 1) ON CONFLICT (type, fy) DO UPDATE SET last = last + 1 RETURNING last').get(bill.type, fy) as { last: number };
       const id = ulid(now.getTime());
+      const shiftId = this.openShiftId();
       const number = billNumber(bill.type, this.terminal.branch, this.terminal.counter, fy, last);
-      this.sql('INSERT INTO bill VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
-        id, this.shopId, recipient && JSON.stringify(recipient), number, bill.type, fy, last, bill.billDate, now.toISOString(), totals.taxablePaise, totals.cgstPaise, totals.sgstPaise, totals.cessPaise, totals.roundOffPaise, totals.grandPaise,
+      this.sql('INSERT INTO bill (id, shop_id, recipient, number, type, fy, sequence, bill_date, created_at, taxable, cgst, sgst, cess, round_off, grand, shift_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+        id, this.shopId, recipient && JSON.stringify(recipient), number, bill.type, fy, last, bill.billDate, now.toISOString(), totals.taxablePaise, totals.cgstPaise, totals.sgstPaise, totals.cessPaise, totals.roundOffPaise, totals.grandPaise, shiftId,
       );
       totals.lines.forEach((l, i) =>
         this.sql('INSERT INTO bill_line VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
@@ -334,7 +344,7 @@ export class CounterStore {
       );
       bill.payments.forEach((p, i) => this.sql('INSERT INTO bill_payment VALUES (?, ?, ?, ?, ?, ?)').run(id, i + 1, p.mode, p.amountPaise, p.tenderedPaise ?? null, p.unverified ? 1 : 0));
       const saved: SavedBill = { id, number, type: bill.type, billDate: bill.billDate, createdAt: now.toISOString(), payments: bill.payments, recipient, ...totals };
-      this.sql("INSERT INTO outbox (key, type, body) VALUES (?, 'BillCreated', ?)").run(`${id}:BillCreated:1`, JSON.stringify({ ...saved, shop: this.terminal.shop, ...people }));
+      this.sql("INSERT INTO outbox (key, type, body) VALUES (?, 'BillCreated', ?)").run(`${id}:BillCreated:1`, JSON.stringify({ ...saved, shop: this.terminal.shop, ...people, ...(shiftId ? { shiftId } : {}) }));
       this.sql('DELETE FROM draft').run();
       return saved;
     });
@@ -364,6 +374,58 @@ export class CounterStore {
     this.sql('INSERT INTO receipt_print VALUES (?, ?)').run(id, now.toISOString());
   }
 
+  // ---- shifts ----
+
+  private openShiftId(): string | null {
+    return (this.sql('SELECT id FROM shift WHERE report IS NULL').get() as { id: string } | undefined)?.id ?? null;
+  }
+
+  /** From now on every bill belongs to this shift. Throws where one is open. */
+  openShift(openingPaise: number, by: Person | null, now: Date = new Date()): void {
+    this.sql('INSERT INTO shift (id, opened_at, opened_by, opening) VALUES (?, ?, ?, ?)').run(ulid(now.getTime()), now.toISOString(), by && JSON.stringify(by), openingPaise);
+  }
+
+  shift(): OpenShift | null {
+    const s = this.sql('SELECT * FROM shift WHERE report IS NULL').get() as { id: string; opened_at: string; opened_by: string | null; opening: number } | undefined;
+    if (!s) return null;
+    const person = (text: string | null) => (text === null ? null : (JSON.parse(text) as Person));
+    const moves = (this.sql('SELECT * FROM cash_move WHERE shift_id = ? ORDER BY id').all(s.id) as Array<{ at: string; by: string | null; amount: number; reason: string }>).map((m): CashMove => ({ at: m.at, by: person(m.by), amountPaise: m.amount, reason: m.reason }));
+    return { id: s.id, openedAt: s.opened_at, openedBy: person(s.opened_by), openingPaise: s.opening, moves };
+  }
+
+  /** Money put in or taken out by hand. False: no shift is open. */
+  moveCash(amountPaise: number, reason: string, by: Person | null, now: Date = new Date()): boolean {
+    const id = this.openShiftId();
+    if (id) this.sql('INSERT INTO cash_move (shift_id, at, by, amount, reason) VALUES (?, ?, ?, ?, ?)').run(id, now.toISOString(), by && JSON.stringify(by), amountPaise, reason);
+    return id !== null;
+  }
+
+  /**
+   * Closes the shift with what was counted: its report and the message to the cloud in one commit. Where the count differs
+   * and no reason is given, nothing is closed and the difference is told; what was counted first stays written.
+   */
+  closeShift(countedPaise: number, reason: string | null, by: Person | null, now: Date = new Date()): { report: ShiftReport } | { expectedPaise: number } | null {
+    return this.transaction(() => {
+      const open = this.shift();
+      if (!open) return null;
+      this.sql('UPDATE shift SET first_count = ? WHERE id = ? AND first_count IS NULL').run(countedPaise, open.id);
+      const { first_count: firstCountPaise } = this.sql('SELECT first_count FROM shift WHERE id = ?').get(open.id) as { first_count: number };
+      const { bills, sales } = this.sql('SELECT count(*) AS bills, coalesce(sum(grand), 0) AS sales FROM bill WHERE shift_id = ?').get(open.id) as { bills: number; sales: number };
+      const byMode = (this.sql('SELECT p.mode, sum(p.amount) AS amount, sum(p.amount * p.unverified) AS unverified FROM bill b JOIN bill_payment p ON p.bill_id = b.id WHERE b.shift_id = ? GROUP BY p.mode ORDER BY p.mode').all(open.id) as Array<{ mode: Payment['mode']; amount: number; unverified: number }>).map((m) => ({ mode: m.mode, amountPaise: m.amount, unverifiedPaise: m.unverified }));
+      const expected = expectedPaise({ ...open, byMode });
+      if (countedPaise !== expected && !reason) return { expectedPaise: expected };
+      const report: ShiftReport = { ...open, closedAt: now.toISOString(), closedBy: by, bills, salesPaise: sales, byMode, expectedPaise: expected, countedPaise, firstCountPaise, reason: countedPaise === expected ? null : reason };
+      this.sql('UPDATE shift SET report = ? WHERE id = ?').run(JSON.stringify(report), open.id);
+      this.sql("INSERT INTO outbox (key, type, body) VALUES (?, 'ShiftClosed', ?)").run(`${open.id}:ShiftClosed:1`, JSON.stringify(report));
+      return { report };
+    });
+  }
+
+  lastShift(): ShiftReport | null {
+    const row = this.sql('SELECT report FROM shift WHERE report IS NOT NULL ORDER BY rowid DESC LIMIT 1').get() as { report: string } | undefined;
+    return row ? (JSON.parse(row.report) as ShiftReport) : null;
+  }
+
   // ---- what belongs to this counter alone, like its printer ----
 
   setting(name: string): unknown {
@@ -378,14 +440,14 @@ export class CounterStore {
   // ---- to the cloud ----
 
   waiting(limit = 500): OutboxEvent[] {
-    const rows = this.sql("SELECT seq, key, type, body FROM outbox WHERE state = 'waiting' ORDER BY seq LIMIT ?").all(limit) as Array<{ seq: number; key: string; type: 'BillCreated'; body: string }>;
-    return rows.map((r) => ({ ...r, body: JSON.parse(r.body) as OutboxEvent['body'] }));
+    const rows = this.sql("SELECT seq, key, type, body FROM outbox WHERE state = 'waiting' ORDER BY seq LIMIT ?").all(limit) as unknown as MessageRow[];
+    return rows.map(messageOf);
   }
 
-  /** The message a saved bill waits with. */
-  message(billId: string): OutboxEvent | null {
-    const r = this.sql("SELECT seq, key, type, body FROM outbox WHERE key = ?").get(`${billId}:BillCreated:1`) as { seq: number; key: string; type: 'BillCreated'; body: string } | undefined;
-    return r ? { ...r, body: JSON.parse(r.body) as OutboxEvent['body'] } : null;
+  /** The message a saved bill or a closed shift waits with. */
+  message(id: string, type: OutboxEvent['type'] = 'BillCreated'): OutboxEvent | null {
+    const r = this.sql("SELECT seq, key, type, body FROM outbox WHERE key = ?").get(`${id}:${type}:1`) as MessageRow | undefined;
+    return r ? messageOf(r) : null;
   }
 
   /** What the cloud answered. A refused message stays and is shown to a person; it is not sent again by itself. */
@@ -395,7 +457,7 @@ export class CounterStore {
     });
   }
 
-  /** The last bill the cloud has said it holds. */
+  /** The last bill or shift the cloud has said it holds. */
   lastDone(): string | null {
     const row = this.sql("SELECT key FROM outbox WHERE state = 'done' ORDER BY seq DESC LIMIT 1").get() as { key: string } | undefined;
     return row ? row.key.slice(0, 26) : null;
@@ -431,11 +493,17 @@ export class CounterStore {
     count('bills whose lines do not add up', 'SELECT count(*) AS n FROM bill b WHERE b.grand - b.round_off IS NOT (SELECT sum(total) FROM bill_line l WHERE l.bill_id = b.id)');
     count('bills not paid to the paisa', 'SELECT count(*) AS n FROM bill b WHERE b.grand IS NOT (SELECT sum(amount) FROM bill_payment p WHERE p.bill_id = b.id)');
     count('bills without their message to the cloud', "SELECT count(*) AS n FROM bill b WHERE NOT EXISTS (SELECT 1 FROM outbox o WHERE o.key = b.id || ':BillCreated:1')");
-    count('messages without a bill', 'SELECT count(*) AS n FROM outbox o WHERE NOT EXISTS (SELECT 1 FROM bill b WHERE b.id = substr(o.key, 1, 26))');
+    count('messages without a bill', 'SELECT count(*) AS n FROM outbox o WHERE NOT EXISTS (SELECT 1 FROM bill b WHERE b.id = substr(o.key, 1, 26)) AND NOT EXISTS (SELECT 1 FROM shift s WHERE s.report IS NOT NULL AND s.id = substr(o.key, 1, 26))');
+    count('closed shifts without their message to the cloud', "SELECT count(*) AS n FROM shift s WHERE s.report IS NOT NULL AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.key = s.id || ':ShiftClosed:1')");
+    count('bills of a closed shift that its report does not have', "SELECT count(*) AS n FROM shift s WHERE s.report IS NOT NULL AND s.report ->> 'bills' <> (SELECT count(*) FROM bill b WHERE b.shift_id = s.id)");
     return out;
   }
 }
 
+interface MessageRow {
+  seq: number; key: string; type: OutboxEvent['type']; body: string;
+}
+const messageOf = (r: MessageRow) => ({ ...r, body: JSON.parse(r.body) as unknown }) as OutboxEvent;
 interface BillRow {
   id: string; shop_id: number; recipient: string | null; number: string; type: BillType; bill_date: string; created_at: string;
   taxable: number; cgst: number; sgst: number; cess: number; round_off: number; grand: number;

@@ -240,7 +240,7 @@ test('a bill that was being made is there again after the counter is cut off, an
   await expect(page.getByTestId('line')).toHaveCount(0);
 });
 
-test('the window reaches the counter by its twenty-one questions and nothing else', async () => {
+test('the window reaches the counter by its twenty-five questions and nothing else', async () => {
   const page = await start('en');
   const seen = await page.evaluate(async () => {
     const out: Record<string, unknown> = { bridge: Object.keys(window.counter).sort(), node: typeof (window as unknown as { require?: unknown }).require, process: typeof (window as unknown as { process?: unknown }).process };
@@ -259,7 +259,7 @@ test('the window reaches the counter by its twenty-one questions and nothing els
     return out;
   });
   expect(seen).toEqual({
-    bridge: ['approve', 'copyTo', 'dateIsRight', 'draft', 'held', 'hold', 'join', 'lock', 'print', 'printTest', 'receipt', 'refresh', 'resume', 'save', 'scan', 'search', 'setup', 'state', 'testPage', 'unlock', 'usePrinter'], file: false, printer: null, node: 'undefined', process: 'undefined', web: 'refused',
+    bridge: ['approve', 'closeShift', 'copyTo', 'dateIsRight', 'draft', 'held', 'hold', 'join', 'lock', 'moveCash', 'openShift', 'print', 'printTest', 'receipt', 'refresh', 'resume', 'save', 'scan', 'search', 'setup', 'shift', 'state', 'testPage', 'unlock', 'usePrinter'], file: false, printer: null, node: 'undefined', process: 'undefined', web: 'refused',
     price: { ok: false, problems: ['PAYMENT_TOTAL'] }, lines: 'refused', mode: 'refused', buyer: 'refused', gone: { ok: false, problems: ['ITEM_GONE'] }, outside: 'refused', bills: 0,
   });
 });

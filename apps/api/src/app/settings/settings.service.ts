@@ -34,6 +34,11 @@ export const SETTINGS: Record<string, { default: unknown; describe: string; vali
     describe: 'After how many minutes without a touch a counter asks for a PIN again: a whole number from 1 to 120 (10 by default)',
     valid: (v) => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 120,
   },
+  'counter.shift_required': {
+    default: false,
+    describe: 'Whether a counter makes bills only while a shift is open: true or false (the default)',
+    valid: (v) => typeof v === 'boolean',
+  },
   'labels.pack_declarations': {
     default: null,
     describe:

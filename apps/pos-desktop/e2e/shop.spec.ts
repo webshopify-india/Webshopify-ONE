@@ -522,6 +522,107 @@ for (const lang of ['ta', 'en'] as const) {
   });
 }
 
+for (const lang of ['ta', 'en'] as const) {
+  test(`a shift is opened with the cash there is, money goes in and out, and the count is told what was expected only after it (${lang})`, async () => {
+    test.slow();
+    const t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, lang, key, params);
+    const cloud = await standIn();
+    const picture = (page: Page, name: string) => (process.env['CI'] ? Promise.resolve() : page.screenshot({ path: path.join(root, `dist/.playwright/pos-${name}-${lang}.png`), fullPage: true }).then(() => undefined));
+    try {
+      cloud.put(1);
+      cloud.shiftRequired = true;
+      let page = await start(lang, cloud.address);
+      let keys = page.keyboard;
+      await keys.press('F11');
+      await expect(page.locator('#code')).toBeFocused();
+      await keys.type('ABCD2345\n');
+      await expect(page.getByTestId('account')).toContainText('Kannan Stores');
+      await keys.press('Escape');
+      await expect(page.locator('#field')).toBeFocused();
+      // The owner wants a shift: the page opens by itself before money is taken, and the bill waits.
+      await keys.type('771\n');
+      await expect(page.getByTestId('line')).toHaveCount(1);
+      await keys.press('F10');
+      await expect(page.getByTestId('bill-waits')).toHaveText(t('problem.NO_SHIFT'));
+      expect(await page.evaluate(() => window.counter.save([{ variantId: 'v1', qtyMilli: 1000 }], [{ mode: 'cash', amountPaise: 10_000 }], null, null))).toEqual({ ok: false, problems: ['NO_SHIFT'] });
+      await expect(page.locator('#opening')).toBeFocused();
+      await keys.type('abc\n');
+      await expect(page.getByTestId('told')).toHaveText(t('amount.wrong'));
+      await page.locator('#opening').fill('500');
+      await keys.press('Enter');
+      await expect(page.getByTestId('told')).toHaveText(t('shift.opened'));
+      await keys.press('Escape');
+      await expect(page.getByTestId('line')).toHaveCount(1);
+      // Two hundred given for a hundred: a hundred stays.
+      await keys.press('F6');
+      await expect(page.getByTestId('due')).toBeVisible();
+      await keys.type('200\n');
+      await expect(page.getByTestId('notice')).toContainText('000001');
+      await keys.type('771\n');
+      await expect(page.getByTestId('line')).toHaveCount(1);
+      await keys.press('F7');
+      await expect(page.getByTestId('due')).toBeVisible();
+      await keys.press('Enter');
+      await expect(page.getByTestId('notice')).toContainText('000002');
+
+      // Off and on again: the shift is still open. Milk is paid from the drawer.
+      app.process().kill('SIGKILL');
+      await app.close().catch(() => undefined);
+      page = await start(lang, cloud.address);
+      keys = page.keyboard;
+      await expect(page.getByTestId('drawer')).toContainText(t('shift.isOpen', { when: '|' }).split('|')[0]);
+      expect(await pastTheEdge(page)).toEqual([]);
+      await keys.press('F6');
+      await expect(page.locator('#amount')).toBeFocused();
+      await keys.type('150');
+      await keys.press('Enter');
+      await expect(page.getByTestId('told')).toHaveText(t('shift.REASON'));
+      await expect(page.locator('#move-reason')).toBeFocused();
+      await keys.type('Milk\n');
+      await expect(page.getByTestId('move')).toContainText('−₹150.00');
+      // Before the count nothing on the page or behind it says what should be there.
+      expect(JSON.stringify(await page.evaluate(() => window.counter.shift()))).not.toMatch(/expected|45000/);
+      await expect(page.locator('ws-shift')).not.toContainText('450.00');
+      await page.locator('#counted').fill('440');
+      await keys.press('Enter');
+      await expect(page.getByTestId('differs')).toContainText('₹450.00');
+      await expect(page.getByTestId('differs')).toContainText(t('shift.short'));
+      await expect(page.locator('#reason')).toBeFocused();
+      await picture(page, 'shift');
+      expect(await pastTheEdge(page)).toEqual([]);
+      await keys.press('Enter');
+      await expect(page.getByTestId('told')).toHaveText(t('shift.REASON'));
+      await expect(page.locator('#reason')).toBeFocused();
+      // Counted again, a little more was there.
+      await page.locator('#counted').fill('445');
+      await keys.press('Enter');
+      await expect(page.getByTestId('differs')).toContainText('₹5.00');
+      await expect(page.locator('#reason')).toBeFocused();
+      await keys.type('Change given wrongly\n');
+      await expect(page.getByTestId('told')).toHaveText(t('shift.closed'));
+      const report = page.getByTestId('report');
+      for (const text of ['₹200.00', '₹500.00', '−₹150.00', '₹450.00', '₹445.00', 'Change given wrongly', t('shift.unverified', { amount: '₹100.00' })]) await expect(report).toContainText(text);
+      await picture(page, 'shift-report');
+      expect(await pastTheEdge(page)).toEqual([]);
+      // The owner has it, and the first count too.
+      await expect.poll(() => cloud.shifts, { timeout: 20_000 }).toMatchObject([{ bills: 2, expectedPaise: 45_000, countedPaise: 44_500, firstCountPaise: 44_000, reason: 'Change given wrongly' }]);
+      await page.waitForTimeout(1_000);
+      expect([cloud.shifts.length, [...cloud.bills.values()].map((b) => b.times)]).toEqual([1, [1, 1]]);
+      // The next one begins with what was left, and closes at once when the cash is right.
+      await expect(page.locator('#opening')).toBeFocused();
+      await keys.type('445\n');
+      await expect(page.locator('#counted')).toBeVisible();
+      await page.locator('#counted').fill('445');
+      await keys.press('Enter');
+      await expect(report).toContainText(t('shift.right'));
+      await keys.press('Escape');
+      await expect(page.getByTestId('drawer')).toContainText(t('shift.isClosed'));
+    } finally {
+      await cloud.stop();
+    }
+  });
+}
+
 const api = process.env['WSO_API'];
 test('the same with the real cloud: a shop is made, its counter joins, and a changed price arrives', async () => {
   test.skip(!api, 'no API here');

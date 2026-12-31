@@ -38,7 +38,7 @@ IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in t
 | F-POS-009 | Per-terminal, per-type invoice series ≤ 16 characters, financial-year reset, offline allocation | R1 | P0 | AC-POS-009 |
 | F-POS-010 | Thermal receipts 58 mm and 80 mm in Tamil and English with raster fallback; cutter and drawer kick | R1 | P0 | AC-POS-010 |
 | F-POS-011 | A4 PDF invoice and shareable receipt link (click-to-chat) | R1 | P0 | AC-POS-011 |
-| F-POS-012 | Shift open and close with expected versus counted cash and variance reasons | R1 | P0 | AC-POS-012 |
+| F-POS-012 | Shift open and close with expected versus counted cash and variance reasons. Built in WSO-056 (ADR-033) | R1 | P0 | AC-POS-012 |
 | F-POS-013 | Cashier PIN lock, inactivity lock, manager approvals. Built in WSO-055 (ADR-032) | R1 | P0 | AC-POS-013 |
 | F-POS-014 | Offline operation with visible sync state and pending count | R1 | P0 | AC-SYNC-001 |
 | F-POS-015 | Weighing scale input over serial with scale identity on the bill | R1 | P1 | AC-POS-014 |

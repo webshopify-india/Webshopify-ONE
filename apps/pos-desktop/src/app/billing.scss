@@ -55,3 +55,4 @@ dd { margin: 0; }
 .buyer span { display: block; font-size: 14px; color: var(--ink-muted); }
 .off { font-size: 14px; line-height: 18px; color: var(--green-600); }
 .who span { display: inline-block; max-width: 96px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.drawer { height: auto; min-height: 44px; padding: var(--space-2) var(--space-3); justify-content: space-between; text-align: left; white-space: normal; }

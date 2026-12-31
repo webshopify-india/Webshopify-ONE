@@ -2723,6 +2723,9 @@ describe.skipIf(!hasDb)('API end to end', () => {
     expect((await people()).map((p) => p['name'])).toEqual(['Meena']);
     for (const wrong of [0, 121, 1.5, '5', null]) expect((await call('PUT', '/settings/counter.lock_minutes', { value: wrong }, auth)).status, String(wrong)).toBe(400);
     expect((await call('PUT', '/settings/counter.lock_minutes', { value: 3 }, auth)).status).toBe(200);
+    expect((await call('PUT', '/settings/counter.shift_required', { value: 'yes' }, auth)).status).toBe(400);
+    expect((await call('PUT', '/settings/counter.shift_required', { value: true }, auth)).status).toBe(200);
+    expect((await call('POST', '/counter/hello', {}, device)).json['shiftRequired']).toBe(true);
     expect((await call('POST', '/counter/hello', {}, device)).json['lockMinutes']).toBe(3);
     // Rates come with their days, the closed ones too: a counter without a line changes over by itself.
     expect((hello.json['rates'] as Json[]).filter((r) => ['GST5', 'GST12'].includes(r['taxClassCode'] as string))).toMatchObject([{ ratePercent: 12, effectiveTo: '2025-09-21' }, { ratePercent: 5, cessPercent: 0, effectiveTo: null }]);
@@ -2841,6 +2844,7 @@ describe.skipIf(!hasDb)('API end to end', () => {
     const { auth, branch, device } = shop;
     const soap = await shop.item({ name: 'Soap', selling_price: 35.5 });
     const milk = await shop.item({ name: 'Milk', selling_price: 30, track_batches: true });
+    const tea = await shop.item({ name: 'Tea', selling_price: 35.5 });
     const stock = (variantId: string, quantity: number, batch?: Json) => call('POST', '/inventory/adjustments', { branchId: branch.id, variantId, reason: 'opening', quantity, ...(batch ? { batch } : {}) }, auth);
     expect((await stock(soap, 10)).status).toBe(201);
     expect((await stock(milk, 3, { batchNo: 'LATE', expiryDate: addDays(todayInIndia(), 9) })).status).toBe(201);
@@ -2883,6 +2887,31 @@ describe.skipIf(!hasDb)('API end to end', () => {
     expect([await onHand(soap), await onHand(milk)]).toEqual([[8, 8], [2, 'LATE 2', 0]]);
     const ledger = (await call('GET', `/inventory/movements?variantId=${milk}&branchId=${branch.id}`, undefined, auth)).json as unknown as Json[];
     expect(ledger.filter((m) => m['reason'] === 'sale').map((m) => [m['batchNo'], m['qtyDelta'], m['refType']]).sort()).toEqual([['LATE', -1, 'bill'], ['SOON', -2, 'bill']]);
+
+    // A closed shift: once, as it was counted, with its bill known by it, and to nobody who may not see a day's takings.
+    const shiftId = `01${Array.from({ length: 24 }, () => LETTERS[Math.floor(Math.random() * 32)]).join('')}`;
+    const inShift = billOf([[tea, 1]]);
+    Object.assign(inShift.body, { shiftId });
+    const moment = new Date().toISOString();
+    const shiftOf = (over: Json = {}) => ({
+      key: `${shiftId}:ShiftClosed:1`, type: 'ShiftClosed',
+      body: { id: shiftId, openedAt: moment, openedBy: anbu, openingPaise: 50_000, moves: [{ at: moment, by: anbu, amountPaise: -60_000, reason: 'To the bank' }], closedAt: moment, closedBy: bala, bills: 1, salesPaise: inShift.body.grandPaise, byMode: [{ mode: 'cash', amountPaise: inShift.body.grandPaise, unverifiedPaise: 0 }], expectedPaise: inShift.body.grandPaise - 10_000, countedPaise: 100, firstCountPaise: 0, reason: 'Counted twice', ...over },
+    });
+    // What does not add up, has a difference without a reason, or is no shift is kept as refused under another key.
+    const other = (over: Json) => { const id = `01${Array.from({ length: 24 }, () => LETTERS[Math.floor(Math.random() * 32)]).join('')}`; return { ...shiftOf({ ...over, id }), key: `${id}:ShiftClosed:1` }; };
+    expect(await send([inShift, shiftOf(), shiftOf()])).toEqual(['applied', 'applied', 'duplicate']);
+    const wrongShifts = [other({ expectedPaise: 5 }), other({ reason: null }), other({ salesPaise: 1 }), other({ countedPaise: -1 }), other({ moves: [{ at: moment, by: null, amountPaise: 0, reason: 'x' }] }), other({ closedAt: 'today' })];
+    expect(await send(wrongShifts)).toEqual(['refused SUM', 'refused SUM', 'refused SUM', 'refused SHAPE', 'refused SHAPE', 'refused SHAPE']);
+    const shifts = await call('GET', `/sales/shifts?branchId=${branch.id}`, undefined, auth);
+    expect(shifts.json).toMatchObject({ outside: { bills: 1, cash: first.body.grandPaise / 100 } });
+    expect(shifts.json['shifts']).toMatchObject([{ counter: 'K1', openedBy: 'Anbu', closedBy: 'Bala', bills: 1, arrived: 1, opening: 500, cashSales: inShift.body.grandPaise / 100, expected: inShift.body.grandPaise / 100 - 100, counted: 1, firstCount: 0, reason: 'Counted twice', moves: [{ by: 'Anbu', amount: -600, reason: 'To the bank' }] }]);
+    expect((await call('GET', `/sales/shifts?branchId=${branch.id}&day=${addDays(todayInIndia(), -1)}`, undefined, auth)).json['shifts']).toEqual([]);
+    expect((await call('GET', '/sales/shifts?day=x', undefined, auth)).status).toBe(400);
+    expect((await call('GET', '/sales/shifts')).status).toBe(401);
+    expect((await call('GET', '/sales/shifts', undefined, device)).status).toBe(403);
+    // The counter asks whether its last message is here, a bill or a shift.
+    const holds = async (lastBill: string) => (await call('POST', '/counter/hello', { lastBill }, device)).json['hasLast'];
+    expect([await holds(shiftId), await holds(inShift.body.id), await holds(`01${'0'.repeat(24)}`)]).toEqual([true, true, false]);
 
     // The answer was lost: again, five times at the same moment, and among new ones. The stock goes down once.
     const second = billOf([[soap, 3]]);
@@ -2935,14 +2964,15 @@ describe.skipIf(!hasDb)('API end to end', () => {
       expect(await rows(`SELECT number, grand_total, shop->>'name' AS shop, (SELECT count(*)::int FROM sales.bill_line l WHERE l.bill_id = b.id) AS lines, (SELECT sum(tendered) FROM sales.bill_payment p WHERE p.bill_id = b.id) AS tendered FROM sales.bill b WHERE org_id = $1 ORDER BY sequence LIMIT 1`)).toEqual([
         { number: first.body.number, grand_total: '178.00', shop: 'Bill Stores', lines: 3, tendered: '188.00' },
       ]);
-      expect(await rows(`SELECT count(*)::int AS n FROM sales.bill WHERE org_id = $1`)).toEqual([{ n: 7 }]);
+      expect(await rows(`SELECT count(*)::int AS n FROM sales.bill WHERE org_id = $1`)).toEqual([{ n: 8 }]);
       expect(await rows(`SELECT count(*)::int AS n FROM sales.bill WHERE org_id = $1 AND made_by IS NOT NULL`)).toEqual([{ n: 1 }]);
       expect(await rows(`SELECT count(*)::int AS n FROM core.audit_log WHERE org_id = $1 AND action = 'discount_approved'`)).toEqual([{ n: 1 }]);
-      expect(await rows(`SELECT count(*)::int AS n, count(body)::int AS kept FROM sales.counter_message WHERE org_id = $1 AND status = 'refused'`)).toEqual([{ n: 9, kept: 9 }]);
+      expect(await rows(`SELECT count(*)::int AS n, count(body)::int AS kept FROM sales.counter_message WHERE org_id = $1 AND status = 'refused'`)).toEqual([{ n: 15, kept: 15 }]);
       // Whole: it may be the only copy.
       const [{ body }] = await rows(`SELECT body FROM sales.counter_message WHERE org_id = $1 AND key = '${damaged.key}'`);
       expect(body).toEqual(JSON.parse(JSON.stringify(damaged.body)));
-      expect(await rows(`SELECT count(*)::int AS n FROM core.audit_log WHERE org_id = $1 AND action = 'message_refused'`)).toEqual([{ n: 9 }]);
+      expect(await rows(`SELECT count(*)::int AS n FROM core.audit_log WHERE org_id = $1 AND action = 'message_refused'`)).toEqual([{ n: 15 }]);
+      expect(await rows(`SELECT count(*)::int AS n FROM core.audit_log WHERE org_id = $1 AND action = 'cash_differs'`)).toEqual([{ n: 1 }]);
       // The database itself keeps no bill without its lines.
       await owner.query('BEGIN');
       await owner.query(`INSERT INTO sales.bill SELECT org_id, uuidv7(), branch_id, terminal_id, doc_type, 'STST1/27/999999', financial_year, 999999, bill_date, taxable_value, cgst, sgst, cess, round_off, grand_total, shop, recipient, made_at, now() FROM sales.bill WHERE org_id = $1 LIMIT 1`, [shop.orgId]);
@@ -2963,13 +2993,13 @@ describe.skipIf(!hasDb)('API end to end', () => {
       return { status: answer.status, day: answer.json as unknown as Day };
     };
     const { day } = await read(`?branchId=${branch.id}`);
-    // 5, 3, 11, 1, 1, 1, 1 and 1 pieces at 35.50, each bill rounded to the rupee.
-    const sums = [5, 3, 11, 1, 1, 1, 1, 1].map((n) => Math.round(n * 35.5));
-    expect(day.totals).toEqual({ bills: 8, taxableValue: 24 * 35.5, tax: 0, cess: 0, grandTotal: sums.reduce((a, b) => a + b), byMode: [{ mode: 'cash', amount: sums.reduce((a, b) => a + b), unverified: 0 }] });
-    expect(day.bills).toHaveLength(8);
+    // 5, 3, 11, 1, 1, 1, 1, 1 and 1 pieces at 35.50 (one in a shift), each bill rounded to the rupee.
+    const sums = [5, 3, 11, 1, 1, 1, 1, 1, 1].map((n) => Math.round(n * 35.5));
+    expect(day.totals).toEqual({ bills: 9, taxableValue: 25 * 35.5, tax: 0, cess: 0, grandTotal: sums.reduce((a, b) => a + b), byMode: [{ mode: 'cash', amount: sums.reduce((a, b) => a + b), unverified: 0 }] });
+    expect(day.bills).toHaveLength(9);
     expect(day.bills.find((b) => b.number === first.body.number)).toMatchObject({ items: 3, grandTotal: 178, modes: ['cash'], counter: 'K1', buyer: null, test: true });
     expect(day.counters).toMatchObject([{ code: 'K1', name: 'Front' }]);
-    expect(day.refused).toHaveLength(9);
+    expect(day.refused).toHaveLength(15);
     expect(day.refused.find((x) => x['key'] === damaged.key)).toMatchObject({ reason: 'SUM', counter: 'K1', number: damaged.body.number, grandTotal: damaged.body.grandPaise / 100 });
     expect((await read('?day=2020-01-01')).day).toMatchObject({ totals: { bills: 0, grandTotal: 0, byMode: [] }, bills: [] });
     expect((await read(`?number=${encodeURIComponent('/000001'.toLowerCase())}`)).day).toMatchObject({ totals: null, bills: [{ number: first.body.number }] });
@@ -2987,12 +3017,16 @@ describe.skipIf(!hasDb)('API end to end', () => {
     };
     await shiftActiveSubscription(shop.orgId, 48, 72);
     const second2 = (await call('POST', '/branches', { name: 'Anna Nagar' }, auth)).json['id'] as string;
-    expect((await read('', await person('cashier', 3))).status).toBe(403);
+    const cashier = await person('cashier', 3);
+    expect((await read('', cashier)).status).toBe(403);
+    expect((await call('GET', '/sales/shifts', undefined, cashier)).status).toBe(403);
     expect((await read('', device)).status).toBe(403);
-    expect((await read('', await person('accountant', 4))).day.bills).toHaveLength(8);
+    expect((await read('', await person('accountant', 4))).day.bills).toHaveLength(9);
     const elsewhere = await person('manager', 5, [second2]);
     expect((await read('', elsewhere)).day).toMatchObject({ totals: { bills: 0 }, bills: [], counters: [], refused: [] });
     expect((await read(`?branchId=${branch.id}`, elsewhere)).status).toBe(403);
+    for (const headers of [elsewhere, stranger.auth]) expect((await call('GET', '/sales/shifts', undefined, headers)).json).toMatchObject({ shifts: [], outside: { bills: 0, cash: 0 } });
+    expect((await call('GET', `/sales/shifts?branchId=${branch.id}`, undefined, elsewhere)).status).toBe(403);
     for (const headers of [elsewhere, stranger.auth]) expect((await call('GET', `/sales/bills/${day.bills[0].id}`, undefined, headers)).status).toBe(404);
 
     // A busy day: the list comes in pages, the sums are of all of it.

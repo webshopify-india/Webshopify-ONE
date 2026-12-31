@@ -30,6 +30,7 @@
       "@webshopify-one/purchase": ["./libs/domain/purchase/src/index.ts"],
       "@webshopify-one/pos": ["./libs/domain/pos/src/index.ts"],
       "@webshopify-one/pos/bill": ["./libs/domain/pos/src/lib/bill.ts"],
+      "@webshopify-one/pos/shift": ["./libs/domain/pos/src/lib/shift.ts"],
       "@webshopify-one/pos/rescue": ["./libs/domain/pos/src/lib/rescue.ts"],
       "@webshopify-one/pos/receipt-row": ["./libs/domain/pos/src/lib/receipt-row.ts"],
       "@webshopify-one/pos/testing": ["./libs/domain/pos/src/testing/shop.ts"],

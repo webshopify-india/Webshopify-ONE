@@ -9,7 +9,7 @@ import { readAccount, writeAccount, type Account, type Vault } from './account';
 import { Clock } from './clock';
 import { SecondCopy } from './copy';
 import { CloudRefused, cloudAt, isServer, register } from './cloud';
-import type { AccountState, Buyer, Held, JoinResult, CounterBridge, CounterState, Item, Line, Person, PinAnswer, PinResult, ReceiptJob, PrinterChoice, SaveResult, Setup } from './contract';
+import type { AccountState, Buyer, Held, JoinResult, CounterBridge, CounterState, Item, Line, Person, PinAnswer, PinResult, ReceiptJob, PrinterChoice, SaveResult, Setup, ShiftResult, ShiftView } from './contract';
 import { People, mayApprove, type Guard } from './people';
 import { isAddress, printerAt, type Printer } from './printer';
 import { installedPrinters } from './windows-printer';
@@ -371,7 +371,50 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
     return { ...draft, allowed: draft.lines.length > 0 ? draftOf(store.draft()).allowed : null };
   };
 
+  const by = () => who && { id: who.id, name: who.name };
+  /** What keeps a bill from being made keeps the drawer's book from being written as well. */
+  const shiftStands = (): ShiftResult | null => (locked() ? { ok: false, problem: 'LOCKED' } : wrongDay() ? { ok: false, problem: 'CLOCK' } : null);
+  const cashOfWindow = (value: unknown): number => {
+    if (!Number.isSafeInteger(value) || Math.abs(value as number) > 1_000_000_000) throw new Error('not an amount');
+    return value as number;
+  };
+  const counted = (value: unknown): number => {
+    if (cashOfWindow(value) < 0) throw new Error('not an amount in a drawer');
+    return value as number;
+  };
+  /** A reason in words; null where there is none. */
+  const reasonOf = (value: unknown): string | null => {
+    const text = oneLine(textOf(value));
+    return isWords(text) ? text : null;
+  };
+
   const answers: Answers = {
+    shift: (): ShiftView => ({ open: store.shift(), last: store.lastShift() }),
+    openShift: (cash): ShiftResult => {
+      const stands = shiftStands();
+      if (stands) return stands;
+      if (store.shift()) return { ok: false, problem: 'STATE' };
+      store.openShift(counted(cash), by(), new Date(now()));
+      return { ok: true };
+    },
+    moveCash: (amount, reason): ShiftResult => {
+      const stands = shiftStands();
+      if (stands) return stands;
+      const why = reasonOf(reason);
+      if (!why) return { ok: false, problem: 'REASON' };
+      return store.moveCash(cashOfWindow(amount), why, by(), new Date(now())) ? { ok: true } : { ok: false, problem: 'STATE' };
+    },
+    closeShift: (cash, reason): ShiftResult => {
+      const stands = shiftStands();
+      if (stands) return stands;
+      const closed = store.closeShift(counted(cash), reasonOf(reason), by(), new Date(now()));
+      if (!closed) return { ok: false, problem: 'STATE' };
+      if (!('report' in closed)) return { ok: false, problem: 'DIFFERS', expectedPaise: closed.expectedPaise };
+      const message = copy && store.message(closed.report.id, 'ShiftClosed');
+      if (message) void copy?.add(message);
+      soon();
+      return { ok: true };
+    },
     unlock: async (id, pin): Promise<PinResult> => {
       const answer = await pins.check(id, pin);
       if (answer === 'ok') who = people.find((p) => p.id === id) ?? null;
@@ -413,6 +456,8 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
       who: who && plainPerson(who),
       locked: locked(),
       lockMinutes: account?.hello?.lockMinutes ?? 10,
+      shiftSince: store.shift()?.openedAt ?? null,
+      shiftRequired: account?.hello?.shiftRequired === true,
       printer: printer !== null,
       waiting: store.counts().waiting,
       draft: draft.lines.flatMap((l) => {
@@ -456,6 +501,7 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
       if (wrongDay()) return { ok: false, problems: ['CLOCK'] };
       // Bills of a shop without address or number would be none.
       if (account && (!canOpen(account.hello) || account.hello.gaps.length > 0)) return { ok: false, problems: ['SHOP_GAPS'] };
+      if (account?.hello?.shiftRequired && !store.shift()) return { ok: false, problems: ['NO_SHIFT'] };
       const { state, stateCode } = terminal.shop;
       const whole = wholeOf(sentWhole);
       const payments = paymentsOf(sentPayments);
