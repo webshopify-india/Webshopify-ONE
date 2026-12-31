@@ -322,7 +322,7 @@ export class BillingScreen implements OnInit {
   }
 
   protected closeSetup(): void {
-    const joined = this.account() === null && this.settingUp() === 'shop';
+    const joined = (this.account()?.removed ?? true) && this.settingUp() === 'shop';
     this.settingUp.set(null);
     // A bill on the screen is the counter's own; only one that is empty is read again.
     if (joined && this.lines().length === 0) return void this.look();
@@ -401,7 +401,7 @@ export class BillingScreen implements OnInit {
     try {
       const result = await this.counter.save(this.lines().map(({ item, qtyMilli: qty }) => ({ variantId: item.variantId, qtyMilli: qty })), payments, this.buyer());
       if (!result.ok) {
-        const known = ['SHOP_GAPS', 'ABOVE_MRP', 'ITEM_GONE', 'RECIPIENT', 'PAYMENT_TOTAL'].find((p) => (result.problems as string[]).includes(p));
+        const known = ['REMOVED', 'SHOP_GAPS', 'ABOVE_MRP', 'ITEM_GONE', 'RECIPIENT', 'PAYMENT_TOTAL'].find((p) => (result.problems as string[]).includes(p));
         this.back();
         return this.notice.set({ kind: 'error', text: this.t(`problem.${known ?? 'other'}`) });
       }

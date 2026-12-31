@@ -1,4 +1,3 @@
-import { SlicePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { apiMessage } from '@webshopify-one/i18n';
 import { ApiError, ApiService } from '../../core/api.service';
@@ -110,7 +109,7 @@ interface Created {
                     {{ t('terminals.status.' + row.status) }}
                   </span>
                 </td>
-                <td class="num hide-sm">{{ row.lastSyncAt ? (row.lastSyncAt | slice: 0 : 16) : t('terminals.never') }}</td>
+                <td class="num hide-sm">{{ row.lastSyncAt ? when(row.lastSyncAt) : t('terminals.never') }}</td>
                 <td class="is-numeric">
                   @if (row.status !== 'deactivated') {
                     @if (deactivating() === row.id) {
@@ -119,12 +118,27 @@ interface Created {
                         <button type="submit" class="ws-btn ws-btn--danger" [disabled]="busy()">{{ t('terminals.deactivate') }}</button>
                         <button type="button" class="ws-btn ws-btn--ghost" (click)="deactivating.set(null)">{{ t('common.cancel') }}</button>
                       </form>
-                    } @else {
+                    } @else if (replacing() !== row.id) {
+                      <button type="button" class="ws-btn ws-btn--ghost" (click)="askReplace(row.id)">{{ t('terminals.replace') }}</button>
                       <button type="button" class="ws-btn ws-btn--ghost" (click)="askDeactivate(row.id)">{{ t('terminals.deactivate') }}</button>
                     }
                   }
                 </td>
               </tr>
+              @if (replacing() === row.id || deactivating() === row.id) {
+                <tr class="detail" data-testid="before">
+                  <td colspan="6">
+                    @if (replacing() === row.id) { <p>{{ t('terminals.replaceHow') }}</p> }
+                    <p>{{ row.lastSyncAt ? t('terminals.unsent', { when: when(row.lastSyncAt) }) : t('terminals.neverHeard') }}</p>
+                    @if (replacing() === row.id) {
+                      <div class="ws-row">
+                        <button type="button" class="ws-btn ws-btn--primary" [disabled]="busy()" (click)="replace(row)">{{ busy() ? t('common.loading') : t('terminals.replaceDo') }}</button>
+                        <button type="button" class="ws-btn ws-btn--ghost" (click)="replacing.set(null)">{{ t('common.cancel') }}</button>
+                      </div>
+                    }
+                  </td>
+                </tr>
+              }
             } @empty {
               <tr><td colspan="6" class="empty">{{ loading() ? t('common.loading') : t('terminals.empty') }}</td></tr>
             }
@@ -134,13 +148,14 @@ interface Created {
       @if (deactivating()) { <p class="ws-help">{{ t('terminals.deactivateConfirm') }}</p> }
     </div>
   `,
-  imports: [SlicePipe],
   styles: `
     .code-card { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
     .code-card__label { font-size: 13px; line-height: 18px; color: var(--ink-muted); }
     .code-card__code { font-family: var(--font-mono); font-size: 40px; line-height: 48px; font-weight: 600; letter-spacing: 0.08em; }
     .code-card__help { font-size: 14px; line-height: 20px; color: #a3b0bd; max-width: 560px; }
     .code-card__close { color: var(--ink-inverse); }
+    .detail td { background: var(--surface-2); }
+    .detail p { margin: 0 0 var(--space-2); max-width: 760px; }
     .empty { text-align: center; color: var(--ink-subtle); padding: var(--space-8) var(--space-4); }
   `,
 })
@@ -157,6 +172,7 @@ export class TerminalsPage implements OnInit {
   protected readonly copied = signal(false);
   protected readonly notice = signal<{ kind: 'error' | 'success'; text: string } | null>(null);
   protected readonly deactivating = signal<string | null>(null);
+  protected readonly replacing = signal<string | null>(null);
   protected readonly name = signal('');
   protected readonly code = signal('');
   protected readonly branchId = signal('');
@@ -224,7 +240,34 @@ export class TerminalsPage implements OnInit {
 
   protected askDeactivate(id: string): void {
     this.reason.set('');
+    this.replacing.set(null);
     this.deactivating.set(id);
+  }
+
+  protected askReplace(id: string): void {
+    this.notice.set(null);
+    this.deactivating.set(null);
+    this.replacing.set(id);
+  }
+
+  protected when = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hourCycle: 'h23', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(iso)).replace(/\//g, '-');
+
+  /** A new PC: a counter of its own, whose code is shown like any new counter's. The old one works until it has joined. */
+  protected async replace(row: Terminal): Promise<void> {
+    this.busy.set(true);
+    this.notice.set(null);
+    try {
+      const created = await this.api.post<Created>(`/terminals/${row.id}/replace`, {});
+      this.replacing.set(null);
+      this.copied.set(false);
+      this.created.set(created);
+      this.notice.set({ kind: 'success', text: this.t('terminals.replaceReady', { old: row.code, code: created.terminal.code }) });
+      await this.refresh();
+    } catch (error) {
+      this.notice.set({ kind: 'error', text: this.messageFor(error) });
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   protected async deactivate(event: Event, row: Terminal): Promise<void> {

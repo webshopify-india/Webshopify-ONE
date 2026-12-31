@@ -5,6 +5,7 @@ import { stateName, toPaise } from '@webshopify-one/tax';
 import { eq, sql } from 'drizzle-orm';
 import { DB } from '../db/db.module';
 import { uuidOf } from './bill-message';
+import { RescueKey } from './rescue-key';
 import type { DeviceContext } from '../tenant/tenant-context';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,7 +27,10 @@ interface ItemRow extends Record<string, unknown> {
 /** What a billing counter is told by the cloud (ADR-026). A device acts in its own shop and branch; the database fences the rest. */
 @Injectable()
 export class CounterService {
-  constructor(@Inject(DB) private readonly handle: DbHandle) {}
+  constructor(
+    @Inject(DB) private readonly handle: DbHandle,
+    private readonly rescue: RescueKey,
+  ) {}
 
   async hello(device: DeviceContext, appVersion?: string, lastBill?: string): Promise<CounterHello> {
     return withTenant(this.handle.db, device, async (tx) => {
@@ -56,6 +60,7 @@ export class CounterService {
       const isId = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(lastBill ?? '');
       const last = isId ? await tx.execute(sql`SELECT 1 FROM sales.bill WHERE org_id = ${device.orgId} AND id = ${uuidOf(lastBill as string)}`) : null;
       return {
+        rescueKey: this.rescue.public,
         hasLast: last === null || last.rows.length > 0,
         terminalId: t.id, branchCode: b.invoicePrefix, counterCode: t.code, counterName: t.name, branchName: b.name,
         shop: { name: org.tradeName, nameTa: org.tradeNameTa, address, state: state ?? '', stateCode: b.stateCode, taxMode: org.gstScheme, gstin: org.gstScheme === 'unregistered' ? null : org.gstin, fssai: b.fssaiNumber },

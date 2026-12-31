@@ -15,7 +15,7 @@ Until now the billing counter had made-up goods. It needs the shop's own details
 5. **Nothing changes under an open bill.** New prices are taken over only while no bill is being made and three seconds after the last scan. What the buyer was shown is what is charged.
 6. **The rate follows the day at the counter.** Items carry their tax class; the counter holds every rate with its days and changes over on the right one without a line. An item whose class has no rate that day is not sold, and the page says how many there are.
 7. **No bill without what a bill must say.** Without the branch's address, a GSTIN where one is needed, or the State, the counter names what is missing and saves none.
-8. **A removed counter says so and goes on billing.** The cloud's "I do not know you" can also be the cloud's mistake, and a shop must not stand still for it. `Offline-Sync-Architecture.md` §12 asks for a locked screen; that is decided again with the bills' way up.
+8. **A removed counter says so and goes on billing.** The cloud's "I do not know you" can also be the cloud's mistake, and a shop must not stand still for it. `Offline-Sync-Architecture.md` §12 asks for a locked screen; that is decided again with the bills' way up. **Changed by ADR-028:** a counter the owner removed is told so in so many words and makes no more bills; any other refusal still stops nothing.
 9. **A counter's code has one or two characters** from now on, as bill numbers have room for no more (closes ISS-056).
 
 ## What is not there yet

@@ -43,3 +43,15 @@ export interface Sale extends Omit<SaleRow, 'buyer' | 'items' | 'modes'> {
   lines: Array<{ lineNo: number; name: string; nameTa: string | null; unit: string; hsnCode: string | null; qty: number; unitPrice: number; mrp: number | null; discount: number; taxRatePercent: number; cessPercent: number; taxableValue: number; lineTotal: number }>;
   payments: Array<{ mode: PayMode; amount: number; tendered: number | null; unverified: boolean }>;
 }
+
+/** What became of the lines of a counter's second copy (ADR-028). */
+export interface BroughtIn {
+  taken: number;
+  /** Bills the cloud had already. */
+  known: number;
+  refused: number;
+  /** Damaged, or not written by the counter it names. */
+  unreadable: number;
+  /** Of another shop, or made for another cloud. */
+  notOurs: number;
+}

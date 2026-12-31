@@ -345,6 +345,12 @@ export class CounterStore {
     return rows.map((r) => ({ ...r, body: JSON.parse(r.body) as OutboxEvent['body'] }));
   }
 
+  /** The message a saved bill waits with. */
+  message(billId: string): OutboxEvent | null {
+    const r = this.sql("SELECT seq, key, type, body FROM outbox WHERE key = ?").get(`${billId}:BillCreated:1`) as { seq: number; key: string; type: 'BillCreated'; body: string } | undefined;
+    return r ? { ...r, body: JSON.parse(r.body) as OutboxEvent['body'] } : null;
+  }
+
   /** What the cloud answered. A refused message stays and is shown to a person; it is not sent again by itself. */
   settle(answers: ReadonlyArray<{ key: string; status: 'applied' | 'duplicate' | 'refused'; reason?: string }>): void {
     this.transaction(() => {

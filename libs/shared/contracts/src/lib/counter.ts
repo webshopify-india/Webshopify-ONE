@@ -27,6 +27,8 @@ export interface CounterHello {
   now: string;
   /** Does the cloud have the bill the counter named as the last it handed over? False: it lost some, as after a restored backup. */
   hasLast: boolean;
+  /** The cloud's key for the second copy of bills that have not reached it (ADR-028). */
+  rescueKey: string;
 }
 
 export interface CounterRate {

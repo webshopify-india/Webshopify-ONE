@@ -1,3 +1,4 @@
+import { sealLikeACounter } from './second-copy';
 import { expect, test as base, type Locator, type Page, type Response } from '@playwright/test';
 import { LANGS, adminDictionaries, entryDictionaries, translate, type Lang } from '@webshopify-one/i18n';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -2425,10 +2426,11 @@ for (const lang of LANGS) {
         const branch = branches.find((b) => b.first) as (typeof branches)[number];
         // A counter of its own: the plan allows one, so the one that waits for its code makes room.
         for (const c of await get<Array<{ id: string; branchId: string; status: string }>>('/terminals')) if (c.branchId === branch.id && c.status !== 'deactivated') await json(await page.request.post(`/api/v1/terminals/${c.id}/deactivate`, { data: {} }));
+        const counterKey = sealLikeACounter();
         const counter = await json<{ registrationCode: string }>(await page.request.post('/api/v1/terminals', { data: { branchId: branch.id, code: 'B1', name: 'Front' } }));
-        const { deviceToken } = await json<{ deviceToken: string }>(await page.request.post('/api/v1/terminals/register', { data: { code: counter.registrationCode, devicePublicKey: 'ed25519:e2e' } }));
+        const { deviceToken } = await json<{ deviceToken: string }>(await page.request.post('/api/v1/terminals/register', { data: { code: counter.registrationCode, devicePublicKey: `ed25519:${counterKey.spki}` } }));
         const device = { headers: { authorization: `Device ${deviceToken}` } };
-        const hello = await json<{ shop: object }>(await page.request.post('/api/v1/counter/hello', { ...device, data: {} }));
+        const hello = await json<{ shop: object; terminalId: string; rescueKey: string }>(await page.request.post('/api/v1/counter/hello', { ...device, data: {} }));
         const { items } = await json<{ items: Array<{ variantId: string; name: string; nameTa: string | null; unit: string; hsnCode: string | null }> }>(await page.request.get('/api/v1/counter/items', device));
         const tea = items.find((i) => i.name === 'Tea 250 g') as (typeof items)[number];
         const billDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
@@ -2502,6 +2504,40 @@ for (const lang of LANGS) {
         await page.goto('/app/bills');
         await expect(page.getByTestId('silent')).toContainText('B1 · Front');
         await expect(rows).toHaveCount(2);
+
+        // ---- its PC breaks down: a new one takes its place ----
+        await page.getByRole('link', { name: t('nav.terminals'), exact: true }).click();
+        const old = page.getByRole('row').filter({ hasText: 'B1' }).first();
+        await old.getByRole('button', { name: t('terminals.replace'), exact: true }).click();
+        const before = page.getByTestId('before');
+        await expect(before).toContainText(t('terminals.replaceHow'));
+        await expect(before).toContainText(t('terminals.unsent', { when: '' }).split('  ')[0].slice(0, 12));
+        await page.screenshot({ path: test.info().outputPath(`51-replace-${lang}.png`), fullPage: true });
+        await before.getByRole('button', { name: t('terminals.replaceDo'), exact: true }).click();
+        await expect(page.locator('.ws-banner--success')).toHaveText(t('terminals.replaceReady', { old: 'B1', code: 'B2' }));
+        const newCode = ((await page.locator('.code-card__code').textContent()) ?? '').trim();
+        await expect(page.getByRole('row').filter({ hasText: 'B1' }).first()).toContainText(t('terminals.status.active'));
+        await json(await page.request.post('/api/v1/terminals/register', { data: { code: newCode, devicePublicKey: 'ed25519:e2e' } }));
+        await page.reload();
+        await expect(page.getByRole('row').filter({ hasText: 'B1' }).first()).toContainText(t('terminals.status.deactivated'));
+        await expect(page.getByRole('row').filter({ hasText: 'B2' }).first()).toContainText(t('terminals.status.active'));
+
+        // ---- and the bills it had not sent come in from its USB stick, each once ----
+        await page.goto('/app/bills');
+        await page.getByText(t('bring.title'), { exact: true }).click();
+        const stick = [messages[1], bill(4, 4)].map((m) => counterKey.seal(m, hello.terminalId, hello.rescueKey)).join('\n') + '\n{"torn';
+        const choose = () => page.getByLabel(t('bring.file'), { exact: true }).setInputFiles({ name: 'Webshopify One.bills', mimeType: 'application/octet-stream', buffer: Buffer.from(stick) });
+        await choose();
+        const brought = page.getByTestId('brought');
+        await expect(brought).toContainText(t('bring.taken', { count: 1 }));
+        await expect(brought).toContainText(t('bring.known', { count: 1 }));
+        await expect(brought).toContainText(t('bring.unreadable', { count: 1 }));
+        await expect(rows).toHaveCount(3);
+        await expect(totals).toContainText('₹735.00');
+        await page.screenshot({ path: test.info().outputPath(`52-bring-in-${lang}.png`), fullPage: true });
+        await choose();
+        await expect(brought).toContainText(t('bring.taken', { count: 0 }));
+        await expect(totals).toContainText('₹735.00');
 
         // On a phone nothing runs past the side.
         await page.setViewportSize({ width: 390, height: 844 });

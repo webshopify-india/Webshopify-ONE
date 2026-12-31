@@ -54,6 +54,7 @@ export class AuthGuard implements CanActivate {
 
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, [context.getHandler(), context.getClass()]);
     if (isPublic) return true;
+    if (principal.removed) throw new UnauthorizedException({ message: 'This counter was removed', code: 'COUNTER_REMOVED' });
     if (principal.kind === 'anonymous') throw new UnauthorizedException('Sign in required');
     return true;
   }

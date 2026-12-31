@@ -4,6 +4,15 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — A counter's PC can be replaced (WSO-052, part 4)
+
+- **Replace PC** on the counters' page: the new PC is a counter of its own (K2 after K1). The old one works until the new one has joined, then it is removed by itself.
+- **Not as planned.** ISS-078 wanted the new PC to go on with the old one's numbers. Bills the old PC had printed and not sent would have had their numbers given to others (ADR-028).
+- **Second copy:** bills the cloud does not have yet are also written to a USB stick or folder. Only the cloud can read them; nobody can add to them. The owner or a manager brings them in on the Bills page, each once.
+- **A removed counter makes no more bills** and keeps those it has. A mere "I do not know you" of the cloud still stops nothing.
+- The list of counters shows Indian time.
+- Closed: ISS-078, ISS-081.
+
 ## 2026-12-31 — The owner sees the bills (WSO-052, part 3)
 
 - **Bills** in the web application: a day of a branch with its sums, the tax in it and how it was paid; every bill as it was printed; a search by number. For the owner, a manager's own branches and the accountant (`sales.bill.view`, migration 0018).

@@ -1,5 +1,5 @@
 import { DOCUMENT } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, input, output, signal } from '@angular/core';
 import { posDictionaries, translate, type Lang } from '@webshopify-one/i18n';
 import type { AccountState, CounterBridge, JoinResult } from '../../counter/contract';
 
@@ -20,6 +20,9 @@ export class ShopSetup implements OnInit {
 
   protected readonly ready = signal(false);
   protected readonly account = signal<AccountState | null>(null);
+  protected readonly waiting = signal(0);
+  /** Without a shop, or removed from it: Enter joins one. */
+  protected readonly joins = computed(() => this.account()?.removed ?? true);
   protected readonly code = signal('');
   protected readonly busy = signal(false);
   protected readonly told = signal<string | null>(null);
@@ -35,12 +38,14 @@ export class ShopSetup implements OnInit {
   }
 
   private focus(): void {
-    setTimeout(() => this.page.querySelector<HTMLElement>('ws-shop-setup input, ws-shop-setup button')?.focus());
+    setTimeout(() => (this.page.querySelector<HTMLElement>('ws-shop-setup input') ?? this.page.querySelector<HTMLElement>('ws-shop-setup button[type=submit]'))?.focus());
   }
 
   private async look(): Promise<void> {
     try {
-      this.account.set((await this.counter.state()).account);
+      const s = await this.counter.state();
+      this.account.set(s.account);
+      this.waiting.set(s.waiting);
       this.ready.set(true);
     } catch {
       this.told.set('stopped');
@@ -67,6 +72,13 @@ export class ShopSetup implements OnInit {
       if (result !== 'ok') return this.told.set(`shop.join.${result}`);
       await this.look();
       this.focus();
+    });
+  }
+
+  protected chooseCopy(): Promise<void> {
+    return this.during(async () => {
+      await this.counter.copyTo();
+      await this.look();
     });
   }
 
