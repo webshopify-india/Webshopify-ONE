@@ -61,10 +61,13 @@ export interface Sale extends Omit<SaleRow, 'buyer' | 'items' | 'modes'> {
   taxableValue: number;
   cgst: number;
   sgst: number;
+  igst: number;
+  /** The other State the goods went to; null: the shop's own. */
+  placeOfSupply: { state: string; stateCode: string } | null;
   cess: number;
   roundOff: number;
   shop: { name: string; nameTa: string | null; address: string; state: string; stateCode: string; gstin: string | null };
-  recipient: { name: string; address: string; state: string; stateCode: string } | null;
+  recipient: { name: string; address: string; state: string; stateCode: string; gstin?: string } | null;
   /** On whose account it is. */
   customer: { id: string; name: string; nameTa: string | null } | null;
   /** What came back of it. */

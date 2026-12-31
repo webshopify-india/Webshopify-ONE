@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from '@nes
 import type { CreditRow, PayMode, Sale, SaleRow, SalesDay, ShiftRow, ShiftsDay } from '@webshopify-one/contracts';
 import { withTenant, type DbHandle, type TenantContext, type Tx } from '@webshopify-one/core';
 import { isCalendarDay, todayInIndia } from '@webshopify-one/inventory';
+import { stateName } from '@webshopify-one/tax';
 import { sql, type SQL } from 'drizzle-orm';
 import { PermissionsService } from '../auth/permissions.service';
 import { BranchAccessService } from '../branches/branch-access.service';
@@ -50,12 +51,12 @@ export class SalesService {
 
       let totals: SalesDay['totals'] = null;
       if (!number) {
-        const { rows: [sum] } = await tx.execute<Row>(sql`SELECT count(*)::int AS bills, coalesce(sum(taxable_value), 0) AS taxable, coalesce(sum(cgst + sgst), 0) AS tax, coalesce(sum(cess), 0) AS cess, coalesce(sum(grand_total), 0) AS grand FROM sales.bill b WHERE ${which}`);
+        const { rows: [sum] } = await tx.execute<Row>(sql`SELECT count(*)::int AS bills, coalesce(sum(taxable_value), 0) AS taxable, coalesce(sum(cgst + sgst + igst), 0) AS tax, coalesce(sum(cess), 0) AS cess, coalesce(sum(grand_total), 0) AS grand FROM sales.bill b WHERE ${which}`);
         const { rows: paid } = await tx.execute<Row>(sql`
           SELECT p.mode, sum(p.amount) AS amount, coalesce(sum(p.amount) FILTER (WHERE p.unverified), 0) AS unverified
           FROM sales.bill b JOIN sales.bill_payment p ON p.org_id = b.org_id AND p.bill_id = b.id WHERE ${which}
           GROUP BY 1 ORDER BY array_position(ARRAY['cash', 'upi', 'card', 'kadan'], p.mode)`);
-        const { rows: [back] } = await tx.execute<Row>(sql`SELECT count(*)::int AS notes, coalesce(sum(grand_total), 0) AS amount, coalesce(sum(taxable_value), 0) AS taxable, coalesce(sum(cgst + sgst), 0) AS tax, coalesce(sum(cess), 0) AS cess FROM sales.credit_note n WHERE n.org_id = ${ctx.orgId} AND ${inBranches(sql`n.branch_id`, ids)} AND n.note_date = ${day}`);
+        const { rows: [back] } = await tx.execute<Row>(sql`SELECT count(*)::int AS notes, coalesce(sum(grand_total), 0) AS amount, coalesce(sum(taxable_value), 0) AS taxable, coalesce(sum(cgst + sgst + igst), 0) AS tax, coalesce(sum(cess), 0) AS cess FROM sales.credit_note n WHERE n.org_id = ${ctx.orgId} AND ${inBranches(sql`n.branch_id`, ids)} AND n.note_date = ${day}`);
         totals = { bills: sum['bills'] as number, taxableValue: Number(sum['taxable']), tax: Number(sum['tax']), cess: Number(sum['cess']), grandTotal: Number(sum['grand']), byMode: paid.map((p) => ({ mode: p['mode'] as PayMode, amount: Number(p['amount']), unverified: Number(p['unverified']) })),
           returned: { notes: back['notes'] as number, amount: Number(back['amount']), taxableValue: Number(back['taxable']), tax: Number(back['tax']), cess: Number(back['cess']) } };
       }
@@ -141,7 +142,7 @@ export class SalesService {
       const shop = b['shop'] as Sale['shop'] & { test?: boolean };
       return {
         id, number: b['number'] as string, billDate: b['day'] as string, madeAt: at(b['made_at']), receivedAt: at(b['received_at']), counter: b['counter'] as string, branchId: b['branch_id'] as string, by: b['made_by_name'] as string | null, approvedBy: b['approved_by_name'] as string | null, docType: b['doc_type'] as Sale['docType'], test: shop.test === true,
-        taxableValue: Number(b['taxable_value']), cgst: Number(b['cgst']), sgst: Number(b['sgst']), cess: Number(b['cess']), roundOff: Number(b['round_off']), grandTotal: Number(b['grand_total']),
+        taxableValue: Number(b['taxable_value']), cgst: Number(b['cgst']), sgst: Number(b['sgst']), igst: Number(b['igst']), placeOfSupply: b['place_of_supply'] === null ? null : { stateCode: b['place_of_supply'] as string, state: stateName(b['place_of_supply'] as string) ?? '' }, cess: Number(b['cess']), roundOff: Number(b['round_off']), grandTotal: Number(b['grand_total']),
         shop: { name: shop.name, nameTa: shop.nameTa ?? null, address: shop.address, state: shop.state, stateCode: shop.stateCode, gstin: shop.gstin ?? null },
         recipient: b['recipient'] as Sale['recipient'],
         customer: await this.customerOf(tx, ctx, b['customer_id'] as string | null),

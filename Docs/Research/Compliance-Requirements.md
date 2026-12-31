@@ -94,6 +94,7 @@ Each rule below was read from the primary source named on 2026-12-29 unless stat
 12. Confirm the reading of section 10(1)(ca) for a buyer from another State who takes the goods along at the counter: with the address on the bill IGST, without it (below ₹50,000) CGST and SGST.
 13. Say whether a credit note to an unregistered buyer may go without name and address where the bill itself needed none; rule 53(1A)(f) names no least amount, so the counter asks for them each time (ADR-034).
 14. Confirm that the round-off of a bill may be given back in the same proportion as its goods, and that a shop under composition writes a credit note against its bill of supply in the same form (ADR-034).
+15. Say what a buyer with a GSTIN of another State is charged who takes the goods along at the counter: IGST, as section 10(1)(a) of the IGST Act reads (the way of the goods ends in the buyer's State), or CGST and SGST. The counter asks where the goods go and proposes the State of the GSTIN (ADR-036).
 
 ## 9. Unverified items carried forward
 

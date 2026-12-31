@@ -329,6 +329,7 @@ for (const lang of ['ta', 'en'] as const) {
       await expect(page.locator('header')).toBeInViewport();
       if (!process.env['CI']) await page.screenshot({ path: path.join(root, `dist/.playwright/pos-removed-${lang}.png`), fullPage: true });
       expect(await pastTheEdge(page)).toEqual([]);
+      cloud.retired = cloud.secret;
       cloud.known = true;
       Object.assign(cloud, { code: 'EFGH6789', id: '00000000-0000-4000-8000-000000000002', letter: 'K2', secret: 'another secret' });
       await page.locator('#code').fill('EFGH6789');

@@ -1,4 +1,4 @@
-import { isWords, type BillLine, type BillTotals, type Payment, type Recipient } from './bill';
+import { isWords, type BillLine, type BillTotals, type Payment, type Place, type Recipient } from './bill';
 
 /**
  * Goods that come back (ADR-034, AC-POS-006). The bill stays as it is; a credit note says what came back, for what bill,
@@ -27,6 +27,8 @@ export interface CreditNote extends CreditTotals {
   /** False: the goods cannot be sold again. */
   restock: boolean;
   recipient: Recipient | null;
+  /** The other State the bill's goods were supplied in; null: the shop's own. */
+  place: Place | null;
 }
 
 export type ReturnProblem = 'CUSTOMER' | 'BILL_GONE' | 'NOTHING' | 'QTY' | 'REASON' | 'RECIPIENT' | 'TOO_LATE';
@@ -38,7 +40,7 @@ export function returnedByLine(before: readonly ReturnedLine[]): Map<number, num
   return out;
 }
 
-const PARTS = ['taxablePaise', 'cgstPaise', 'sgstPaise', 'cessPaise'] as const;
+const PARTS = ['taxablePaise', 'cgstPaise', 'sgstPaise', 'igstPaise', 'cessPaise'] as const;
 
 /**
  * What is given back for some lines of a bill, after what came back before. Each amount is the line's own share up to now
@@ -57,8 +59,8 @@ export function creditOf(bill: Pick<BillTotals, 'lines' | 'grandPaise'>, before:
     const from = was.get(lineNo) ?? 0;
     if (!sold || !Number.isSafeInteger(qtyMilli) || qtyMilli <= 0 || from + qtyMilli > sold.qtyMilli) return 'QTY';
     const part = (amount: number) => share(amount, from + qtyMilli, sold.qtyMilli) - share(amount, from, sold.qtyMilli);
-    const [taxablePaise, cgstPaise, sgstPaise, cessPaise] = PARTS.map((k) => part(sold[k]));
-    lines.push({ ...sold, lineNo, qtyMilli, discountPaise: 0, taxablePaise, cgstPaise, sgstPaise, cessPaise, totalPaise: taxablePaise + cgstPaise + sgstPaise + cessPaise });
+    const [taxablePaise, cgstPaise, sgstPaise, igstPaise, cessPaise] = PARTS.map((k) => part(sold[k]));
+    lines.push({ ...sold, lineNo, qtyMilli, discountPaise: 0, taxablePaise, cgstPaise, sgstPaise, igstPaise, cessPaise, totalPaise: taxablePaise + cgstPaise + sgstPaise + igstPaise + cessPaise });
   }
   const sum = (key: (typeof PARTS)[number] | 'totalPaise') => lines.reduce((n, l) => n + l[key], 0);
   const total = sum('totalPaise');
@@ -67,7 +69,7 @@ export function creditOf(bill: Pick<BillTotals, 'lines' | 'grandPaise'>, before:
   const earlier = bill.lines.reduce((n, l, i) => n + PARTS.reduce((m, k) => m + share(l[k], was.get(i + 1) ?? 0, l.qtyMilli), 0), 0);
   const grandPaise = rounded(earlier + total) - rounded(earlier);
   if (grandPaise <= 0) return 'NOTHING';
-  return { lines, taxablePaise: sum('taxablePaise'), cgstPaise: sum('cgstPaise'), sgstPaise: sum('sgstPaise'), cessPaise: sum('cessPaise'), roundOffPaise: grandPaise - total, grandPaise };
+  return { lines, taxablePaise: sum('taxablePaise'), cgstPaise: sum('cgstPaise'), sgstPaise: sum('sgstPaise'), igstPaise: sum('igstPaise'), cessPaise: sum('cessPaise'), roundOffPaise: grandPaise - total, grandPaise };
 }
 
 /** The last day on which the tax of a bill can be taken back: 30 November after the end of its financial year (CGST Act, section 34(2)). */

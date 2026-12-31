@@ -7,7 +7,9 @@ import type { AddressInfo } from 'node:net';
 /** Stands in for the cloud on this machine: a shop with one counter, and whatever a test wants to go wrong. */
 export async function standIn() {
   const cloud = {
-    code: 'ABCD2345', secret: 'the-secret-of-this-counter', up: true, known: true, removed: false,
+    code: 'ABCD2345', secret: 'the-secret-of-this-counter',
+    /** The secret of a counter that was removed: it is never let in again, whoever joins after it. */
+    retired: '', up: true, known: true, removed: false,
     /** By how many milliseconds the cloud's clock is before the PC's; the PC's is the one that is wrong. */
     ahead: 0, discountPercent: 0, people: [] as CounterPerson[], lockMinutes: 10, shiftRequired: false, shifts: [] as Array<Record<string, unknown>>, credits: [] as Array<Record<string, unknown>>, receipts: [] as Array<Record<string, unknown>>, customers: new Map<string, CounterCustomer & { changed: number }>(),
     /** Entries on accounts, as the real cloud adds them up. */
@@ -43,7 +45,7 @@ export async function standIn() {
         return say(200, { terminalId: cloud.id, deviceToken: cloud.secret });
       }
       if (request.headers.authorization !== `Device ${cloud.secret}`) cloud.wrong.push(String(request.headers.authorization));
-      if (!cloud.known) return say(401, cloud.removed ? { code: 'COUNTER_REMOVED' } : {});
+      if (!cloud.known || (cloud.retired && request.headers.authorization === `Device ${cloud.retired}`)) return say(401, cloud.removed ? { code: 'COUNTER_REMOVED' } : {});
       if (url.pathname === '/api/v1/counter/messages') {
         const { messages } = sent as unknown as { messages: Array<{ key: string; body: { id: string; number: string; shop: { name: string }; by?: { name: string }; approvedBy?: { name: string }; customer?: { id: string; name: string }; payments?: Array<{ mode: string; amountPaise: number }> } }> };
         const known = (id: string) => [...cloud.shifts, ...cloud.credits, ...cloud.receipts].some((s) => s['id'] === id);

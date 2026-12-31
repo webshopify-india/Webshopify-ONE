@@ -1,8 +1,9 @@
+import { isGstin, stateName } from '@webshopify-one/tax';
 import type { CreditNote } from '@webshopify-one/pos/credit';
 import type { BillCustomer, KadanReceipt, NewCustomer } from '@webshopify-one/pos/kadan';
 import { expectedPaise, type ShiftReport } from '@webshopify-one/pos/shift';
 import { isCalendarDay } from '@webshopify-one/inventory';
-import { billNumber, financialYear, type BillLine, type BillTotals, type BillType, type Payment, type Recipient, type Shop } from '@webshopify-one/pos/bill';
+import { billNumber, financialYear, type BillLine, type BillTotals, type BillType, type Payment, type Place, type Recipient, type Shop } from '@webshopify-one/pos/bill';
 
 /** A bill as a counter sends it (`CounterStore.commit`). */
 export interface SentBill extends BillTotals {
@@ -13,6 +14,8 @@ export interface SentBill extends BillTotals {
   createdAt: string;
   payments: Payment[];
   recipient: Recipient | null;
+  /** The other State the goods go to. */
+  place?: Place | null;
   shop: Shop;
   /** Who made it, and who allowed more than the counter may give; by name and membership. */
   by?: unknown;
@@ -53,10 +56,14 @@ export const isUlid = (v: unknown): v is string => typeof v === 'string' && ULID
 
 const line = (l: unknown): l is BillLine =>
   object(l) && UUID.test(String(l['variantId'])) && text(l['name'], 500) && maybe(l['nameTa'], 500) && text(l['unit'], 20) && maybe(l['hsnCode'], 8) &&
+  // A counter of before IGST says nothing of it.
+  (l['igstPaise'] === undefined || whole(l['igstPaise'])) &&
   whole(l['qtyMilli'], 1) && ['pricePaise', 'discountPaise', 'taxablePaise', 'cgstPaise', 'sgstPaise', 'cessPaise', 'totalPaise'].every((k) => whole(l[k])) && (l['mrpPaise'] === null || whole(l['mrpPaise'])) && percent(l['ratePercent']) && percent(l['cessPercent']);
 const payment = (p: unknown): p is Payment => object(p) && ['cash', 'upi', 'card', 'kadan'].includes(String(p['mode'])) && whole(p['amountPaise'], 1) && (p['tenderedPaise'] === undefined || whole(p['tenderedPaise'], p['amountPaise'] as number));
 
-const isRecipient = (r: unknown): r is Recipient | null => r === null || (object(r) && ['name', 'address', 'state', 'stateCode'].every((k) => text(r[k], 200)));
+const isRecipient = (r: unknown): r is Recipient | null => r === null || (object(r) && ['name', 'address', 'state', 'stateCode'].every((k) => text(r[k], 200)) && (r['gstin'] === undefined || isGstin(String(r['gstin']))));
+const isPlace = (p: unknown) => p === undefined || p === null || (object(p) && stateName(String(p['stateCode'])) !== null);
+const igstOf = (x: { igstPaise?: number }) => x.igstPaise ?? 0;
 const isShop = (shop: unknown): shop is Shop => object(shop) && text(shop['name'], 300) && typeof shop['address'] === 'string' && text(JSON.stringify(shop), 4_000) && !/\\u0000|\\ud[89a-f]/i.test(JSON.stringify(shop));
 
 const isCustomer = (c: unknown): c is BillCustomer => object(c) && UUID.test(String(c['id'])) && text(c['name'], 160) && maybe(c['nameTa'], 160);
@@ -67,7 +74,7 @@ export function isBill(body: unknown): body is SentBill {
   const { lines, payments, recipient, shop } = body;
   return (
     ULID.test(String(body['id'])) && ['I', 'B', 'M', 'S'].includes(String(body['type'])) && text(body['number'], 16) && isCalendarDay(body['billDate']) && moment(body['createdAt']) &&
-    ['taxablePaise', 'cgstPaise', 'sgstPaise', 'cessPaise', 'grandPaise'].every((k) => whole(body[k])) && Number.isSafeInteger(body['roundOffPaise']) &&
+    ['taxablePaise', 'cgstPaise', 'sgstPaise', 'cessPaise', 'grandPaise'].every((k) => whole(body[k])) && (body['igstPaise'] === undefined || whole(body['igstPaise'])) && isPlace(body['place']) && Number.isSafeInteger(body['roundOffPaise']) &&
     Array.isArray(lines) && lines.length > 0 && lines.length <= 1_000 && lines.every(line) && Array.isArray(payments) && payments.length <= 20 && payments.every(payment) &&
     (body['customer'] === undefined ? payments.every((p) => p.mode !== 'kadan') : isCustomer(body['customer'])) &&
     isRecipient(recipient) && isShop(shop)
@@ -77,8 +84,11 @@ export function isBill(body: unknown): body is SentBill {
 /** Do its parts make the whole? A bill that does not was damaged on its way or by its disk. The database looks once more (migration 0017). */
 export function addsUp(b: SentBill): boolean {
   const sum = (key: 'taxablePaise' | 'cgstPaise' | 'sgstPaise' | 'cessPaise' | 'totalPaise') => b.lines.reduce((n, l) => n + l[key], 0);
+  const inter = (b.place ?? null) !== null;
   return (
-    b.lines.every((l) => l.taxablePaise + l.cgstPaise + l.sgstPaise + l.cessPaise === l.totalPaise && l.totalPaise === Math.round((l.qtyMilli * l.pricePaise) / 1000) - l.discountPaise) &&
+    // One tax or the other two, by where the goods go.
+    b.lines.every((l) => (inter ? l.cgstPaise === 0 && l.sgstPaise === 0 : igstOf(l) === 0)) && b.lines.reduce((n, l) => n + igstOf(l), 0) === igstOf(b) && (!inter || b.place?.stateCode !== b.shop.stateCode) &&
+    b.lines.every((l) => l.taxablePaise + l.cgstPaise + l.sgstPaise + igstOf(l) + l.cessPaise === l.totalPaise && l.totalPaise === Math.round((l.qtyMilli * l.pricePaise) / 1000) - l.discountPaise) &&
     (['taxablePaise', 'cgstPaise', 'sgstPaise', 'cessPaise'] as const).every((k) => sum(k) === b[k]) &&
     Math.abs(b.roundOffPaise) <= 50 && sum('totalPaise') + b.roundOffPaise === b.grandPaise && b.payments.reduce((n, p) => n + p.amountPaise, 0) === b.grandPaise
   );
@@ -113,7 +123,7 @@ export function isCredit(body: unknown): body is SentCredit {
   const { lines, against } = body;
   return (
     isUlid(body['id']) && body['type'] === 'C' && text(body['number'], 16) && isCalendarDay(body['billDate']) && moment(body['createdAt']) && object(against) && isUlid(against['id']) && ['cash', 'upi', 'card', 'kadan'].includes(String(body['mode'])) && text(body['reason'], 200) &&
-    typeof body['restock'] === 'boolean' && ['taxablePaise', 'cgstPaise', 'sgstPaise', 'cessPaise', 'grandPaise'].every((k) => whole(body[k])) && Number.isSafeInteger(body['roundOffPaise']) && isRecipient(body['recipient']) && isShop(body['shop']) &&
+    typeof body['restock'] === 'boolean' && ['taxablePaise', 'cgstPaise', 'sgstPaise', 'cessPaise', 'grandPaise'].every((k) => whole(body[k])) && (body['igstPaise'] === undefined || whole(body['igstPaise'])) && isPlace(body['place']) && Number.isSafeInteger(body['roundOffPaise']) && isRecipient(body['recipient']) && isShop(body['shop']) &&
     Array.isArray(lines) && lines.length > 0 && lines.length <= 1_000 && lines.every((l) => line(l) && whole((l as unknown as Record<string, unknown>)['lineNo'], 1))
   );
 }

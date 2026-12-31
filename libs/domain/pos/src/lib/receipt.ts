@@ -1,5 +1,6 @@
 import { posDictionaries, receiptDictionaries, translate, type Lang } from '@webshopify-one/i18n';
 import { type BillLine } from './bill';
+import { stateTaxName } from '@webshopify-one/tax';
 import type { ReceiptRow } from './receipt-row';
 import type { KeptBill, KeptCredit, KeptReceipt } from './store';
 
@@ -22,6 +23,8 @@ export function receiptRows(bill: KeptBill | KeptCredit | KeptReceipt, lang: Lan
   const shopName = (lang === 'ta' && shop.nameTa) || shop.name;
   const credit = bill.type === 'C' ? bill : null;
   const withTax = bill.type === 'I' || bill.type === 'M' || (bill.type === 'C' && bill.lines.some((l) => l.ratePercent > 0 || l.cessPercent > 0));
+  const inter = (bill.place ?? null) !== null;
+  const stateTax = stateTaxName(shop.stateCode);
   const day = (date: string) => date.split('-').reverse().join('-');
   const centre = (text: string, more: { bold?: boolean; big?: boolean } = {}): ReceiptRow => ({ kind: 'text', align: 'centre', text, ...more });
   const left = (text: string): ReceiptRow => ({ kind: 'text', text });
@@ -42,7 +45,10 @@ export function receiptRows(bill: KeptBill | KeptCredit | KeptReceipt, lang: Lan
   if (bill.recipient) {
     const r = bill.recipient;
     rows.push(left(`${t('to')} ${r.name}`), left(r.address), left(t('state', { state: r.state, code: r.stateCode })));
+    if (r.gstin) rows.push(left(`GSTIN: ${r.gstin}`));
   }
+  // Rule 46(n): named when it is another State.
+  if (bill.place) rows.push(left(t('place', { state: bill.place.state, code: bill.place.stateCode })));
 
   rows.push({ kind: 'rule' });
   for (const l of bill.lines) rows.push(...lineRows(l));
@@ -60,22 +66,22 @@ export function receiptRows(bill: KeptBill | KeptCredit | KeptReceipt, lang: Lan
     // Tax by rate, central and State apart, as rule 46(k) to (m) asks; goods without tax by their value (rule 49(g)).
     const byRate = new Map<string, BillLine[]>();
     for (const l of bill.lines) if (l.ratePercent > 0 || l.cessPercent > 0) byRate.set(`${l.ratePercent}|${l.cessPercent}`, [...(byRate.get(`${l.ratePercent}|${l.cessPercent}`) ?? []), l]);
-    const sum = (lines: BillLine[], key: 'taxablePaise' | 'cgstPaise' | 'sgstPaise' | 'cessPaise') => figure(lines.reduce((n, l) => n + l[key], 0));
+    const sum = (lines: BillLine[], key: 'taxablePaise' | 'cgstPaise' | 'sgstPaise' | 'igstPaise' | 'cessPaise') => figure(lines.reduce((n, l) => n + l[key], 0));
     const cess = bill.cessPaise > 0;
     const groups = [...byRate.values()].sort((a, b) => a[0].ratePercent - b[0].ratePercent || a[0].cessPercent - b[0].cessPercent);
     rows.push({
       kind: 'table',
-      head: [t('rate'), t('value'), 'CGST', 'SGST', ...(cess ? [t('cess')] : [])],
+      head: [t('rate'), t('value'), ...(inter ? ['IGST'] : ['CGST', stateTax]), ...(cess ? [t('cess')] : [])],
       rows: groups.map((g) => [
         percent(g[0].ratePercent), sum(g, 'taxablePaise'),
-        `${sum(g, 'cgstPaise')}`, `${sum(g, 'sgstPaise')}`, ...(cess ? [sum(g, 'cessPaise')] : []),
+        ...(inter ? [sum(g, 'igstPaise')] : [sum(g, 'cgstPaise'), sum(g, 'sgstPaise')]), ...(cess ? [sum(g, 'cessPaise')] : []),
       ]),
     });
-    for (const g of groups) rows.push(left(`${percent(g[0].ratePercent)} = CGST ${percent(g[0].ratePercent / 2)} + SGST ${percent(g[0].ratePercent / 2)}${g[0].cessPercent > 0 ? `; ${t('cess')} ${percent(g[0].cessPercent)}` : ''}`));
+    for (const g of groups) rows.push(left(`${inter ? `IGST ${percent(g[0].ratePercent)}` : `${percent(g[0].ratePercent)} = CGST ${percent(g[0].ratePercent / 2)} + ${stateTax} ${percent(g[0].ratePercent / 2)}`}${g[0].cessPercent > 0 ? `; ${t('cess')} ${percent(g[0].cessPercent)}` : ''}`));
     const free = bill.lines.filter((l) => l.ratePercent === 0 && l.cessPercent === 0);
     rows.push({ kind: 'pair', left: [t('taxable')], right: figure(bill.taxablePaise - free.reduce((n, l) => n + l.taxablePaise, 0)) });
     if (free.length > 0) rows.push({ kind: 'pair', left: [t('exempt')], right: sum(free, 'taxablePaise') });
-    rows.push({ kind: 'pair', left: ['CGST + SGST'], right: figure(bill.cgstPaise + bill.sgstPaise) });
+    rows.push({ kind: 'pair', left: [inter ? 'IGST' : `CGST + ${stateTax}`], right: figure(bill.cgstPaise + bill.sgstPaise + (bill.igstPaise ?? 0)) });
     if (cess) rows.push({ kind: 'pair', left: [t('cess')], right: figure(bill.cessPaise) });
   }
   rows.push({ kind: 'pair', left: [t('items', { count: bill.lines.length })], right: figure(bill.grandPaise - bill.roundOffPaise) });

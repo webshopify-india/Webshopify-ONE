@@ -2642,6 +2642,19 @@ for (const lang of LANGS) {
         await page.getByRole('link', { name: t('nav.dashboard'), exact: true }).first().click();
         await expect(page.getByTestId('kadan')).toHaveText('₹750.00');
 
+        // ---- a business of another State ----
+        const igst = { taxablePaise: 10_000, cgstPaise: 0, sgstPaise: 0, igstPaise: 500, cessPaise: 0 };
+        const away = bill(9, 1, { ...igst, place: { state: 'Kerala', stateCode: '32' }, recipient: { name: 'Kochi Traders', address: 'Kochi', state: 'Kerala', stateCode: '32', gstin: '32AAAFA1234A1ZN' } });
+        away.body.lines = away.body.lines.map((l) => ({ ...l, ...igst }));
+        expect(await json(await page.request.post('/api/v1/counter/messages', { ...device, data: { messages: [away] } }))).toMatchObject({ answers: [{ status: 'applied' }] });
+        const { bills: [found] } = await get<{ bills: Array<{ id: string }> }>(`/sales/bills?number=${encodeURIComponent(away.body.number)}`);
+        await page.goto(`/app/bills/${found.id}`);
+        await expect(page.getByTestId('buyer')).toContainText('GSTIN 32AAAFA1234A1ZN');
+        await expect(page.getByTestId('place')).toContainText('Kerala (32)');
+        await expect(page.getByTestId('sums')).toHaveText(/₹100\.00.*IGST\s*₹5\.00.*₹105\.00/);
+        await expect(page.getByTestId('sums')).not.toContainText('CGST');
+        await page.screenshot({ path: test.info().outputPath(`50d-igst-${lang}.png`), fullPage: true });
+
         // ---- its PC breaks down: a new one takes its place ----
         await page.getByRole('link', { name: t('nav.terminals'), exact: true }).click();
         // How much a counter may take off is the owner's to say.
@@ -2695,12 +2708,12 @@ for (const lang of LANGS) {
         await expect(brought).toContainText(t('bring.taken', { count: 1 }));
         await expect(brought).toContainText(t('bring.known', { count: 1 }));
         await expect(brought).toContainText(t('bring.unreadable', { count: 1 }));
-        await expect(rows).toHaveCount(3);
-        await expect(totals).toContainText('₹735.00');
+        await expect(rows).toHaveCount(4);
+        await expect(totals).toContainText('₹840.00');
         await page.screenshot({ path: test.info().outputPath(`52-bring-in-${lang}.png`), fullPage: true });
         await choose();
         await expect(brought).toContainText(t('bring.taken', { count: 0 }));
-        await expect(totals).toContainText('₹735.00');
+        await expect(totals).toContainText('₹840.00');
 
         // On a phone nothing runs past the side.
         await page.setViewportSize({ width: 390, height: 844 });

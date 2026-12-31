@@ -27,9 +27,9 @@ describe('what is given back', () => {
     for (let i = 0; i < 2_000; i++) {
       const plain: BillLineInput[] = bill(random, 1 + n(4)).lines.map((l) => ({ ...l, cessPercent: random() < 0.2 ? 12 : 0 }));
       const offs = plain.map((): Off | null => (random() < 0.3 ? { percent: 1 + n(3_000) } : null));
-      const sold = billTotals(discounted(plain, offs, random() < 0.3 ? { percent: 1 + n(1_000) } : null), random() < 0.7);
+      const sold = billTotals(discounted(plain, offs, random() < 0.3 ? { percent: 1 + n(1_000) } : null), random() < 0.7, i % 3 === 0);
       const before: ReturnedLine[] = [];
-      const sums = { taxablePaise: 0, cgstPaise: 0, sgstPaise: 0, cessPaise: 0, roundOffPaise: 0, grandPaise: 0 };
+      const sums = { taxablePaise: 0, cgstPaise: 0, sgstPaise: 0, igstPaise: 0, cessPaise: 0, roundOffPaise: 0, grandPaise: 0 };
       for (let guard = 0; guard < 200; guard++) {
         const left = sold.lines.map((l, k) => ({ lineNo: k + 1, qtyMilli: l.qtyMilli - before.filter((b) => b.lineNo === k + 1).reduce((m, b) => m + b.qtyMilli, 0) })).filter((l) => l.qtyMilli > 0);
         if (left.length === 0) break;
@@ -40,8 +40,8 @@ describe('what is given back', () => {
           expect(c).toBe('NOTHING');
           continue;
         }
-        for (const l of c.lines) expect([l.taxablePaise, l.cgstPaise, l.sgstPaise, l.cessPaise].every((p) => p >= 0) && l.cgstPaise === l.sgstPaise && l.taxablePaise + l.cgstPaise + l.sgstPaise + l.cessPaise === l.totalPaise).toBe(true);
-        expect(c.taxablePaise + c.cgstPaise + c.sgstPaise + c.cessPaise + c.roundOffPaise).toBe(c.grandPaise);
+        for (const l of c.lines) expect([l.taxablePaise, l.cgstPaise, l.sgstPaise, l.igstPaise, l.cessPaise].every((p) => p >= 0) && l.cgstPaise === l.sgstPaise && l.taxablePaise + l.cgstPaise + l.sgstPaise + l.igstPaise + l.cessPaise === l.totalPaise).toBe(true);
+        expect(c.taxablePaise + c.cgstPaise + c.sgstPaise + c.igstPaise + c.cessPaise + c.roundOffPaise).toBe(c.grandPaise);
         expect(Math.abs(c.roundOffPaise)).toBeLessThanOrEqual(100);
         for (const k of Object.keys(sums) as Array<keyof typeof sums>) sums[k] += c[k];
         before.push(...wanted);
@@ -49,7 +49,7 @@ describe('what is given back', () => {
         expect(sums.grandPaise).toBeLessThanOrEqual(sold.grandPaise);
       }
       const all = before.length > 0 && sold.lines.every((l, k) => before.filter((b) => b.lineNo === k + 1).reduce((m, b) => m + b.qtyMilli, 0) === l.qtyMilli);
-      if (all) expect(sums).toEqual({ taxablePaise: sold.taxablePaise, cgstPaise: sold.cgstPaise, sgstPaise: sold.sgstPaise, cessPaise: sold.cessPaise, roundOffPaise: sold.roundOffPaise, grandPaise: sold.grandPaise });
+      if (all) expect(sums).toEqual({ taxablePaise: sold.taxablePaise, cgstPaise: sold.cgstPaise, sgstPaise: sold.sgstPaise, igstPaise: sold.igstPaise, cessPaise: sold.cessPaise, roundOffPaise: sold.roundOffPaise, grandPaise: sold.grandPaise });
     }
   });
 
@@ -130,6 +130,21 @@ describe('goods that come back to a counter', () => {
     store.receiptPrinted(note.id);
     expect(text(note.id)).toContain('COPY');
     expect(store.credit(note.id)?.printed).toBe(1);
+    store.close();
+  });
+
+  it('from another State give back IGST, and the bill is whole again when the store is opened anew', () => {
+    let store = open();
+    const lines = [{ ...lineOf(product(2), 3_000), pricePaise: 11_800, mrpPaise: null, ratePercent: 18 }];
+    const [kerala, recipient] = [{ state: 'Kerala', stateCode: '32' }, { name: 'Kochi Traders', address: 'Kochi', state: 'Kerala', stateCode: '32', gstin: '32AAAFA1234A1ZN' }];
+    const saved = store.commit({ type: 'I', billDate: DAY, lines, payments: [{ mode: 'cash', amountPaise: 35_400 }], recipient, place: kerala });
+    expect(saved).toMatchObject({ taxablePaise: 30_000, cgstPaise: 0, igstPaise: 5_400, place: kerala });
+    store.close();
+    store = open();
+    expect(store.bill(saved.id)).toMatchObject({ igstPaise: 5_400, cgstPaise: 0, place: kerala, recipient, lines: [{ igstPaise: 5_400, cgstPaise: 0, sgstPaise: 0 }] });
+    expect(store.waiting()[0].body).toMatchObject({ igstPaise: 5_400, place: kerala });
+    expect(store.takeBack(back(saved.id, [{ lineNo: 1, qtyMilli: 1_000 }], { recipient }), DAY)).toMatchObject({ taxablePaise: 10_000, igstPaise: 1_800, cgstPaise: 0, grandPaise: 11_800, place: kerala });
+    expect(store.faults()).toEqual([]);
     store.close();
   });
 

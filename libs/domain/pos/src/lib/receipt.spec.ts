@@ -12,7 +12,7 @@ function kept(over: Partial<KeptBill> = {}, items = [2, 13, 5], shop = shopOf())
   const lines = items.map((i, n) => taxAsked(shop.taxMode, lineOf(product(i), product(i).unit === 'KG' ? 1250 : 1000 * (n + 1))));
   const totals = billTotals(lines, true);
   return {
-    id: 'X', number: 'INR2/27/000417', type: billTypeFor(shop.taxMode, lines), billDate: '2026-12-31', createdAt: '2026-12-31T13:35:00.000Z', recipient: null,
+    id: 'X', number: 'INR2/27/000417', type: billTypeFor(shop.taxMode, lines), billDate: '2026-12-31', createdAt: '2026-12-31T13:35:00.000Z', recipient: null, place: null, customer: null,
     payments: [{ mode: 'cash', amountPaise: totals.grandPaise, tenderedPaise: totals.grandPaise + 5000 }], shop, printed: 0, ...totals, ...over,
   };
 }
@@ -64,6 +64,19 @@ describe('what a receipt says', () => {
     const lines = [{ ...lineOf(product(13), 1000), discountPaise: 447, cessPercent: 12 }];
     const text = all(read(kept({ ...billTotals(lines, true), recipient: { name: 'K. Buyer', address: '2, Other Street', state: 'Tamil Nadu', stateCode: '33' } })));
     for (const part of ['Buyer: K. Buyer', '2, Other Street', 'State: Tamil Nadu (33)', '134.47', 'Discount -4.47', '+ Cess 12%']) expect(text).toContain(part);
+  });
+
+  it('names a registered buyer, the State the goods go to, and IGST alone; and UTGST in a Union territory', () => {
+    const lines = [{ ...lineOf(product(2), 1000), pricePaise: 11_800, mrpPaise: null, ratePercent: 18 }];
+    const firm = { name: 'Kochi Traders', address: '1, Market Road, Kochi', state: 'Kerala', stateCode: '32', gstin: '32AAAFA1234A1ZN' };
+    for (const paper of [58, 80] as const) {
+      const text = all(read(kept({ ...billTotals(lines, true, true), recipient: firm, place: { state: 'Kerala', stateCode: '32' } }), paper));
+      for (const part of ['Buyer: Kochi Traders', 'GSTIN: 32AAAFA1234A1ZN', 'Place of supply: Kerala (32)', '18% 100.00 18.00', 'IGST 18%', 'IGST 18.00', 'HSN 1006']) expect(text, `${paper} ${part}`).toContain(part);
+      expect(text).not.toMatch(/CGST|SGST/);
+    }
+    const ladakh = all(read(kept({}, [2], shopOf({ state: 'Ladakh', stateCode: '38' }))));
+    expect(ladakh).toMatch(/CGST UTGST.*CGST 9% \+ UTGST 9%.*CGST \+ UTGST/);
+    expect(ladakh).not.toContain('SGST 9%');
   });
 
   it('says the same in Tamil, with the item in Tamil and the document named as the rules do', () => {

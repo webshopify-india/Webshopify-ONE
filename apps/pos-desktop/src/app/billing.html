@@ -31,7 +31,7 @@
       <label for="field">{{ ask() }} @if (!special() && !paying()) { <kbd>F1</kbd> }</label>
       <input #field id="field" class="ws-input" autocomplete="off" spellcheck="false" [attr.inputmode]="asking() || paying() ? 'decimal' : null" [placeholder]="special() || paying() ? '' : t('find')" [value]="typed()" (input)="type(field.value)"
         [attr.aria-controls]="found().length ? 'found' : null" [attr.aria-activedescendant]="found().length ? 'found-' + foundAt() : null" />
-      @if (naming(); as n) { <p class="hint" data-testid="buyer-hint">{{ t(n.name === null && buyer() ? 'buyer.remove' : 'buyer.other') }} <kbd>Esc</kbd></p> }
+      @if (naming(); as n) { <p class="hint" data-testid="buyer-hint">@if (n.step === 'state') { <strong>{{ stateTyped() ? stateTyped()!.name + ' (' + stateTyped()!.code + ')' : '—' }}</strong> {{ t(n.gstin ? 'buyer.goesHint' : 'buyer.stateHint') }} } @else { {{ t(n.step === 'who' && buyer() ? 'buyer.remove' : n.step === 'who' && taxMode() !== 'unregistered' ? 'buyer.whoHint' : 'buyer.hint') }} } <kbd>Esc</kbd></p> }
       @if (cutting()) { <p class="hint" data-testid="off-hint">{{ t('off.hint', { percent: discountPercent() }) }} <kbd>Esc</kbd></p> }
       @if (aside(); as all) {
         <ul class="found" role="listbox" [attr.aria-label]="t('held.choose')">
@@ -116,13 +116,13 @@
     <dl class="totals" data-testid="totals">
       @if (offPaise() > 0) { <div data-testid="off-all"><dt>{{ t('off.all') }}@if (whole(); as w) { ({{ offText(w) }}) }</dt><dd class="num">−{{ inr(offPaise()) }}</dd></div> }
       <div><dt>{{ t('taxable') }}</dt><dd class="num">{{ inr(totals().taxablePaise) }}</dd></div>
-      <div><dt>{{ t('tax') }}</dt><dd class="num">{{ inr(totals().cgstPaise + totals().sgstPaise) }}</dd></div>
+      <div data-testid="tax"><dt>{{ taxName() }}</dt><dd class="num">{{ inr(totals().cgstPaise + totals().sgstPaise + totals().igstPaise) }}</dd></div>
       <div><dt>{{ t('roundOff') }}</dt><dd class="num">{{ inr(totals().roundOffPaise) }}</dd></div>
       <div class="grand"><dt>{{ t('total') }}</dt><dd class="num" data-testid="total">{{ inr(totals().grandPaise) }}</dd></div>
     </dl>
 
     @if (buyer(); as b) {
-      <p class="buyer" data-testid="buyer"><span>{{ t('buyer') }}</span> <strong>{{ b.name }}</strong> {{ b.address }}, {{ state() }}</p>
+      <p class="buyer" data-testid="buyer"><span>{{ t('buyer') }}</span> <strong>{{ b.name }}</strong> {{ b.address }}, {{ b.stateCode ? stateName(b.stateCode) : state() }}@if (b.gstin) { <span class="num">GSTIN {{ b.gstin }}</span> }</p>
     }
 
     @if (!lines().length) {

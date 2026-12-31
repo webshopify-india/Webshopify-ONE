@@ -28,6 +28,14 @@ export interface Recipient {
   address: string;
   state: string;
   stateCode: string;
+  /** A buyer registered under GST (rules 46(d) and 49(d)). */
+  gstin?: string;
+}
+
+/** Where goods are supplied, when that is another State than the shop's (IGST Act, sections 7 and 10). */
+export interface Place {
+  state: string;
+  stateCode: string;
 }
 
 export interface BillLineInput {
@@ -49,8 +57,10 @@ export interface BillLineInput {
 
 export interface BillLine extends BillLineInput {
   taxablePaise: number;
+  /** CGST and SGST within the State, IGST to another one; never both. */
   cgstPaise: number;
   sgstPaise: number;
+  igstPaise: number;
   cessPaise: number;
   totalPaise: number;
 }
@@ -64,13 +74,15 @@ export interface Payment {
   unverified?: boolean;
 }
 
-export type BillProblem = 'NO_LINES' | 'QTY' | 'PRICE' | 'DISCOUNT' | 'ABOVE_MRP' | 'PAYMENT' | 'PAYMENT_TOTAL' | 'DATE' | 'TAX' | 'RECIPIENT' | 'OTHER_STATE';
+export type BillProblem = 'NO_LINES' | 'QTY' | 'PRICE' | 'DISCOUNT' | 'ABOVE_MRP' | 'PAYMENT' | 'PAYMENT_TOTAL' | 'DATE' | 'TAX' | 'RECIPIENT' | 'OTHER_STATE' | 'GSTIN' | 'HSN';
 
 export interface BillTotals {
   lines: BillLine[];
   taxablePaise: number;
+  /** CGST and SGST within the State, IGST to another one; never both. */
   cgstPaise: number;
   sgstPaise: number;
+  igstPaise: number;
   cessPaise: number;
   roundOffPaise: number;
   grandPaise: number;
@@ -82,20 +94,21 @@ const whole = (n: number) => Number.isSafeInteger(n);
  * One line from its tax-inclusive price. CGST and SGST are equal to the paisa, as an invoice shows them, and the taxable
  * value is what is left, so that the parts always add up to what the buyer pays.
  */
-export function priceBillLine(line: BillLineInput): BillLine {
+export function priceBillLine(line: BillLineInput, interState = false): BillLine {
   const totalPaise = Math.round((line.qtyMilli * line.pricePaise) / 1000) - line.discountPaise;
   const base = (totalPaise * 100) / (100 + line.ratePercent + line.cessPercent);
-  const half = Math.round((base * line.ratePercent) / 200);
+  const igstPaise = interState ? Math.round((base * line.ratePercent) / 100) : 0;
+  const half = interState ? 0 : Math.round((base * line.ratePercent) / 200);
   const cessPaise = Math.round((base * line.cessPercent) / 100);
-  return { ...line, taxablePaise: totalPaise - 2 * half - cessPaise, cgstPaise: half, sgstPaise: half, cessPaise, totalPaise };
+  return { ...line, taxablePaise: totalPaise - 2 * half - igstPaise - cessPaise, cgstPaise: half, sgstPaise: half, igstPaise, cessPaise, totalPaise };
 }
 
-export function billTotals(inputs: readonly BillLineInput[], roundToRupee: boolean): BillTotals {
-  const lines = inputs.map(priceBillLine);
-  const sum = (key: 'taxablePaise' | 'cgstPaise' | 'sgstPaise' | 'cessPaise' | 'totalPaise') => lines.reduce((n, l) => n + l[key], 0);
+export function billTotals(inputs: readonly BillLineInput[], roundToRupee: boolean, interState = false): BillTotals {
+  const lines = inputs.map((l) => priceBillLine(l, interState));
+  const sum = (key: 'taxablePaise' | 'cgstPaise' | 'sgstPaise' | 'igstPaise' | 'cessPaise' | 'totalPaise') => lines.reduce((n, l) => n + l[key], 0);
   const total = sum('totalPaise');
   const grandPaise = roundToRupee ? Math.round(total / 100) * 100 : total;
-  return { lines, taxablePaise: sum('taxablePaise'), cgstPaise: sum('cgstPaise'), sgstPaise: sum('sgstPaise'), cessPaise: sum('cessPaise'), roundOffPaise: grandPaise - total, grandPaise };
+  return { lines, taxablePaise: sum('taxablePaise'), cgstPaise: sum('cgstPaise'), sgstPaise: sum('sgstPaise'), igstPaise: sum('igstPaise'), cessPaise: sum('cessPaise'), roundOffPaise: grandPaise - total, grandPaise };
 }
 
 // ---- discounts: given with the sale and shown on the bill, so they lower its value (CGST Act, section 15(3)(a)) ----
@@ -158,15 +171,25 @@ export const oneLine = (text: string) => text.normalize('NFC').replace(/[\p{Cc}\
 /** Can this be a name or an address? It has a letter in it: a barcode scanned into the field has none. */
 export const isWords = (text: string) => /\p{L}/u.test(text) && text.length <= 200;
 
+/** Has it the form of a GSTIN? */
+const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+
 /**
- * What the kind of document forbids or asks for. A buyer without registration whose State is on the bill is supplied in
- * that State (IGST Act, section 10(1)(ca)): in another one the tax would be IGST, which this counter does not work out.
+ * What the kind of document forbids or asks for. `place` is there when the goods go to another State:
+ *  - a buyer without registration is supplied in the State of the address on the bill (IGST Act, section 10(1)(ca));
+ *  - a registered one where the goods' way ends, whoever carries them (section 10(1)(a));
+ *  - only a regular taxpayer may supply another State (CGST Act, sections 10(2)(c) and 24(i)).
  */
-export function documentProblems(type: BillType, lines: readonly BillLineInput[], recipient: Recipient | null, stateCode: string): BillProblem[] {
+export function documentProblems(type: BillType, lines: readonly BillLineInput[], recipient: Recipient | null, shop: Pick<Shop, 'stateCode' | 'taxMode'>, place: Place | null = null): BillProblem[] {
   const out: BillProblem[] = [];
+  const registered = recipient?.gstin !== undefined;
   if ((type === 'B' || type === 'S') && lines.some(taxed)) out.push('TAX');
-  if (recipient && recipient.stateCode !== stateCode) out.push('OTHER_STATE');
-  if (needsRecipient(lines) && !(recipient && [recipient.name, recipient.address, recipient.state, recipient.stateCode].every((s) => s.trim()))) out.push('RECIPIENT');
+  if (place && (place.stateCode === shop.stateCode || shop.taxMode !== 'regular' || !recipient)) out.push('OTHER_STATE');
+  else if (recipient && !registered && recipient.stateCode !== (place?.stateCode ?? shop.stateCode)) out.push('OTHER_STATE');
+  if (registered && !(GSTIN.test(recipient.gstin ?? '') && recipient.gstin?.slice(0, 2) === recipient.stateCode)) out.push('GSTIN');
+  // A business claims its credit by HSN: the code may be left out for buyers without registration only (Notification 78/2020).
+  if (registered && shop.taxMode === 'regular' && lines.some((l) => taxed(l) && !/^\d{4,8}$/.test(l.hsnCode ?? ''))) out.push('HSN');
+  if ((registered || needsRecipient(lines)) && !(recipient && [recipient.name, recipient.address, recipient.state, recipient.stateCode].every((s) => s.trim()))) out.push('RECIPIENT');
   return out;
 }
 

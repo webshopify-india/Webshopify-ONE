@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@ang
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import type { Sale } from '@webshopify-one/contracts';
 import { formatInr } from '@webshopify-one/i18n';
+import { stateTaxName } from '@webshopify-one/tax';
 import { ApiError, ApiService } from '../../core/api.service';
 import { BranchLineComponent } from '../../core/branch-line.component';
 import { CreditsComponent } from './credits.component';
@@ -28,7 +29,8 @@ import { I18nService } from '../../core/i18n.service';
         <section class="ws-grid">
           <article class="ws-card"><h2 class="who">{{ t('bills.seller') }}</h2><strong>{{ i18n.lang() === 'ta' && b.shop.nameTa ? b.shop.nameTa : b.shop.name }}</strong><div>{{ b.shop.address }}</div><div>{{ b.shop.state }} ({{ b.shop.stateCode }})</div>@if (b.shop.gstin) { <div class="num">GSTIN {{ b.shop.gstin }}</div> }</article>
           @if (b.customer; as c) { <article class="ws-card" data-testid="customer"><h2 class="who">{{ t('bills.account') }}</h2><a [routerLink]="['/app/customers', c.id]"><strong>{{ i18n.lang() === 'ta' && c.nameTa ? c.nameTa : c.name }}</strong></a></article> }
-          @if (b.recipient; as r) { <article class="ws-card" data-testid="buyer"><h2 class="who">{{ t('bills.buyer') }}</h2><strong>{{ r.name }}</strong><div>{{ r.address }}</div><div>{{ r.state }} ({{ r.stateCode }})</div></article> }
+          @if (b.recipient; as r) { <article class="ws-card" data-testid="buyer"><h2 class="who">{{ t('bills.buyer') }}</h2><strong>{{ r.name }}</strong><div>{{ r.address }}</div><div>{{ r.state }} ({{ r.stateCode }})</div>@if (r.gstin) { <div class="num">GSTIN {{ r.gstin }}</div> }</article> }
+          @if (b.placeOfSupply; as p) { <article class="ws-card" data-testid="place"><h2 class="who">{{ t('bills.place') }}</h2><strong>{{ p.state }} ({{ p.stateCode }})</strong></article> }
         </section>
 
         <div class="ws-table-wrap">
@@ -62,7 +64,8 @@ import { I18nService } from '../../core/i18n.service';
 
         <dl class="totals" data-testid="sums">
           <div><dt>{{ t('bills.taxable') }}</dt><dd class="num">{{ inr(b.taxableValue) }}</dd></div>
-          @if (b.cgst > 0) { <div><dt>CGST</dt><dd class="num">{{ inr(b.cgst) }}</dd></div> <div><dt>SGST</dt><dd class="num">{{ inr(b.sgst) }}</dd></div> }
+          @if (b.cgst > 0) { <div><dt>CGST</dt><dd class="num">{{ inr(b.cgst) }}</dd></div> <div><dt>{{ stateTax(b.shop.stateCode) }}</dt><dd class="num">{{ inr(b.sgst) }}</dd></div> }
+          @if (b.igst > 0) { <div><dt>IGST</dt><dd class="num">{{ inr(b.igst) }}</dd></div> }
           @if (b.cess > 0) { <div><dt>{{ t('purchases.cess') }}</dt><dd class="num">{{ inr(b.cess) }}</dd></div> }
           @if (b.roundOff !== 0) { <div><dt>{{ t('purchases.roundOff') }}</dt><dd class="num">{{ inr(b.roundOff) }}</dd></div> }
           <div class="totals__grand"><dt>{{ t('bills.amount') }}</dt><dd class="num">{{ inr(b.grandTotal) }}</dd></div>
@@ -96,6 +99,7 @@ export class BillPage implements OnInit {
 
   protected t = (key: string, params?: Record<string, string | number>) => this.i18n.t(key, params);
   protected inr = (amount: number) => formatInr(amount);
+  protected stateTax = stateTaxName;
   /** The counter's own word for a unit; a unit the shop added has only its code. */
   protected unit(code: string): string {
     const word = this.t(`bills.unit.${code}`);

@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnInit, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
-import { billTotals, discounted, isWords, needsRecipient, oneLine, tooMuchOff, type Off, type BillLineInput, type Payment } from '@webshopify-one/pos/bill';
+import { billTotals, discounted, isWords, needsRecipient, oneLine, tooMuchOff, type Off, type BillLineInput, type Payment, type TaxMode } from '@webshopify-one/pos/bill';
+import { gstinFits, isGstin, stateName, stateTaxName, states } from '@webshopify-one/tax';
 import { formatInr, isLang, posDictionaries, translate, type Lang } from '@webshopify-one/i18n';
 import type { ClockFault } from '../../counter/clock';
 import type { AccountState, Buyer, CounterBridge, CounterState, Held, Item, Line, Person } from '../../counter/contract';
@@ -61,8 +62,20 @@ export class BillingScreen implements OnInit {
   protected readonly asking = signal<{ item: Item; line: number | null } | null>(null);
   protected readonly paying = signal<Mode | null>(null);
   protected readonly buyer = signal<Buyer | null>(null);
-  /** The buyer's name is being asked, or, with the name known, the address. `then` is the payment that waits for it. */
-  protected readonly naming = signal<{ name: string | null; then: Mode | null } | null>(null);
+  /**
+   * What is being asked of the buyer: name or GSTIN, the name behind a GSTIN, the address, the State. What is known so far
+   * goes along; `then` is the payment that waits for it.
+   */
+  protected readonly naming = signal<{ step: 'who' | 'name' | 'address' | 'state'; gstin: string | null; name: string; address: string; then: Mode | null } | null>(null);
+  protected readonly stateCode = signal('');
+  protected readonly taxMode = signal<TaxMode>('regular');
+  /** A GSTIN whose last sign does not fit the others: taken when it is typed again. */
+  private doubted = '';
+  /** The State that is typed, by code or by the start of its name. */
+  protected readonly stateTyped = computed(() => (this.naming()?.step === 'state' ? stateOf(this.typed()) : null));
+  /** Goods to another State: the tax is IGST. */
+  protected readonly interState = computed(() => !!this.buyer()?.stateCode && this.buyer()?.stateCode !== this.stateCode());
+  protected readonly taxName = computed(() => (this.interState() ? 'IGST' : `CGST + ${stateTaxName(this.stateCode())}`));
   protected readonly state = signal('');
   /** A discount is being asked: for the line at that place, or for the whole bill. */
   protected readonly cutting = signal<{ line: number | null } | null>(null);
@@ -112,7 +125,7 @@ export class BillingScreen implements OnInit {
   /** Told when the question for a quantity is answered or dropped: scans behind it wait. */
   private answered: (() => void) | null = null;
 
-  protected readonly totals = computed(() => billTotals(discounted(this.lines().map(lineOf), this.offs(), this.whole()), this.roundToRupee()));
+  protected readonly totals = computed(() => billTotals(discounted(this.lines().map(lineOf), this.offs(), this.whole()), this.roundToRupee(), this.interState()));
   protected readonly offPaise = computed(() => this.totals().lines.reduce((n, l) => n + l.discountPaise, 0));
   protected readonly duePaise = computed(() => this.totals().grandPaise - this.payments().reduce((n, p) => n + p.amountPaise, 0));
   /** What goes back to the buyer for the cash typed; null while there is none to give. */
@@ -124,7 +137,7 @@ export class BillingScreen implements OnInit {
     const asking = this.asking();
     if (asking) return this.t('qty.ask', { unit: this.unit(asking.item), name: this.nameOf(asking.item) });
     const naming = this.naming();
-    if (naming) return naming.name === null ? this.t('buyer.name') : this.t('buyer.address', { state: this.state() });
+    if (naming) return this.t(naming.step === 'who' ? (this.taxMode() === 'unregistered' ? 'buyer.name' : 'buyer.who') : naming.step === 'state' ? (naming.gstin ? 'buyer.goes' : 'buyer.state') : `buyer.${naming.step}`);
     const cutting = this.cutting();
     if (cutting) return cutting.line === null ? this.t('off.askWhole') : this.t('off.ask', { name: this.nameOf(this.lines()[cutting.line].item) });
     if (this.aside()) return this.t('held.choose');
@@ -169,6 +182,8 @@ export class BillingScreen implements OnInit {
     this.waiting.set(s.waiting);
     this.printer.set(s.printer);
     this.state.set(s.state);
+    this.stateCode.set(s.stateCode);
+    this.taxMode.set(s.taxMode);
     this.account.set(s.account);
     this.clock.set(s.clock);
     this.discountPercent.set(s.discountPercent);
@@ -254,6 +269,7 @@ export class BillingScreen implements OnInit {
 
   protected t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, this.lang(), key, params);
   protected when = indianTime;
+  protected stateName = stateName;
   protected inr = (paise: number) => formatInr(paise / 100);
   protected nameOf(item: Item): string {
     return this.lang() === 'ta' && item.nameTa ? item.nameTa : item.name;
@@ -499,33 +515,71 @@ export class BillingScreen implements OnInit {
     if (this.lines().length === 0 || this.special()) return;
     this.found.set([]);
     this.notice.set(then ? { kind: 'info', text: this.t('problem.RECIPIENT') } : null);
-    this.naming.set({ name: null, then });
-    this.fill(this.buyer()?.name ?? '');
+    const b = this.buyer();
+    this.doubted = '';
+    this.naming.set({ step: 'who', gstin: null, name: b?.name ?? '', address: b?.address ?? '', then });
+    this.fill(b?.gstin ?? b?.name ?? '');
     this.field()?.nativeElement.select();
   }
 
-  /** The name, then the address; an emptied name takes the buyer off the bill. */
+  /** One thing after the other; an emptied first answer takes the buyer off the bill. */
   private answerBuyer(typed: string): void {
     const naming = this.naming();
     if (!naming) return;
     const value = oneLine(typed);
-    if (naming.name === null && value === '' && this.buyer()) {
-      this.buyer.set(null);
-      this.back();
-      return this.keep();
+    const next = (now: NonNullable<ReturnType<typeof this.naming>>, text: string) => {
+      this.notice.set(null);
+      this.naming.set(now);
+      this.fill(text);
+      this.field()?.nativeElement.select();
+    };
+    const wrong = (key: string) => this.notice.set({ kind: 'error', text: this.t(key) });
+    switch (naming.step) {
+      case 'who': {
+        if (value === '' && this.buyer()) {
+          this.buyer.set(null);
+          this.back();
+          return this.keep();
+        }
+        const code = value.toUpperCase().replace(/\s/g, '');
+        // Two figures, letters and figures, and nothing else: that was meant as a GSTIN.
+        if (this.taxMode() !== 'unregistered' && /^\d{2}[A-Z][A-Z0-9]{5,}$/.test(code)) {
+          if (!isGstin(code)) return wrong('buyer.gstinWrong');
+          if (!gstinFits(code) && this.doubted !== code) {
+            this.doubted = code;
+            return wrong('buyer.gstinDoubt');
+          }
+          return next({ ...naming, step: 'name', gstin: code }, naming.name);
+        }
+        if (!isWords(value)) return wrong('buyer.wrong');
+        return next({ ...naming, step: 'address', name: value }, naming.address);
+      }
+      case 'name':
+        if (!isWords(value)) return wrong('buyer.wrong');
+        return next({ ...naming, step: 'address', name: value }, naming.address);
+      case 'address': {
+        if (!isWords(value)) return wrong('buyer.wrong');
+        const known = { ...naming, address: value };
+        // Only a regular taxpayer may supply another State: for others there is nothing to ask.
+        if (this.taxMode() !== 'regular') return this.named(known, null);
+        const code = (naming.gstin === (this.buyer()?.gstin ?? null) ? this.buyer()?.stateCode : null) ?? naming.gstin?.slice(0, 2) ?? this.stateCode();
+        return next({ ...known, step: 'state' }, stateName(code) ?? '');
+      }
+      case 'state': {
+        const found = stateOf(value);
+        if (!found) return wrong('buyer.stateWrong');
+        return this.named(naming, found.code === this.stateCode() ? null : found.code);
+      }
     }
-    if (!isWords(value)) return this.notice.set({ kind: 'error', text: this.t('buyer.wrong') });
+  }
+
+  private named({ gstin, name, address, then }: NonNullable<ReturnType<typeof this.naming>>, stateCode: string | null): void {
     this.notice.set(null);
-    if (naming.name === null) {
-      this.naming.set({ ...naming, name: value });
-      this.fill(this.buyer()?.address ?? '');
-      return this.field()?.nativeElement.select();
-    }
-    this.buyer.set({ name: naming.name, address: value });
+    this.buyer.set({ name, address, ...(gstin ? { gstin } : {}), ...(stateCode ? { stateCode } : {}) });
     this.naming.set(null);
     this.clearField();
     this.keep();
-    if (naming.then) this.startPaying(naming.then);
+    if (then) this.startPaying(then);
   }
 
   // ---- discounts ----
@@ -654,6 +708,9 @@ export class BillingScreen implements OnInit {
     if (stands === 'DISCOUNT_LIMIT') return this.refuseOrAsk(this.offs(), this.whole());
     if (stands === 'NO_SHIFT') return this.openSetup('shift');
     if (stands) return this.notice.set({ kind: 'error', text: this.t(`problem.${stands}`, { percent: this.discountPercent() }) });
+    // A registered buyer claims the tax back by the HSN code of each item.
+    const without = this.buyer()?.gstin && this.taxMode() === 'regular' ? this.lines().find((l) => (l.item.ratePercent > 0 || l.item.cessPercent > 0) && !/^\d{4,8}$/.test(l.item.hsnCode ?? '')) : undefined;
+    if (without) return this.notice.set({ kind: 'error', text: this.t('problem.HSN', { name: this.nameOf(without.item) }) });
     // The law asks who buys before the money is taken, not after.
     if (!this.buyer() && needsRecipient(this.totals().lines)) return this.askBuyer(mode);
     if (mode === 'kadan' && !this.customer()) return this.choosing.set('bill');
@@ -697,7 +754,7 @@ export class BillingScreen implements OnInit {
     try {
       const result = await this.counter.save(this.sent(), payments, this.buyer(), this.whole(), this.customer()?.id, this.kadanOk > 0);
       if (!result.ok) {
-        const known = ['REMOVED', 'LOCKED', 'CLOCK', 'SHOP_GAPS', 'NO_SHIFT', 'DISCOUNT_LIMIT', 'ABOVE_MRP', 'ITEM_GONE', 'RECIPIENT', 'CUSTOMER', 'KADAN_LIMIT', 'PAYMENT_TOTAL'].find((p) => (result.problems as string[]).includes(p));
+        const known = ['REMOVED', 'LOCKED', 'CLOCK', 'SHOP_GAPS', 'NO_SHIFT', 'DISCOUNT_LIMIT', 'ABOVE_MRP', 'ITEM_GONE', 'RECIPIENT', 'GSTIN', 'OTHER_STATE', 'CUSTOMER', 'KADAN_LIMIT', 'PAYMENT_TOTAL'].find((p) => (result.problems as string[]).includes(p));
         this.back();
         if (known === 'LOCKED') this.locked.set(true);
         return this.notice.set({ kind: 'error', text: this.t(`problem.${known ?? 'other'}`, { percent: this.discountPercent() }) });
@@ -801,6 +858,16 @@ export class BillingScreen implements OnInit {
 
 function lineOf({ item, qtyMilli: qty }: ShownLine): BillLineInput {
   return { variantId: item.variantId, name: item.name, nameTa: item.nameTa, unit: item.unit, hsnCode: item.hsnCode, qtyMilli: qty, pricePaise: item.pricePaise, mrpPaise: item.mrpPaise, discountPaise: 0, ratePercent: item.ratePercent, cessPercent: item.cessPercent };
+}
+
+/** By code, or by the start of the name where only one State begins so. */
+function stateOf(typed: string): { code: string; name: string } | null {
+  const text = typed.trim().toLowerCase();
+  if (!text) return null;
+  const all = states();
+  const exact = all.find((s) => s.code === text || s.name.toLowerCase() === text);
+  const begins = all.filter((s) => s.name.toLowerCase().startsWith(text));
+  return exact ?? (begins.length === 1 ? begins[0] : null);
 }
 
 const only = (items: Item[]): Item | null => (items.length === 1 ? items[0] : null);
