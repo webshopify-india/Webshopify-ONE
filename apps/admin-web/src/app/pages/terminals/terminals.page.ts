@@ -68,7 +68,7 @@ interface Created {
             </div>
             <div class="ws-field">
               <label class="ws-label" for="code">{{ t('terminals.code') }}</label>
-              <input id="code" class="ws-input num ws-upper" [value]="code()" (input)="code.set(value($event).toUpperCase())" maxlength="8" required />
+              <input id="code" class="ws-input num ws-upper" [value]="code()" (input)="code.set(value($event).toUpperCase())" maxlength="2" required />
               <span class="ws-help">{{ t('terminals.codeHelp') }}</span>
             </div>
             <div class="ws-field">

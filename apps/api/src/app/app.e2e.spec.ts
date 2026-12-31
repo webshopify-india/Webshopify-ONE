@@ -2645,4 +2645,130 @@ describe.skipIf(!hasDb)('API end to end', () => {
       expect([written.status, [...costsIn(written.json)]]).toEqual([200, []]);
     }
   }, 120_000);
+
+  it('tells a counter whose bills it writes and what has changed in the items, and nobody else (ADR-026, WSO-052)', async () => {
+    const alt = String((Number(suffix) + 7) % 100_000_000).padStart(8, '0');
+    const auth = { authorization: `Bearer ${(await signIn(`9${alt}0`)).token}` };
+    const orgId = ((await call('POST', '/organisations', { legalName: 'Kannan Stores', tradeName: 'Kannan Stores', gstScheme: 'unregistered', ownerName: 'Kannan' }, auth)).json['organisation'] as Json)['id'] as string;
+    const branch = (((await call('GET', '/branches', undefined, auth)).json['branches'] as Json[])[0]);
+    // Two letters at most: more would not fit a bill number (ISS-056).
+    const tooLong = await call('POST', '/terminals', { branchId: branch['id'], code: 'K12', name: 'Front' }, auth);
+    expect([tooLong.status, (tooLong.json['errors'] as Json[])[0]['field']]).toEqual([400, 'code']);
+    const created = await call('POST', '/terminals', { branchId: branch['id'], code: 'K1', name: 'Front' }, auth);
+    const registered = await call('POST', '/terminals/register', { code: created.json['registrationCode'], devicePublicKey: 'ed25519:test' });
+    const device = { authorization: `Device ${registered.json['deviceToken']}` };
+
+    // For devices only.
+    for (const [method, url] of [['POST', '/counter/hello'], ['GET', '/counter/items']] as const) {
+      expect((await call(method, url)).status, url).toBe(401);
+      expect((await call(method, url, undefined, auth)).status, url).toBe(403);
+    }
+
+    // Who the shop is, and what it still has to fill in.
+    const first = await call('POST', '/counter/hello', { appVersion: '1.2.3' }, device);
+    expect(first.status).toBe(200);
+    expect(first.json).toMatchObject({ branchCode: branch['invoicePrefix'], counterCode: 'K1', gaps: ['ADDRESS'], shop: { name: 'Kannan Stores', state: 'Tamil Nadu', stateCode: '33', taxMode: 'unregistered', gstin: null } });
+    expect(await call('PATCH', `/branches/${branch['id']}`, { address: { line1: '4, Car Street', line2: 'Near the temple', city: 'Karur', pincode: '639001' }, fssaiNumber: '10012345678901' }, auth)).toMatchObject({ status: 200 });
+    const hello = await call('POST', '/counter/hello', {}, device);
+    expect(hello.json).toMatchObject({ gaps: [], shop: { address: '4, Car Street, Near the temple, Karur 639001', fssai: '10012345678901' } });
+    // Rates come with their days, the closed ones too: a counter without a line changes over by itself.
+    expect((hello.json['rates'] as Json[]).filter((r) => ['GST5', 'GST12'].includes(r['taxClassCode'] as string))).toMatchObject([{ ratePercent: 12, effectiveTo: '2025-09-21' }, { ratePercent: 5, cessPercent: 0, effectiveTo: null }]);
+    expect((await call('GET', '/terminals', undefined, auth)).json as unknown as Json[]).toMatchObject([{ appVersion: '1.2.3', lastSyncAt: expect.any(String) }]);
+
+    interface Page { whole: boolean; items: Array<Json & { variantId: string; name: string }>; gone: string[]; after: string | null; bookmark: string }
+    const page = async (query: Record<string, string> = {}, headers = device) => {
+      const answer = await call('GET', `/counter/items?${new URLSearchParams(query)}`, undefined, headers);
+      expect(answer.status).toBe(200);
+      expect(JSON.stringify(answer.json)).not.toMatch(/cost/i);
+      return answer.json as unknown as Page;
+    };
+    /** What changed since a bookmark. Something else at work on this database may bring an item again; it never leaves one out. */
+    const names = async (since: string) => (await page({ since })).items.map((i) => i.name).sort();
+    const add = async (body: Json) => {
+      const made = await call('POST', '/catalogue/products', { tax_class: 'GST5', ...body }, auth);
+      expect(made.status).toBe(201);
+      return made.json['id'] as string;
+    };
+    const soap = await add({ name: 'Soap', selling_price: 35.5, mrp: 40, cost_price: 21.07, barcode: '8901030895494', hsn_code: '3401' });
+    const rice = await add({ name: 'Rice', name_ta: 'அரிசி', selling_price: 62, unit: 'KG', tax_class: 'NIL' });
+    const all = await page();
+    expect(all).toMatchObject({ whole: true, gone: [], after: null });
+    expect([...all.items].sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+      { variantId: expect.any(String), name: 'Rice', nameTa: 'அரிசி', hsnCode: null, unit: 'KG', pricePaise: 6200, mrpPaise: null, taxClass: 'NIL', barcodes: [] },
+      { variantId: expect.any(String), name: 'Soap', nameTa: null, hsnCode: '3401', unit: 'PCS', pricePaise: 3550, mrpPaise: 4000, taxClass: 'GST5', barcodes: ['8901030895494'] },
+    ]);
+
+    const owner = new pg.Client({ connectionString: process.env['DATABASE_OWNER_URL'] });
+    await owner.connect();
+    try {
+      const sqlAs = async (text: string, values: unknown[]) => {
+        await owner.query('SELECT set_config($1, $2, false)', ['app.org_id', orgId]);
+        return owner.query(text, values);
+      };
+      // Each kind of change brings its item and no other; a new cost brings none.
+      let mark = all.bookmark;
+      const since = async () => {
+        const now = (await page()).bookmark;
+        const was = mark;
+        mark = now;
+        return names(was);
+      };
+      await expect.poll(since).toEqual([]);
+      const patch = (id: string, body: Json) => call('PATCH', `/catalogue/products/${id}`, body, auth);
+      for (const [id, body, name] of [[soap, { selling_price: 36 }, 'Soap'], [rice, { name_ta: 'பொன்னி அரிசி' }, 'Rice'], [soap, { tax_class: 'GST18' }, 'Soap'], [rice, { barcode: '8900000000012' }, 'Rice']] as const) {
+        expect((await patch(id, body)).status, JSON.stringify(body)).toBe(200);
+        expect(await since(), JSON.stringify(body)).toEqual([name]);
+      }
+      await expect.poll(since).toEqual([]);
+      expect((await patch(soap, { cost_price: 22.5 })).status).toBe(200);
+      expect(await since()).toEqual([]);
+
+      // A change begun before the reading and ended after it is not lost.
+      await owner.query('BEGIN');
+      await sqlAs('UPDATE catalogue.variant SET selling_price = 64 WHERE product_id = $1', [rice]);
+      const during = await page();
+      expect(during.items.find((i) => i.name === 'Rice')).toMatchObject({ pricePaise: 6200 });
+      // Another one begins and ends meanwhile.
+      expect((await patch(soap, { selling_price: 37 })).status).toBe(200);
+      await owner.query('COMMIT');
+      const later = await page({ since: during.bookmark });
+      expect(later.items.find((i) => i.name === 'Rice')).toMatchObject({ pricePaise: 6400 });
+      expect(later.items.find((i) => i.name === 'Soap')).toMatchObject({ pricePaise: 3700 });
+
+      // Gone, which a whole list shows by leaving it out.
+      const soapVariant = later.items.find((i) => i.name === 'Soap')?.variantId;
+      await sqlAs('UPDATE catalogue.product SET deleted_at = now() WHERE id = $1', [soap]);
+      expect((await page({ since: later.bookmark })).gone).toEqual([soapVariant]);
+      expect((await page()).items.map((i) => i.name)).toEqual(['Rice']);
+
+      // More than a page.
+      await sqlAs(`WITH p AS (INSERT INTO catalogue.product (org_id, name, tax_class_id, base_unit_id) SELECT $1, 'Item ' || n, (SELECT id FROM tax.tax_class WHERE code = 'GST5' AND org_id IS NULL), (SELECT id FROM catalogue.unit WHERE code = 'PCS' AND org_id IS NULL) FROM generate_series(1, 700) n RETURNING id, name)
+        INSERT INTO catalogue.variant (org_id, product_id, sku, selling_price) SELECT $1, id, name, 10 FROM p`, [orgId]);
+      const one = await page();
+      const two = await page({ after: one.after as string });
+      expect([one.items.length, two.items.length, two.after]).toEqual([500, 201, null]);
+      expect(new Set([...one.items, ...two.items].map((i) => i.variantId)).size).toBe(701);
+
+      // A bookmark from another database is worth nothing here.
+      const elsewhere = await page({ since: `1.1-${one.bookmark.split('-')[1]}` });
+      expect([elsewhere.whole, elsewhere.items.length]).toEqual([true, 500]);
+      for (const nonsense of ['x', '1-2', "1.1-1' OR 1=1"]) expect((await page({ since: nonsense })).whole).toBe(true);
+      expect((await call('GET', '/counter/items?after=1', undefined, device)).status).toBe(400);
+    } finally {
+      await owner.end();
+    }
+
+    // Another shop's counter sees none of it.
+    const other = { authorization: `Bearer ${(await signIn(`9${alt}1`)).token}` };
+    await call('POST', '/organisations', { legalName: 'Other', tradeName: 'Other', gstScheme: 'unregistered', ownerName: 'Other' }, other);
+    const otherBranch = (((await call('GET', '/branches', undefined, other)).json['branches'] as Json[])[0])['id'];
+    const otherCode = (await call('POST', '/terminals', { branchId: otherBranch, code: 'K1', name: 'Front' }, other)).json['registrationCode'];
+    const otherDevice = { authorization: `Device ${(await call('POST', '/terminals/register', { code: otherCode, devicePublicKey: 'ed25519:test' })).json['deviceToken']}` };
+    expect((await page({}, otherDevice)).items).toEqual([]);
+
+    // Cut off, it learns nothing more.
+    await call('POST', `/terminals/${(created.json['terminal'] as Json)['id']}/deactivate`, { reason: 'PC lost' }, auth);
+    expect((await call('GET', '/counter/items', undefined, device)).status).toBe(401);
+    expect((await call('POST', '/counter/hello', {}, device)).status).toBe(401);
+  }, 60_000);
 });

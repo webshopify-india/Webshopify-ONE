@@ -1,10 +1,11 @@
-import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnInit, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { billTotals, isWords, needsRecipient, oneLine, type BillLineInput, type Payment } from '@webshopify-one/pos/bill';
 import { formatInr, isLang, posDictionaries, translate, type Lang } from '@webshopify-one/i18n';
-import type { Buyer, CounterBridge, Item } from '../../counter/contract';
+import type { AccountState, Buyer, CounterBridge, Item } from '../../counter/contract';
 import { drawReceipt } from './draw';
 import { PrinterSetup } from './setup';
+import { ShopSetup } from './shop';
 import { amountPaise, qtyMilli, qtyText, soldInParts } from './typed';
 
 interface ShownLine {
@@ -20,7 +21,7 @@ const MODES: ReadonlyArray<{ mode: Mode; key: string }> = [{ mode: 'cash', key: 
  */
 @Component({
   selector: 'ws-billing',
-  imports: [PrinterSetup],
+  imports: [PrinterSetup, ShopSetup],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:keydown)': 'key($event)' },
   templateUrl: './billing.html',
@@ -29,6 +30,7 @@ const MODES: ReadonlyArray<{ mode: Mode; key: string }> = [{ mode: 'cash', key: 
 export class BillingScreen implements OnInit {
   private readonly counter = inject(DOCUMENT).defaultView?.counter as CounterBridge;
   private readonly page = inject(DOCUMENT);
+  private readonly gone = inject(DestroyRef);
   private readonly field = viewChild<ElementRef<HTMLInputElement>>('field');
   protected readonly modes = MODES;
 
@@ -36,8 +38,9 @@ export class BillingScreen implements OnInit {
   protected readonly name = signal('');
   private readonly roundToRupee = signal(true);
   protected readonly printer = signal(false);
-  /** The printer's page is open; the bill waits behind it. */
-  protected readonly settingUp = signal(false);
+  /** The printer's or the shop's page is open; the bill waits behind it. */
+  protected readonly settingUp = signal<'printer' | 'shop' | null>(null);
+  protected readonly account = signal<AccountState | null>(null);
   /** Saved bills whose receipt did not come, the oldest first. They stay until printed or put aside with Esc. */
   protected readonly unprinted = signal<Array<{ id: string; number: string }>>([]);
   protected readonly waiting = signal(0);
@@ -94,6 +97,18 @@ export class BillingScreen implements OnInit {
   }
 
   async ngOnInit(): Promise<void> {
+    await this.look();
+    // What the cloud said meanwhile: cut off, something missing, all in order again.
+    const every = setInterval(() => void this.counter.state().then((s) => {
+      this.account.set(s.account);
+      // Its shop's details came only now: from here on it numbers its bills as that shop's counter.
+      if (s.counter !== this.name() && this.lines().length === 0 && !this.busy()) void this.look();
+    }, () => undefined), 5_000);
+    this.gone.onDestroy(() => clearInterval(every));
+  }
+
+  /** Everything as the counter has it: at the start, and after it joined a shop. */
+  private async look(): Promise<void> {
     const s = await this.counter.state().catch(() => null);
     if (!s) return this.stopped();
     this.name.set(s.counter);
@@ -101,6 +116,7 @@ export class BillingScreen implements OnInit {
     this.waiting.set(s.waiting);
     this.printer.set(s.printer);
     this.state.set(s.state);
+    this.account.set(s.account);
     this.buyer.set(s.buyer);
     if (s.draft.length > 0) {
       this.lines.set(s.draft);
@@ -241,7 +257,8 @@ export class BillingScreen implements OnInit {
       case 'F4': return idle ? () => this.afterScans(() => this.askBuyer()) : null;
       case 'F9': return () => void this.printAgain();
       case 'F10': return () => (this.paying() ? void this.pay() : this.afterScans(() => this.startPaying('cash')));
-      case 'F12': return () => this.afterScans(() => this.openSetup());
+      case 'F11': return () => this.afterScans(() => this.openSetup('shop'));
+      case 'F12': return () => this.afterScans(() => this.openSetup('printer'));
       case 'Delete': return idle && !this.typed() ? () => this.afterScans(() => this.remove()) : null;
       case 'ArrowDown': return () => this.move(1);
       case 'ArrowUp': return () => this.move(-1);
@@ -295,17 +312,23 @@ export class BillingScreen implements OnInit {
     if (this.notice()?.kind === 'error') this.notice.set(null);
   }
 
-  // ---- the printer's page ----
+  // ---- the printer's page and the shop's ----
 
-  protected openSetup(): void {
+  protected openSetup(what: 'printer' | 'shop'): void {
     if (this.asking() || this.paying() || this.naming() || this.busy()) return;
     this.clearField();
-    this.settingUp.set(true);
+    this.settingUp.set(what);
   }
 
   protected closeSetup(): void {
-    this.settingUp.set(false);
-    void this.counter.state().then((s) => this.printer.set(s.printer), () => this.stopped());
+    const joined = this.account() === null && this.settingUp() === 'shop';
+    this.settingUp.set(null);
+    // A bill on the screen is the counter's own; only one that is empty is read again.
+    if (joined && this.lines().length === 0) return void this.look();
+    void this.counter.state().then((s) => {
+      this.printer.set(s.printer);
+      this.account.set(s.account);
+    }, () => this.stopped());
   }
 
   // ---- the buyer ----
@@ -377,7 +400,7 @@ export class BillingScreen implements OnInit {
     try {
       const result = await this.counter.save(this.lines().map(({ item, qtyMilli: qty }) => ({ variantId: item.variantId, qtyMilli: qty })), payments, this.buyer());
       if (!result.ok) {
-        const known = ['ABOVE_MRP', 'ITEM_GONE', 'RECIPIENT', 'PAYMENT_TOTAL'].find((p) => (result.problems as string[]).includes(p));
+        const known = ['SHOP_GAPS', 'ABOVE_MRP', 'ITEM_GONE', 'RECIPIENT', 'PAYMENT_TOTAL'].find((p) => (result.problems as string[]).includes(p));
         this.back();
         return this.notice.set({ kind: 'error', text: this.t(`problem.${known ?? 'other'}`) });
       }

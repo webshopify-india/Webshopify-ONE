@@ -6,7 +6,7 @@ import { COUNTER } from './shop';
 
 /** Kill a counter in the middle of saving, open its store again, and say what is wrong: nothing, it is hoped. */
 export async function killOnce(file: string, seed: number, afterMs: number): Promise<{ faults: string[]; printed: number }> {
-  const child = spawn(process.execPath, ['--no-warnings', '--import', 'tsx', path.join(__dirname, 'cashier.ts'), file, String(seed)], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const child = spawn(process.execPath, ['--no-warnings', '--import', 'tsx', path.join(__dirname, 'cashier.ts'), file, String(seed)], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, TSX_TSCONFIG_PATH: path.resolve(__dirname, '../../../../../tsconfig.base.json') } });
   let out = '';
   await new Promise<void>((done, reject) => {
     child.stdout.on('data', (chunk: Buffer) => {

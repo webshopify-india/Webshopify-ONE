@@ -1,0 +1,57 @@
+import type { CounterHello, CounterItems } from '@webshopify-one/contracts';
+import type { Cloud } from '@webshopify-one/pos';
+
+/** The cloud answered, and the answer is no. */
+export class CloudRefused extends Error {
+  constructor(readonly status: number) {
+    super(`the cloud answered ${status}`);
+  }
+}
+
+const PATIENCE_MS = 20_000;
+
+/** Bills and secrets go over an encrypted line, or no further than this machine. */
+export function isServer(address: string): boolean {
+  const url = URL.canParse(address) ? new URL(address) : null;
+  return url !== null && (url.protocol === 'https:' || (url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname)));
+}
+
+async function ask(server: string, method: 'GET' | 'POST', path: string, body?: object, token?: string): Promise<unknown> {
+  const answer = await fetch(new URL(`/api/v1${path}`, server), {
+    method,
+    // A redirect would carry the counter's secret to wherever it points.
+    redirect: 'error',
+    signal: AbortSignal.timeout(PATIENCE_MS),
+    headers: { accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Device ${token}` } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  if (!answer.ok) throw new CloudRefused(answer.status);
+  return answer.json();
+}
+
+export interface Registered {
+  terminalId: string;
+  deviceToken: string;
+}
+
+export async function register(server: string, code: string, devicePublicKey: string, appVersion: string): Promise<Registered> {
+  const r = (await ask(server, 'POST', '/terminals/register', { code, devicePublicKey, appVersion })) as Partial<Registered>;
+  // The id becomes a file's name.
+  if (typeof r.deviceToken !== 'string' || !/^[0-9a-f-]{36}$/.test(r.terminalId ?? '')) throw new Error('not the answer of a cloud');
+  return r as Registered;
+}
+
+export function cloudAt(server: string, token: string, appVersion: string): Cloud {
+  return {
+    async hello() {
+      const h = (await ask(server, 'POST', '/counter/hello', { appVersion }, token)) as CounterHello;
+      if (!h.shop?.name || !Array.isArray(h.gaps) || !Array.isArray(h.rates)) throw new Error('not the answer of a cloud');
+      return h;
+    },
+    async items(since, after) {
+      const page = (await ask(server, 'GET', `/counter/items?${new URLSearchParams({ ...(since ? { since } : {}), ...(after ? { after } : {}) })}`, undefined, token)) as CounterItems;
+      if (!Array.isArray(page.items) || !Array.isArray(page.gone) || typeof page.bookmark !== 'string') throw new Error('not the answer of a cloud');
+      return page;
+    },
+  };
+}

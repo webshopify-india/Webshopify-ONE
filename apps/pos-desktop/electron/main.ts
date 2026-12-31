@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, protocol, session, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, ipcMain, protocol, safeStorage, session, type IpcMainInvokeEvent } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -36,7 +36,10 @@ async function serve(request: Request): Promise<Response> {
 }
 
 async function start() {
-  const counter = openCounter(app.getPath('userData'));
+  // Linux is for tests only, on machines without a keyring; on Windows the secret is sealed for this person on this computer.
+  if (process.platform === 'linux') safeStorage.setUsePlainTextEncryption(true);
+  const vault = safeStorage.isEncryptionAvailable() ? { seal: (text: string) => safeStorage.encryptString(text).toString('base64'), open: (sealed: string) => safeStorage.decryptString(Buffer.from(sealed, 'base64')) } : null;
+  const counter = openCounter(app.getPath('userData'), vault);
   app.on('will-quit', () => counter.close());
 
   protocol.handle('app', serve);

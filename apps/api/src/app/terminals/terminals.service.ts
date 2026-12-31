@@ -18,7 +18,8 @@ import { AuditService } from '../platform/audit.service';
 import { EntitlementsService } from '../platform/entitlements.service';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const CODE = /^[A-Z0-9]{1,8}$/;
+/** It stands in every bill number beside the branch's prefix, which leaves room for two (Offline-Sync-Architecture §5). */
+const CODE = /^[A-Z0-9]{1,2}$/;
 
 export interface CreateTerminalInput {
   branchId: string;
@@ -33,7 +34,7 @@ export function parseCreateTerminal(body: unknown): CreateTerminalInput {
   const name = typeof b['name'] === 'string' ? b['name'].trim() : '';
   const errors: Array<{ field: string; message: string }> = [];
   if (!UUID.test(branchId)) errors.push({ field: 'branchId', message: 'Branch id (UUID) is required' });
-  if (!CODE.test(code)) errors.push({ field: 'code', message: 'One to eight letters or digits, for example T1' });
+  if (!CODE.test(code)) errors.push({ field: 'code', message: 'One or two letters or digits, for example T1' });
   if (!name || name.length > 80) errors.push({ field: 'name', message: 'Required, up to 80 characters' });
   if (errors.length) throw new BadRequestException({ message: 'Validation failed', errors });
   return { branchId, code, name };

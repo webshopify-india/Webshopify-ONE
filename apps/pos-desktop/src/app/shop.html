@@ -1,0 +1,38 @@
+<main>
+  <form class="card" (submit)="$event.preventDefault(); account() ? refresh() : join()" [attr.aria-busy]="busy()">
+    <h1>{{ t('shop.title') }}</h1>
+    @if (account(); as a) {
+      <dl class="facts" data-testid="account">
+        <dt>{{ t('shop.shop') }}</dt><dd><strong>{{ a.shop }}</strong></dd>
+        <dt>{{ t('shop.branch') }}</dt><dd>{{ a.branch }}</dd>
+        <dt>{{ t('shop.counter') }}</dt><dd>{{ a.counter }}</dd>
+        <dt>{{ t('shop.items') }}</dt><dd data-testid="items">{{ a.items }}</dd>
+        <dt>{{ t('shop.line') }}</dt><dd data-testid="line-state">{{ t('shop.line.' + a.line) }}</dd>
+        <dt>{{ t('shop.last') }}</dt><dd>{{ a.last ? when(a.last) : t('shop.never') }}</dd>
+      </dl>
+      @if (a.gaps.length) {
+        <div class="ws-banner ws-banner--error" data-testid="shop-gaps">
+          {{ t('shop.gaps') }}
+          <ul>@for (g of a.gaps; track g) { <li>{{ t('shop.gap.' + g) }}</li> }</ul>
+        </div>
+      }
+      @if (a.withoutRate) { <p class="ws-banner ws-banner--error" data-testid="without-rate">{{ t('shop.withoutRate', { count: a.withoutRate }) }}</p> }
+    } @else if (ready()) {
+      <p>{{ t('shop.none') }}</p>
+      <p id="how" class="hint">{{ t('shop.how') }}</p>
+      <div class="more">
+        <label for="code">{{ t('shop.code') }}</label>
+        <input #c id="code" class="ws-input code" autocomplete="off" spellcheck="false" maxlength="12" aria-describedby="how" [value]="code()" (input)="code.set(c.value); told.set(null)" />
+      </div>
+    }
+
+    <div aria-live="polite">
+      @if (told(); as said) { <p class="ws-banner ws-banner--error" data-testid="told">{{ t(said) }}</p> }
+    </div>
+
+    <div class="row">
+      @if (ready()) { <button type="submit" class="ws-btn ws-btn--primary" [disabled]="busy()">{{ account() ? t('shop.refresh') : busy() ? t('shop.joining') : t('shop.join') }} <kbd>Enter</kbd></button> }
+      <button type="button" class="ws-btn ws-btn--ghost back" (click)="closed.emit()">{{ t('setup.back') }} <kbd>Esc</kbd></button>
+    </div>
+  </form>
+</main>

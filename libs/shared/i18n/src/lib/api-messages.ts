@@ -67,7 +67,7 @@ const TAMIL: Record<string, string> = {
   'owner, manager, cashier, accountant or staff': 'உரிமையாளர், மேலாளர், காசாளர், கணக்காளர் அல்லது பணியாளர்: இவற்றில் ஒன்று.',
   'List of branch ids; empty means all branches': 'கிளைகளைத் தேர்ந்தெடுங்கள்; எதுவும் தேர்ந்தெடுக்காவிட்டால் எல்லாக் கிளைகளும்.',
   'Unknown branch in this organisation': 'இந்தக் கடையில் அப்படி ஒரு கிளை இல்லை.',
-  'One to eight letters or digits, for example T1': 'ஒன்று முதல் எட்டு ஆங்கில எழுத்துகள் அல்லது இலக்கங்கள், எ.கா. T1.',
+  'One or two letters or digits, for example T1': 'ஒன்று அல்லது இரண்டு ஆங்கில எழுத்துகள் அல்லது இலக்கங்கள், எ.கா. T1.',
   'Branch id (UUID) is required': 'கிளையைத் தேர்ந்தெடுங்கள்.',
   'Branch id (UUID)': 'கிளையைத் தேர்ந்தெடுங்கள்.',
   'monthly or annual': 'மாதம் அல்லது ஆண்டு.',

@@ -1,0 +1,236 @@
+import { posDictionaries, translate, type Lang } from '@webshopify-one/i18n';
+import type { CounterGap, CounterItem } from '@webshopify-one/contracts';
+import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { createServer, type IncomingMessage } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
+import type {} from '../counter/contract';
+import { readPrinter } from '@webshopify-one/pos/testing/printer';
+
+/** A counter that joins a shop and follows its items (ADR-026): against a stand-in for the cloud, and against the real API where there is one. */
+const root = path.resolve(__dirname, '../../..');
+let dir: string;
+let app: ElectronApplication;
+
+test.beforeEach(() => {
+  mkdirSync(path.join(root, 'tmp'), { recursive: true });
+  dir = mkdtempSync(path.join(root, 'tmp/pos-shop-'));
+});
+test.afterEach(async () => {
+  await app?.close().catch(() => undefined);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const paper = () => path.join(dir, 'paper.bin');
+async function start(lang: Lang, cloud: string): Promise<Page> {
+  app = await _electron.launch({ args: [path.join(root, 'dist/apps/pos-desktop/electron/main.cjs'), `--data=${path.join(dir, 'data')}`, '--demo=100', '--no-sandbox', `--cloud=${cloud}`, '--every=300', `--printer=file:${paper()}`, `--lang=${lang}-IN`], cwd: root });
+  const page = await app.firstWindow();
+  await expect(page.getByTestId('test-build')).toBeVisible();
+  if ((await page.evaluate(() => document.documentElement.lang)) !== lang) await page.getByRole('button', { name: lang === 'ta' ? 'தமிழ்' : 'English', exact: true }).click();
+  await expect(page.locator('#field')).toBeFocused();
+  return page;
+}
+const pastTheEdge = async (page: Page) => {
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1024, 700));
+  await page.waitForFunction(() => innerWidth <= 1024);
+  return page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('body *')).filter((el) => el.getBoundingClientRect().right > innerWidth + 1).map((el) => `${el.tagName}.${el.className}`));
+};
+const pay = async (page: Page) => {
+  await page.keyboard.press('F10');
+  await expect(page.getByTestId('due')).toBeVisible();
+  await page.keyboard.press('F10');
+};
+
+async function standIn() {
+  const cloud = {
+    code: 'ABCD2345', secret: 'the-secret-of-this-counter', up: true, known: true, gaps: [] as CounterGap[], clock: 1,
+    items: new Map<string, { item: CounterItem; changed: number }>(), wrong: [] as string[],
+    put(n: number, over: Partial<CounterItem> = {}) {
+      const variantId = `v${n}`;
+      cloud.items.set(variantId, { item: { variantId, name: `Tea ${n}`, nameTa: `தேயிலை ${n}`, hsnCode: '0902', unit: 'PCS', pricePaise: 10_000, mrpPaise: null, taxClass: 'GST5', barcodes: [`77${n}`], ...over }, changed: ++cloud.clock });
+    },
+    address: '',
+    stop: () => Promise.resolve() as Promise<unknown>,
+  };
+  const body = async (request: IncomingMessage) => {
+    const parts: Buffer[] = [];
+    for await (const part of request) parts.push(part as Buffer);
+    return JSON.parse(Buffer.concat(parts).toString() || '{}') as Record<string, string>;
+  };
+  const server = createServer((request, response) => {
+    void (async () => {
+      const say = (status: number, value: object) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+      const sent = await body(request);
+      if (!cloud.up) return response.destroy();
+      const url = new URL(request.url ?? '/', 'http://x');
+      if (url.pathname === '/api/v1/terminals/register') {
+        if (sent['code'] !== cloud.code || !sent['devicePublicKey']?.startsWith('ed25519:')) return say(401, {});
+        cloud.code = 'used';
+        return say(200, { terminalId: '00000000-0000-4000-8000-000000000001', deviceToken: cloud.secret });
+      }
+      if (request.headers.authorization !== `Device ${cloud.secret}`) cloud.wrong.push(String(request.headers.authorization));
+      if (!cloud.known) return say(401, {});
+      if (url.pathname === '/api/v1/counter/hello')
+        return say(200, {
+          terminalId: '00000000-0000-4000-8000-000000000001', branchCode: 'KAN', counterCode: 'K1', counterName: 'Front', branchName: 'Karur', gaps: cloud.gaps, now: new Date().toISOString(),
+          shop: { name: 'Kannan Stores', nameTa: 'கண்ணன் ஸ்டோர்ஸ்', address: '4, Car Street, Karur 639001', state: 'Tamil Nadu', stateCode: '33', taxMode: 'regular', gstin: '33AAAAA0000A1Z0', fssai: null },
+          rates: [{ taxClassCode: 'GST5', ratePercent: 5, cessPercent: 0, effectiveFrom: '2017-07-01', effectiveTo: null }],
+        });
+      const from = Number(url.searchParams.get('since') ?? 0);
+      return say(200, { whole: from === 0, items: [...cloud.items.values()].filter((i) => i.changed >= from).map((i) => i.item), gone: [], after: null, bookmark: String(cloud.clock + 1) });
+    })();
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  cloud.address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  cloud.stop = () => new Promise((done) => {
+    server.closeAllConnections();
+    server.close(done);
+  });
+  return cloud;
+}
+
+for (const lang of ['ta', 'en'] as const) {
+  test(`a counter joins its shop with a code and bills the shop's own items (${lang})`, async () => {
+    const t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, lang, key, params);
+    const cloud = await standIn();
+    try {
+      cloud.put(1);
+      cloud.put(2, { taxClass: 'GST12' });
+      cloud.gaps = ['ADDRESS'];
+      let page = await start(lang, cloud.address);
+      const keys = page.keyboard;
+      const told = page.getByTestId('told');
+      await keys.press('F11');
+      await expect(page.locator('#code')).toBeFocused();
+      if (!process.env['CI']) await page.screenshot({ path: path.join(root, `dist/.playwright/pos-join-${lang}.png`) });
+      // A wrong code, then no line, then as a person types it.
+      await keys.type('WRONG234\n');
+      await expect(told).toHaveText(t('shop.join.code'));
+      cloud.up = false;
+      await page.locator('#code').fill('abcd-2345');
+      await keys.press('Enter');
+      await expect(told).toHaveText(t('shop.join.offline'));
+      cloud.up = true;
+      await keys.press('Enter');
+      await expect(page.getByTestId('account')).toContainText('Kannan Stores');
+      await expect(page.getByTestId('account')).toContainText('KANK1');
+      await expect(page.getByTestId('items')).toHaveText('2');
+      await expect(page.getByTestId('line-state')).toHaveText(t('shop.line.ok'));
+      await expect(page.getByTestId('shop-gaps')).toContainText(t('shop.gap.ADDRESS'));
+      await expect(page.getByTestId('without-rate')).toHaveText(t('shop.withoutRate', { count: 1 }));
+      if (!process.env['CI']) await page.screenshot({ path: path.join(root, `dist/.playwright/pos-shop-${lang}.png`) });
+      expect(await pastTheEdge(page)).toEqual([]);
+      // What the counter proves itself with is not lying about.
+      for (const file of readdirSync(path.join(dir, 'data')).filter((f) => f.startsWith('account'))) expect(readFileSync(path.join(dir, 'data', file), 'utf8')).not.toContain(cloud.secret);
+
+      // Without an address there is no bill; the made-up goods are gone, and so is what has no rate.
+      await keys.press('Escape');
+      await expect(page.getByTestId('gaps')).toContainText(t('problem.SHOP_GAPS'));
+      expect(await pastTheEdge(page)).toEqual([]);
+      await keys.type('8900000000013\n772\n');
+      await expect(page.getByTestId('missed')).toContainText('8900000000013');
+      await expect(page.getByTestId('missed')).toContainText('772');
+      await keys.press('Escape');
+      await keys.type('771\n');
+      await expect(page.getByTestId('line')).toHaveCount(1);
+      await pay(page);
+      await expect(page.getByTestId('notice')).toHaveText(t('problem.SHOP_GAPS'));
+      await expect(page.getByTestId('line')).toHaveCount(1);
+      await keys.press('Delete');
+      cloud.gaps = [];
+      await expect(page.getByTestId('gaps')).toHaveCount(0, { timeout: 20_000 });
+      await keys.type('771\n');
+      await expect(page.getByTestId('line')).toContainText(lang === 'ta' ? 'தேயிலை 1' : 'Tea 1');
+
+      // The price goes up while the bill is open: this buyer pays what was scanned, the next one the new price.
+      cloud.put(1, { pricePaise: 12_000 });
+      await page.waitForTimeout(1_500);
+      await pay(page);
+      await expect(page.getByTestId('notice')).toContainText('IKANK1/');
+      await expect(page.getByTestId('waiting')).toContainText('1');
+      await expect.poll(() => (existsSync(paper()) ? readFileSync(paper()).length : 0)).toBeGreaterThan(0);
+      if (lang === 'en') expect(readPrinter(readFileSync(paper()), 48).lines.map((l) => l.text).join(' ')).toMatch(/Kannan Stores[^]*4, Car Street, Karur 639001[^]*100\.00/);
+      await page.waitForTimeout(5_000);
+      await keys.type('771\n');
+      await expect(page.getByTestId('line')).toContainText('₹120.00');
+      await keys.press('Delete');
+
+      // Still the shop's counter the next day, and without a line.
+      await app.close();
+      cloud.up = false;
+      page = await start(lang, cloud.address);
+      await page.keyboard.type('771\n');
+      await expect(page.getByTestId('line')).toContainText('₹120.00');
+      await pay(page);
+      await expect(page.getByTestId('notice')).toContainText('IKANK1/');
+      await expect(page.getByTestId('notice')).toContainText('000002');
+
+      // Removed by the owner: it says so, and stops no bill by itself.
+      cloud.up = true;
+      cloud.known = false;
+      await expect(page.getByTestId('cut-off')).toHaveText(t('shop.cutOff'), { timeout: 30_000 });
+      await page.keyboard.type('771\n');
+      await pay(page);
+      await expect(page.getByTestId('notice')).toContainText('000003');
+      expect(cloud.wrong).toEqual([]);
+    } finally {
+      await cloud.stop();
+    }
+  });
+}
+
+test('a counter with a bill on its screen joins nothing until the bill is done', async () => {
+  const cloud = await standIn();
+  try {
+    const page = await start('en', cloud.address);
+    await page.keyboard.type('8900000000013\n');
+    await expect(page.getByTestId('line')).toHaveCount(1);
+    await page.keyboard.press('F11');
+    await expect(page.locator('#code')).toBeFocused();
+    await page.keyboard.type('ABCD2345\n');
+    await expect(page.getByTestId('told')).toHaveText(translate(posDictionaries, 'en', 'shop.join.bill'));
+    // The code was not spent on it.
+    expect(cloud.code).toBe('ABCD2345');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('line')).toHaveCount(1);
+  } finally {
+    await cloud.stop();
+  }
+});
+
+const api = process.env['WSO_API'];
+test('the same with the real cloud: a shop is made, its counter joins, and a changed price arrives', async () => {
+  test.skip(!api, 'no API here');
+  const call = async (method: string, url: string, body?: object, token?: string) => {
+    const answer = await fetch(`${api}/api/v1${url}`, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    const json = (await answer.json()) as Record<string, never>;
+    expect(answer.ok, `${method} ${url}: ${JSON.stringify(json)}`).toBe(true);
+    return json;
+  };
+  const asked = await call('POST', '/auth/otp/request', { phone: `7${String(Date.now()).slice(-9)}` });
+  const { token } = await call('POST', '/auth/otp/verify', { challengeId: asked['challengeId'], code: asked['devCode'] });
+  await call('POST', '/organisations', { legalName: 'Selvi Stores', tradeName: 'Selvi Stores', gstScheme: 'unregistered', ownerName: 'Selvi' }, token);
+  const { branches: [branch] } = (await call('GET', '/branches', undefined, token)) as unknown as { branches: Array<{ id: string; invoicePrefix: string }> };
+  await call('PATCH', `/branches/${branch.id}`, { address: { line1: '1, Market Road', city: 'Theni', pincode: '625531' } }, token);
+  const soap = await call('POST', '/catalogue/products', { name: 'Soap', selling_price: 35.5, tax_class: 'GST5', barcode: '8901030895494' }, token);
+  const { registrationCode } = await call('POST', '/terminals', { branchId: branch.id, code: 'K1', name: 'Front' }, token);
+
+  const page = await start('en', api as string);
+  await page.keyboard.press('F11');
+  await expect(page.locator('#code')).toBeFocused();
+  await page.keyboard.type(`${registrationCode}\n`);
+  await expect(page.getByTestId('account')).toContainText('Selvi Stores');
+  await expect(page.getByTestId('items')).toHaveText('1');
+  await expect(page.getByTestId('line-state')).toHaveText('In order');
+  await expect(page.getByTestId('shop-gaps')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#field')).toBeFocused();
+  await page.keyboard.type('8901030895494\n');
+  await expect(page.getByTestId('line')).toContainText('₹35.50');
+  await pay(page);
+  // Without registration: a cash memo in the shop's own series.
+  await expect(page.getByTestId('notice')).toContainText(`S${branch.invoicePrefix}K1/`);
+  await call('PATCH', `/catalogue/products/${soap['id']}`, { selling_price: 37 }, token);
+  await expect.poll(async () => (await page.evaluate(() => window.counter.scan('8901030895494')))?.pricePaise, { intervals: [4_000], timeout: 30_000 }).toBe(3_700);
+});

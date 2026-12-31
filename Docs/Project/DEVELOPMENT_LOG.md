@@ -4,6 +4,15 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — A counter belongs to a shop (WSO-052, part 1)
+
+- **What there is.** F11 on the counter takes the one-time code the owner is shown under Counters. From then on the counter has the shop's name, address and numbers, its items, prices and barcodes, and every tax rate with its days, and asks for changes every 30 seconds. It bills on without a line.
+- **In the cloud:** two endpoints for registered counters only, without cost prices; migration 0016, by which the database itself marks each item with the transaction that last changed it (ADR-026).
+- **Prices do not move under an open bill.** They are taken over between two bills.
+- **The counter names what is missing** for a lawful bill (address, GSTIN, State) and saves none until it is there.
+- **Bills stay at the counter for now.** The way up is part 2. The build stays a test build and says so on every receipt.
+- Closed: ISS-056 (a counter's code has one or two characters). Opened: ISS-078 to ISS-080.
+
 ## 2026-12-31 — A bill can name its buyer (WSO-006, part 6)
 
 - **What there is.** F4 asks for the buyer's name and address in the one field of the screen. From a taxable value of ₹50,000 on the counter asks by itself before it takes the money, and then goes on with the way of paying that was chosen. The buyer is kept with the unfinished bill, goes with the saved one and is printed.
