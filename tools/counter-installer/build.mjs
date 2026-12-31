@@ -109,5 +109,9 @@ await build({
     },
   },
 });
-console.log(`contents ${contents(path.join(out, 'win-unpacked')).number}`);
+// Every file with its number, so that two builds can be laid side by side: those packed into app.asar first.
+const made = contents(path.join(out, 'win-unpacked'));
+for (const f of contents(app).files) console.log(`packed ${f}`);
+for (const f of made.files) console.log(`file ${f}`);
+console.log(`contents ${made.number}`);
 for (const f of readdirSync(out)) if (f.endsWith('.exe')) console.log(`${createHash('sha256').update(readFileSync(path.join(out, f))).digest('hex')}  ${f}`);
