@@ -3,15 +3,15 @@ import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { isGstin, stateName } from '@webshopify-one/tax';
 import { isLang, type Lang } from '@webshopify-one/i18n';
-import type { CounterCustomers, CounterHello, CounterPerson } from '@webshopify-one/contracts';
-import { BillRefused, CounterStore, ReturnRefused, billTotals, discounted, pullItems, push, tooMuchOff, overLimit, type KadanCustomer, PAPER, billTypeFor, isPlain, isWords, oneLine, seal, printPicture, printText, receiptRows, sheetOf, taxAsked, testRows, type BillLineInput, type Off, type CounterProduct, type Paper, type Payment, type Place, type Recipient, type TaxMode, type Terminal } from '@webshopify-one/pos';
+import type { CounterBill, CounterCustomers, CounterHello, CounterPerson } from '@webshopify-one/contracts';
+import { BillRefused, CounterStore, ReturnRefused, billTotals, discounted, pullItems, push, tooMuchOff, overLimit, type KadanCustomer, type KeptBill, PAPER, billTypeFor, isPlain, isWords, oneLine, seal, printPicture, printText, receiptRows, sheetOf, taxAsked, testRows, type BillLineInput, type Off, type CounterProduct, type Paper, type Payment, type Place, type Recipient, type TaxMode, type Terminal } from '@webshopify-one/pos';
 import { TEST_SHOP, product } from '@webshopify-one/pos/testing';
 import { readAccount, writeAccount, type Account, type Vault } from './account';
 import { Clock } from './clock';
 import { SecondCopy } from './copy';
 import { CloudRefused, cloudAt, isServer, register } from './cloud';
 import { Customers } from './customers';
-import type { AccountPayment, AccountResult, AccountState, AddResult, Buyer, FoundBill, GiveBack, GiveBackResult, Held, JoinResult, CounterBridge, CounterState, Item, Line, Person, PinAnswer, PinResult, ReceiptJob, PrinterChoice, SaveResult, Setup, ShiftResult, ShiftView, SoldBill } from './contract';
+import type { AccountPayment, AccountResult, AccountState, AddResult, Buyer, ElsewhereResult, FoundBill, GiveBack, GiveBackResult, Held, JoinResult, CounterBridge, CounterState, Item, Line, Person, PinAnswer, PinResult, ReceiptJob, PrinterChoice, SaveResult, Setup, ShiftResult, ShiftView, SoldBill } from './contract';
 import { People, mayApprove, type Guard } from './people';
 import { isAddress, printerAt, type Printer } from './printer';
 import { installedPrinters } from './windows-printer';
@@ -38,6 +38,8 @@ const AT_ONCE = { bills: 20, letters: 300_000 };
 const MOST_PERCENT = 90;
 /** A scan may still be on its way to the screen: that long after the last one nothing changes under it. */
 const AFTER_A_SCAN_MS = 3_000;
+/** How long giving money back for a bill of this counter waits to hear of returns elsewhere. */
+const PATIENCE_OWN_MS = 3_000;
 
 /** What the cloud said of the shop as a bill writes it. A test build stays one: its receipts are no bills. */
 const terminalOf = (h: CounterHello): Terminal => ({ branch: h.branchCode, counter: h.counterCode, roundToRupee: true, shop: { ...h.shop, phone: null, hsnDigits: 4, test: true } });
@@ -238,6 +240,8 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
       const sent = !own ? { online: true } : await push(store, (events) => cloud.send(events.map(({ key, type, body }) => ({ key, type, body }))), AT_ONCE.bills, AT_ONCE.letters);
       if (closed) return;
       if (own) void copy?.settled();
+      // What came back of this counter's bills at another one: known from now on, with a line or without.
+      if (own) store.heardOfReturns(hello.returnedElsewhere ?? []);
       if (!sent.online) throw new Error('the cloud took no more bills');
       const was = account.hello;
       const { people: named = [], ...shop } = hello;
@@ -446,6 +450,21 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
     return { billId: textOf(billId), lines: lines.map(({ lineNo, qtyMilli }) => ({ lineNo, qtyMilli })), mode: mode as GiveBack['mode'], reason: reasonOf(reason) ?? '', restock, buyer: buyerOf(buyer) };
   };
 
+  // ---- bills of other counters, for goods that come back (ADR-042) ----
+
+  /** As the cloud gave them last. */
+  const elsewhere = new Map<string, CounterBill>();
+  const cloudNow = () => (account && vault && !account.removed && canOpen(account.hello) ? cloudAt(account.server, vault.open(account.token), version) : null);
+  /** Notes what came back of these bills, and gives those that are not this counter's own. A trial's bills and a shop's are not mixed. */
+  const heard = (bills: CounterBill[]): CounterBill[] => {
+    const alike = bills.filter((b) => (b.shop.test === true) === (terminal.shop.test === true));
+    store.heardOfReturns(alike.flatMap((b) => b.returns));
+    const others = alike.filter((b) => !store.bill(b.id));
+    for (const b of others) elsewhere.set(b.id, b);
+    return others;
+  };
+  const keptOf = (b: CounterBill): KeptBill => ({ ...b, payments: [], printed: 0, customer: b.customer && { ...b.customer, owedPaise: 0 } });
+
   const answers: Answers = {
     sheet: (id, lang) => {
       const doc = store.document(id === null ? undefined : textOf(id));
@@ -506,8 +525,23 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
     },
     findBills: (text): FoundBill[] => store.findBills(textOf(text)),
     soldBill: (id): SoldBill | null => {
-      const b = store.bill(textOf(id));
-      return b && { id: b.id, number: b.number, createdAt: b.createdAt, grandPaise: b.grandPaise, lines: b.lines, returned: store.returned(b.id), buyer: b.recipient && { name: b.recipient.name, address: b.recipient.address }, onAccount: b.customer && { id: b.customer.id, name: b.customer.name, nameTa: b.customer.nameTa }, buyerNeeded: terminal.shop.taxMode !== 'unregistered' };
+      const own = store.bill(textOf(id));
+      const other = own ? null : elsewhere.get(textOf(id));
+      const b = own ?? (other ? keptOf(other) : null);
+      return b && { id: b.id, number: b.number, createdAt: b.createdAt, grandPaise: b.grandPaise, lines: b.lines, returned: store.returned(b.id), buyer: b.recipient && { name: b.recipient.name, address: b.recipient.address }, onAccount: b.customer && { id: b.customer.id, name: b.customer.name, nameTa: b.customer.nameTa }, buyerNeeded: terminal.shop.taxMode !== 'unregistered', elsewhere: other ? { counter: other.counter, silentSince: other.silentSince } : null };
+    },
+    askElsewhere: async (text): Promise<ElsewhereResult> => {
+      const part = textOf(text).toUpperCase().replace(/[^A-Z0-9/]/g, '');
+      const cloud = cloudNow();
+      if (!cloud) return { ok: false, problem: 'OFFLINE' };
+      if (part.length < 4 || part.length > 16) return { ok: true, found: [] };
+      try {
+        const { bills } = await cloud.bills(part);
+        return { ok: true, found: heard(bills).map((b) => ({ id: b.id, number: b.number, createdAt: b.createdAt, grandPaise: b.grandPaise, buyer: b.recipient?.name ?? null, counter: b.counter, silentSince: b.silentSince })) };
+      } catch (error) {
+        console.error(String(error));
+        return { ok: false, problem: 'OFFLINE' };
+      }
     },
     giveBack: async (sent, approver): Promise<GiveBackResult> => {
       const r = giveBackOf(sent);
@@ -524,12 +558,25 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
         if (locked()) return { ok: false, problem: 'LOCKED' };
         approvedBy = { id: person.id, name: person.name };
       }
+      const own = store.bill(r.billId);
+      const number = own?.number ?? elsewhere.get(r.billId)?.number;
+      if (!number) return { ok: false, problem: 'BILL_GONE' };
+      // Asked once more now that the money goes out: goods may have come back somewhere else a moment ago. For a bill of this
+      // counter a slow line, or none, is no reason to wait; one of another counter is only known from the cloud.
+      const cloud = cloudNow();
+      const fresh = cloud && (await Promise.race([cloud.bills(number).then(({ bills }) => bills, () => null), ...(own ? [pause(PATIENCE_OWN_MS).then(() => null)] : [])]));
+      if (fresh) heard(fresh);
+      if (!own && !fresh) return { ok: false, problem: 'OFFLINE' };
+      const other = own ? null : elsewhere.get(r.billId);
+      if (!own && !other) return { ok: false, problem: 'BILL_GONE' };
+      const stops = billStands();
+      if (stops) return { ok: false, problem: stops };
       // The buyer as the bill has them, registration and State included; only name and address may be written anew.
       const { state, stateCode } = terminal.shop;
-      const named = store.bill(r.billId)?.recipient ?? { state, stateCode };
+      const named = (own ?? other)?.recipient ?? { state, stateCode };
       const maker = by();
       try {
-        const note = store.takeBack({ ...r, recipient: r.buyer && { ...named, name: r.buyer.name, address: r.buyer.address } }, todayInIndia(), new Date(now()), { ...(maker ? { by: maker } : {}), ...(approvedBy ? { approvedBy } : {}) });
+        const note = store.takeBack({ ...r, recipient: r.buyer && { ...named, name: r.buyer.name, address: r.buyer.address } }, todayInIndia(), new Date(now()), { ...(maker ? { by: maker } : {}), ...(approvedBy ? { approvedBy } : {}) }, other ? keptOf(other) : null);
         passes(now());
         const message = copy && store.message(note.id, 'CreditNoteCreated');
         if (message) void copy?.add(message);

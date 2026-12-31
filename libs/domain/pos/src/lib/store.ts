@@ -157,13 +157,17 @@ CREATE TRIGGER IF NOT EXISTS shift_closed BEFORE UPDATE ON shift WHEN OLD.report
 CREATE TRIGGER IF NOT EXISTS shift_no_delete BEFORE DELETE ON shift BEGIN SELECT RAISE(ABORT, 'a shift is final'); END;
 ${['UPDATE', 'DELETE'].map((what) => `CREATE TRIGGER IF NOT EXISTS cash_move_no_${what.toLowerCase()} BEFORE ${what} ON cash_move BEGIN SELECT RAISE(ABORT, 'money moved stays written'); END;`).join('\n')}
 -- Goods that came back. The bill is not touched; how much of a line came back is the sum of these.
+-- The bill may be one of another counter, which is in the cloud and not here (ADR-042).
 CREATE TABLE IF NOT EXISTS credit_note (
-  id TEXT PRIMARY KEY, bill_id TEXT NOT NULL REFERENCES bill (id), shop_id INTEGER NOT NULL REFERENCES shop (id), number TEXT NOT NULL UNIQUE, fy TEXT NOT NULL, sequence INTEGER NOT NULL,
+  id TEXT PRIMARY KEY, bill_id TEXT NOT NULL, shop_id INTEGER NOT NULL REFERENCES shop (id), number TEXT NOT NULL UNIQUE, fy TEXT NOT NULL, sequence INTEGER NOT NULL,
   grand INTEGER NOT NULL CHECK (grand > 0), mode TEXT NOT NULL, shift_id TEXT, body TEXT NOT NULL, UNIQUE (fy, sequence)
 ) STRICT;
 CREATE INDEX IF NOT EXISTS credit_note_bill ON credit_note (bill_id);
 CREATE TABLE IF NOT EXISTS credit_line (note_id TEXT NOT NULL REFERENCES credit_note (id), line_no INTEGER NOT NULL, qty_milli INTEGER NOT NULL CHECK (qty_milli > 0), PRIMARY KEY (note_id, line_no)) STRICT, WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS credit_print (note_id TEXT NOT NULL REFERENCES credit_note (id), at TEXT NOT NULL) STRICT;
+-- What came back at other counters, as the cloud told it: of bills of this counter, and of bills asked for here.
+CREATE TABLE IF NOT EXISTS returned_elsewhere (note_id TEXT NOT NULL, bill_id TEXT NOT NULL, line_no INTEGER NOT NULL, qty_milli INTEGER NOT NULL CHECK (qty_milli > 0), PRIMARY KEY (note_id, line_no)) STRICT, WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS returned_elsewhere_bill ON returned_elsewhere (bill_id);
 -- Money customers paid on their accounts.
 CREATE TABLE IF NOT EXISTS kadan_receipt (
   id TEXT PRIMARY KEY, shop_id INTEGER NOT NULL REFERENCES shop (id), number TEXT NOT NULL UNIQUE, fy TEXT NOT NULL, sequence INTEGER NOT NULL, amount INTEGER NOT NULL CHECK (amount > 0), mode TEXT NOT NULL,
@@ -197,6 +201,7 @@ export class CounterStore {
     this.db = new DatabaseSync(path);
     // One process owns the file: a second copy of the application on the same counter would be refused here.
     this.db.exec('PRAGMA locking_mode = EXCLUSIVE; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;');
+    this.freeCreditNotes();
     this.shopId = this.transaction(() => {
       this.db.exec(SCHEMA);
       // A store made before items came from the cloud.
@@ -209,6 +214,26 @@ export class CounterStore {
       return this.shopRow(terminal.shop);
     });
     this.rates = this.readRates();
+  }
+
+  /**
+   * A store of before returns at any counter ties each credit note to a bill of its own. SQLite takes such a tie away only
+   * with the table: it is written anew, whole or not at all, and SCHEMA gives it its index and its guards again.
+   */
+  private freeCreditNotes(): void {
+    const tied = (this.db.prepare('PRAGMA foreign_key_list(credit_note)').all() as Array<{ table: string }>).some((k) => k.table === 'bill');
+    if (!tied) return;
+    this.db.exec('PRAGMA foreign_keys = OFF;');
+    try {
+      this.transaction(() => {
+        const { sql } = this.db.prepare("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'credit_note'").get() as { sql: string };
+        this.db.exec(sql.replace('credit_note', 'credit_note_new').replace('REFERENCES bill (id)', ''));
+        this.db.exec('INSERT INTO credit_note_new SELECT * FROM credit_note ORDER BY rowid; DROP TABLE credit_note; ALTER TABLE credit_note_new RENAME TO credit_note;');
+        if (this.db.prepare('PRAGMA foreign_key_check').all().length > 0) throw new Error('the credit notes do not fit together any more');
+      });
+    } finally {
+      this.db.exec('PRAGMA foreign_keys = ON;');
+    }
   }
 
   private shopRow(shop: Shop): number {
@@ -457,18 +482,30 @@ export class CounterStore {
     return this.sql("SELECT id, number, created_at AS createdAt, grand AS grandPaise, recipient ->> 'name' AS buyer FROM bill WHERE instr(number, ?) > 0 ORDER BY rowid DESC LIMIT ?").all(like, limit) as Array<{ id: string; number: string; createdAt: string; grandPaise: number; buyer: string | null }>;
   }
 
-  /** What came back of a bill until now. */
+  /** What came back of a bill until now, here and, as far as this counter has heard, elsewhere. */
   returned(billId: string): ReturnedLine[] {
-    return this.sql('SELECT l.line_no AS lineNo, l.qty_milli AS qtyMilli FROM credit_note n JOIN credit_line l ON l.note_id = n.id WHERE n.bill_id = ?').all(billId) as unknown as ReturnedLine[];
+    return this.sql(`SELECT l.line_no AS lineNo, l.qty_milli AS qtyMilli FROM credit_note n JOIN credit_line l ON l.note_id = n.id WHERE n.bill_id = ?1
+      UNION ALL SELECT e.line_no, e.qty_milli FROM returned_elsewhere e WHERE e.bill_id = ?1`).all(billId) as unknown as ReturnedLine[];
+  }
+
+  /** The cloud tells of credit notes; those known already, and this counter's own, change nothing. */
+  heardOfReturns(notes: ReadonlyArray<{ noteId: string; billId: string; lines: readonly ReturnedLine[] }>): void {
+    const known = this.sql('SELECT 1 FROM returned_elsewhere WHERE note_id = ?1 UNION ALL SELECT 1 FROM credit_note WHERE id = ?1');
+    const fresh = notes.filter((n) => !known.get(n.noteId));
+    if (fresh.length === 0) return;
+    this.transaction(() => {
+      for (const n of fresh) for (const l of n.lines) this.sql('INSERT OR IGNORE INTO returned_elsewhere VALUES (?, ?, ?, ?)').run(n.noteId, n.billId, l.lineNo, l.qtyMilli);
+    });
   }
 
   /**
    * Takes goods back: the credit note with its number, what it says and its message to the cloud in one commit. When it
-   * throws, nothing came back and no number was used.
+   * throws, nothing came back and no number was used. `elsewhere`: the bill, where another counter made it, as the cloud
+   * gave it a moment ago.
    */
-  takeBack(r: NewReturn, date: string, now: Date = new Date(), people: BillPeople = {}): CreditNote {
+  takeBack(r: NewReturn, date: string, now: Date = new Date(), people: BillPeople = {}, elsewhere: KeptBill | null = null): CreditNote {
     return this.transaction(() => {
-      const bill = this.bill(r.billId);
+      const bill = this.bill(r.billId) ?? (elsewhere?.id === r.billId ? elsewhere : null);
       if (!bill) throw new ReturnRefused('BILL_GONE');
       const problem = returnProblem(bill, date, this.terminal.shop.taxMode !== 'unregistered', r.recipient, r.reason);
       if (problem) throw new ReturnRefused(problem);

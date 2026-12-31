@@ -146,7 +146,8 @@ export class BillsService {
   }
 
   /**
-   * Goods that came back (ADR-034). The bill is here before its credit note, as the counter sends in order. What is given
+   * Goods that came back (ADR-034), of a bill of any counter of the shop (ADR-042); they go into the stock of the branch they
+   * came back to. The bill is here before its credit note, as the counter sends in order. What is given
    * back is worked out again from the bill as it was kept and from what came back before; the counter's figures must be the same.
    */
   private async keepCredit(tx: Tx, device: DeviceContext, c: SentCredit): Promise<void> {
@@ -154,7 +155,7 @@ export class BillsService {
     const [id, billId] = [uuidOf(c.id), uuidOf(c.against.id)];
     // Two credit notes of one bill at the same moment: the second is worked out from what the first left.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`credit:${device.orgId}:${billId}`}, 0))`);
-    const { rows: [bill] } = await tx.execute<{ number: string; day: string; grand: string; customer_id: string | null; place: string | null }>(sql`SELECT number, bill_date::text AS day, grand_total AS grand, customer_id, place_of_supply AS place FROM sales.bill WHERE org_id = ${device.orgId} AND id = ${billId} AND terminal_id = ${device.terminalId}`);
+    const { rows: [bill] } = await tx.execute<{ number: string; day: string; grand: string; customer_id: string | null; place: string | null }>(sql`SELECT number, bill_date::text AS day, grand_total AS grand, customer_id, place_of_supply AS place FROM sales.bill WHERE org_id = ${device.orgId} AND id = ${billId}`);
     if (!bill || bill.number !== c.against.number || bill.day !== c.against.billDate || bill.place !== (c.place?.stateCode ?? null)) throw new Refused('BILL');
     // Onto an account only where the bill was on one.
     if (c.mode === 'kadan' && !bill.customer_id) throw new Refused('BILL');

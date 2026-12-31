@@ -4,6 +4,14 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — Goods come back at any counter (WSO-066)
+
+- **F9 on the returns page** looks for a bill among all counters of the shop, also of a PC that was replaced.
+- **Money goes out once**: the cloud is asked again at that moment, the selling counter is told, and a counter that has been silent is said to be.
+- The store of a counter gives up the tie between credit notes and its own bills when the new version opens it.
+- Migration 0029, ADR-042; ISS-082 closed.
+- Released on the way: `2026.12.31-a8cea82` with profit and loss (WSO-065).
+
 ## 2026-12-31 — Profit and loss (WSO-065)
 
 - **Profit and loss** in the menu: a month beside the one before, what the best items brought, and what was sold below cost.

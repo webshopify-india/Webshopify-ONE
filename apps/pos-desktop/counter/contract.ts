@@ -132,6 +132,12 @@ export interface FoundBill {
   grandPaise: number;
   buyer: string | null;
 }
+/** A bill of another counter, and since when that one has not been heard of, if it is a while. */
+export interface FoundElsewhere extends FoundBill {
+  counter: string;
+  silentSince: string | null;
+}
+export type ElsewhereResult = { ok: true; found: FoundElsewhere[] } | { ok: false; problem: 'OFFLINE' };
 /** A saved bill, for goods that come back: its lines as sold, and how much of each came back already. */
 export interface SoldBill extends Omit<FoundBill, 'buyer'> {
   lines: BillLine[];
@@ -141,6 +147,8 @@ export interface SoldBill extends Omit<FoundBill, 'buyer'> {
   onAccount: { id: string; name: string; nameTa: string | null } | null;
   /** A registered shop names the buyer on every credit note. */
   buyerNeeded: boolean;
+  /** Where another counter made it. */
+  elsewhere: Pick<FoundElsewhere, 'counter' | 'silentSince'> | null;
 }
 export interface GiveBack {
   billId: string;
@@ -153,7 +161,7 @@ export interface GiveBack {
 /** `PIN`: the approver's PIN was not right. `APPROVER`: a manager has to allow it and none was named. */
 export type GiveBackResult =
   | { ok: true; id: string; number: string; grandPaise: number }
-  | { ok: false; problem: ReturnProblem | 'LOCKED' | 'CLOCK' | 'REMOVED' | 'SHOP_GAPS' | 'NO_SHIFT' | 'NOT_SAVED' | 'APPROVER' }
+  | { ok: false; problem: ReturnProblem | 'LOCKED' | 'CLOCK' | 'REMOVED' | 'SHOP_GAPS' | 'NO_SHIFT' | 'NOT_SAVED' | 'APPROVER' | 'OFFLINE' }
   | { ok: false; problem: 'PIN'; pin: PinResult };
 
 /** A payment on an account. */
@@ -228,6 +236,8 @@ export interface CounterBridge {
   /** This counter's bills by their number, or a part of it; the latest ones for an empty text. */
   findBills(text: string): Promise<FoundBill[]>;
   soldBill(id: string): Promise<SoldBill | null>;
+  /** Bills of the shop's other counters, by at least four signs of the number. Needs the line to the cloud. */
+  askElsewhere(text: string): Promise<ElsewhereResult>;
   /** Take goods back. Where the shop has managers, one of them allows it. */
   giveBack(request: GiveBack, approver: { id: string; pin: string } | null): Promise<GiveBackResult>;
   /** A bill or credit note on A4, the last one if none is named; null when there is none, or it is only a payment. */
@@ -264,4 +274,4 @@ declare global {
   }
 }
 
-export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save', 'receipt', 'print', 'setup', 'usePrinter', 'testPage', 'printTest', 'join', 'refresh', 'copyTo', 'dateIsRight', 'hold', 'held', 'resume', 'unlock', 'lock', 'approve', 'shift', 'openShift', 'moveCash', 'closeShift', 'findBills', 'soldBill', 'giveBack', 'allowKadan', 'findCustomers', 'addCustomer', 'receive', 'sheet', 'printPage', 'savePdf', 'business'] as const satisfies ReadonlyArray<keyof CounterBridge>;
+export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save', 'receipt', 'print', 'setup', 'usePrinter', 'testPage', 'printTest', 'join', 'refresh', 'copyTo', 'dateIsRight', 'hold', 'held', 'resume', 'unlock', 'lock', 'approve', 'shift', 'openShift', 'moveCash', 'closeShift', 'findBills', 'soldBill', 'askElsewhere', 'giveBack', 'allowKadan', 'findCustomers', 'addCustomer', 'receive', 'sheet', 'printPage', 'savePdf', 'business'] as const satisfies ReadonlyArray<keyof CounterBridge>;
