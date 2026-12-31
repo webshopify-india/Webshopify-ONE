@@ -106,7 +106,7 @@ IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in t
 | F-FIN-005 | GSTR-3B summary. Built in WSO-063 (ADR-039) | R1 | P0 | AC-FIN-002 |
 | F-FIN-006 | Expenses with categories and attachments. Built in WSO-064 (ADR-040), without attachments | R1 | P1 | AC-FIN-003 |
 | F-FIN-007 | Cash and bank accounts | R1 | P1 | AC-FIN-003 |
-| F-FIN-008 | Simple profit and loss | R1 | P1 | AC-FIN-004 |
+| F-FIN-008 | Simple profit and loss. Built in WSO-065 (ADR-041) | R1 | P1 | AC-FIN-004 |
 | F-FIN-009 | Tally-compatible and Excel exports | R1 | P0 | AC-FIN-005 |
 | F-FIN-010 | Accountant read-only role | R1 | P0 | AC-ADMIN-003 |
 | F-FIN-011 | E-invoice through an IRP or GSP with IRN and signed QR | R1.1 | P1 | — |

@@ -2,12 +2,30 @@ import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/com
 import { AllowWhenReadOnly } from '../subscriptions/allow-read-only.decorator';
 import { requireTenant } from '../tenant/tenant-context';
 import { LedgerService } from './ledger.service';
+import { ProfitService } from './profit.service';
 
 type Fields = Record<string, unknown>;
 
 @Controller('ledger')
 export class LedgerController {
-  constructor(private readonly ledger: LedgerService) {}
+  constructor(
+    private readonly ledger: LedgerService,
+    private readonly profits: ProfitService,
+  ) {}
+
+  /** Sales less cost, losses and expenses of a month. */
+  @Get('profit')
+  profit(@Query('month') month?: string, @Query('branchId') branchId?: string) {
+    return this.profits.report(requireTenant(), { month, branchId });
+  }
+
+  @AllowWhenReadOnly()
+  @Post('profit/excel')
+  @HttpCode(200)
+  async profitExcel(@Query('month') month?: string, @Query('branchId') branchId?: string) {
+    const { name, file } = await this.profits.workbook(requireTenant(), { month, branchId });
+    return { name, base64: file.toString('base64') };
+  }
 
   @Get('day-book')
   dayBook(@Query('day') day?: string, @Query('branchId') branchId?: string) {

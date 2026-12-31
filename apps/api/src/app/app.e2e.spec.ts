@@ -3622,6 +3622,108 @@ describe.skipIf(!hasDb)('API end to end', () => {
     }
   }, 60_000);
 
+  it('works out the profit of a month from what the goods had cost when they were sold, whatever they cost later (ADR-041, WSO-065, AC-FIN-004)', async () => {
+    const alt = String((Number(suffix) + 93) % 100_000_000).padStart(8, '0');
+    const auth = { authorization: `Bearer ${(await signIn(`9${alt}0`)).token}` };
+    await call('POST', '/organisations', { legalName: 'Margin Stores', tradeName: 'Margin Stores', gstScheme: 'regular', gstin: '33AAAAA0000A1Z0', ownerName: 'Devi' }, auth);
+    const orgId = ((await call('GET', '/organisations/current', undefined, auth)).json['organisation'] as Json)['id'] as string;
+    const branch = (((await call('GET', '/branches', undefined, auth)).json['branches'] as Json[])[0]) as { id: string; invoicePrefix: string };
+    const created = await call('POST', '/terminals', { branchId: branch.id, code: 'K1', name: 'Front' }, auth);
+    const device = { authorization: `Device ${(await call('POST', '/terminals/register', { code: created.json['registrationCode'], devicePublicKey: 'ed25519:test' })).json['deviceToken']}` };
+    const today = todayInIndia(), month = today.slice(0, 7);
+    const item = async (name: string, tax_class: string, over: object = {}) => {
+      const made = await call('POST', '/catalogue/products', { name, selling_price: 118, tax_class, hsn_code: '1512', ...over }, auth);
+      expect(made.status, JSON.stringify(made.json)).toBe(201);
+      return { product: made.json['id'] as string, id: (made.json['variant'] as Json)['id'] as string, rate: tax_class === 'NIL' ? 0 : 18 };
+    };
+    type Item = Awaited<ReturnType<typeof item>>;
+    const [oil, rice, soap, milk, dal] = [await item('Oil', 'GST18'), await item('Rice', 'NIL'), await item('Soap', 'GST18'), await item('Milk', 'NIL', { track_batches: 'yes' }), await item('Dal', 'NIL')];
+    const balaji = (await call('POST', '/purchases/suppliers', { name: 'Balaji', gstin: '33AABCB1234D1Z9' }, auth)).json['id'] as string;
+    let bills = 0;
+    const buy = async (of: Item, qty: number, unitCost: number, over: object = {}) => {
+      const made = await call('POST', '/purchases/bills', { branchId: branch.id, supplierId: balaji, supplierInvoiceNo: `B-${++bills}`, billDate: today, lines: [{ variantId: of.id, qty, unitCost, ...over }] }, auth);
+      expect(made.status, JSON.stringify(made.json)).toBe(201);
+    };
+    const room = resolve(__dirname, '../../../../tmp');
+    mkdirSync(room, { recursive: true });
+    const dir = mkdtempSync(join(room, 'api-profit-'));
+    const shop = { name: 'Margin Stores', nameTa: null, address: 'x', state: 'Tamil Nadu', stateCode: '33', phone: null, taxMode: 'regular' as const, gstin: '33AAAAA0000A1Z0', fssai: null, hsnDigits: 4 as const };
+    const store = new CounterStore(join(dir, 'counter.db'), { branch: branch.invoicePrefix, counter: 'K1', roundToRupee: true, shop });
+    const arrive = async () => {
+      const waiting = store.waiting();
+      const answers = (await call('POST', '/counter/messages', { messages: waiting }, device)).json['answers'] as Array<{ key: string; status: 'applied' }>;
+      expect(new Set(answers.map((a) => a.status))).toEqual(new Set(['applied']));
+      store.settle(answers);
+    };
+    const sell = async (of: Item, pieces: number, pricePaise = 11_800) => {
+      const made = store.commit({ type: of.rate ? 'I' : 'B', billDate: today, lines: [{ variantId: of.id, name: 'x', nameTa: null, unit: 'PCS', hsnCode: '1512', qtyMilli: pieces * 1_000, pricePaise, mrpPaise: null, discountPaise: 0, ratePercent: of.rate, cessPercent: 0 }], payments: [{ mode: 'cash', amountPaise: pieces * pricePaise }], recipient: null });
+      await arrive();
+      return made;
+    };
+    const read = async (query = `month=${month}`, headers: Record<string, string> = auth) => call('GET', `/ledger/profit?${query}`, undefined, headers);
+    const now = async () => (await read()).json['now'];
+    try {
+      // Three sold while a litre had cost 70, two after it had cost 80; one of the first comes back, spoilt.
+      await buy(oil, 10, 70);
+      const first = await sell(oil, 3);
+      await buy(oil, 5, 80);
+      await sell(oil, 2);
+      store.takeBack({ billId: first.id, lines: [{ lineNo: 1, qtyMilli: 1_000 }], mode: 'cash', reason: 'Leaked', restock: false, recipient: { name: 'Mani', address: 'Karur', state: 'Tamil Nadu', stateCode: '33' } }, today);
+      await arrive();
+      expect(await now()).toEqual({ sales: 400, cost: 300, gross: 100, writtenOff: 70, expenses: 0, profit: 30 });
+      // Of the batch that went, not of the one bought last; below cost; and with a cost nobody knows.
+      await buy(milk, 5, 30, { batchNo: 'M1', expiryDate: addDays(today, 5) });
+      await buy(milk, 5, 50, { batchNo: 'M2', expiryDate: addDays(today, 30) });
+      await sell(milk, 1);
+      await buy(soap, 5, 90);
+      await sell(soap, 1, 5_900);
+      await sell(rice, 1);
+      // Thrown away at what it cost now; spent; and found at a count, which is no profit.
+      const adjust = async (reason: string, quantity: number) => expect((await call('POST', '/inventory/adjustments', { branchId: branch.id, variantId: oil.id, reason, quantity }, auth)).status).toBe(201);
+      await adjust('wastage', 1);
+      await adjust('adjustment', 2);
+      expect((await call('POST', '/ledger/expenses', { id: randomUUID(), branchId: branch.id, category: 'rent', amount: 100, mode: 'bank' }, auth)).status).toBe(201);
+      const report = (await read()).json;
+      expect(report['now']).toEqual({ sales: 686, cost: 420, gross: 266, writtenOff: 150, expenses: 100, profit: 16 });
+      expect(report['before']).toEqual({ sales: 0, cost: 0, gross: 0, writtenOff: 0, expenses: 0, profit: 0 });
+      expect(report).toMatchObject({ stockFound: 160, expenses: [{ category: 'rent', amount: 100 }], unknown: { sales: 118, items: [{ name: 'Rice' }] } });
+      expect([(report['best'] as Json[]).map((i) => [i['name'], i['qty'], i['sales'], i['cost'], i['gross']]), (report['losing'] as Json[]).map((i) => [i['name'], i['gross']])]).toEqual([[['Rice', 1, 118, 0, 118], ['Oil', 4, 400, 300, 100], ['Milk', 1, 118, 30, 88]], [['Soap', -40]]]);
+      // Dearer tomorrow: what was sold stays as it was. A cost said later counts for what had none.
+      await buy(oil, 1, 95);
+      expect(await now()).toEqual(report['now']);
+      expect((await call('PATCH', `/catalogue/products/${rice.product}`, { cost_price: 60 }, auth)).status).toBe(200);
+      expect((await read()).json).toMatchObject({ now: { cost: 480, profit: -44 }, unknown: { sales: 0, items: [] } });
+
+      // Whatever is bought and sold in whatever order: sales less the cost of the day.
+      let seed = Number(suffix) || 1, cost = 0, sold = 0, spentOn = 0;
+      const pick = (n: number) => (seed = (seed * 48_271) % 2_147_483_647) % n;
+      for (let i = 0; i < 24; i++) {
+        if (i === 0 || pick(3) === 0) { cost = 40 + pick(60); await buy(dal, 1 + pick(5), cost); }
+        else { const n = 1 + pick(4); await sell(dal, n); sold += 118 * n; spentOn += cost * n; }
+      }
+      expect((await read()).json['now']).toEqual({ sales: 686 + sold, cost: 480 + spentOn, gross: 206 + sold - spentOn, writtenOff: 150, expenses: 100, profit: -44 + sold - spentOn });
+
+      const excel = await call('POST', `/ledger/profit/excel?month=${month}`, {}, auth);
+      expect([excel.status, excel.json['name']]).toEqual([200, `Profit-${month}.xlsx`]);
+      const values = [...unzipped(Buffer.from(String(excel.json['base64']), 'base64'))['xl/worksheets/sheet1.xml'].matchAll(/<v>(.*?)<\/v>/g)].map((m) => m[1]);
+      expect(values.slice(-2)).toEqual([(-44 + sold - spentOn).toFixed(2), (-44 + sold - spentOn).toFixed(2)]);
+
+      expect([(await read('month=2999-01')).status, (await read('month=x')).status, (await read(`month=${month}&branchId=${randomUUID()}`)).status]).toEqual([400, 400, 200]);
+      const may: Record<string, number[]> = { manager: [200, 403], accountant: [200, 200], cashier: [403, 403] };
+      for (const [i, role] of Object.keys(may).entries()) {
+        expect((await call('POST', '/users', { name: role, phone: `9${alt}${i + 1}`, role }, auth)).status).toBe(201);
+        const theirs = { authorization: `Bearer ${(await signIn(`9${alt}${i + 1}`)).token}`, 'x-org-id': orgId };
+        expect([(await read(undefined, theirs)).status, (await call('POST', '/ledger/profit/excel', {}, theirs)).status], role).toEqual(may[role]);
+      }
+      const stranger = { authorization: `Bearer ${(await signIn(`9${alt}5`)).token}` };
+      await call('POST', '/organisations', { legalName: 'Other', tradeName: 'Other', gstScheme: 'unregistered', ownerName: 'X' }, stranger);
+      expect((await read(undefined, stranger)).json).toMatchObject({ now: { sales: 0, cost: 0, profit: 0 }, best: [], losing: [] });
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
   it('replaces the PC of a counter by a counter of its own, and takes the bills the old one could not send from its second copy, for whoever may bring them (ADR-028, ISS-078, ISS-081)', async () => {
     const alt = String((Number(suffix) + 11) % 100_000_000).padStart(8, '0');
     const shopOf = async (phone: string) => {

@@ -10,6 +10,7 @@ import { DB } from '../db/db.module';
 import { AuditService } from '../platform/audit.service';
 import { xlsx, type Cell } from '../reports/xlsx';
 import { byCategory, byMode } from './day-book';
+import { inBranches, monthEnd, type Span } from './span';
 
 type Row = Record<string, unknown>;
 type Fields = Record<string, unknown>;
@@ -21,8 +22,6 @@ const invalid = (errors: FieldError[]) => new BadRequestException({ message: 'So
 /** The day in India of a moment. */
 const dayOf = (column: SQL) => sql`(${column} AT TIME ZONE 'Asia/Kolkata')::date`;
 
-/** Where the figures are taken from: a list of branches, or null for all, and with that what names no branch. */
-interface Span { from: string; to: string; ids: readonly string[] | null }
 
 /** The day book: the money of each day, and what the shop spends (ADR-040). Worked out from the documents each time, so that a late bill is in it. */
 @Injectable()
@@ -224,6 +223,3 @@ export class LedgerService {
     return rows.map((r) => ({ shiftId: r['shift_id'] as string, line: r['line_no'] as number, date: r['day'] as string, at: new Date(r['at'] as string).toISOString(), counter: r['counter'] as string, by: r['by_name'] as string | null, amount: Number(r['amount']), reason: r['reason'] as string, setAside: r['aside'] as boolean }));
   }
 }
-
-const inBranches = (ids: readonly string[] | null) => (column: SQL): SQL => (ids === null ? sql`true` : ids.length === 0 ? sql`false` : sql`${column} IN (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})`);
-const monthEnd = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10);

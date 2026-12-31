@@ -4,6 +4,14 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — Profit and loss (WSO-065)
+
+- **Profit and loss** in the menu: a month beside the one before, what the best items brought, and what was sold below cost.
+- **Every stock movement keeps what the goods cost at that moment**, so that a month of the past stays as it was when a price changes.
+- **An Excel file** with the months since April and every item.
+- Migration 0028: movements are found by their document, which bills and returns ask for too. ADR-041.
+- Released on the way: `2026.12.31-03f7ce5` with the day book (WSO-064).
+
 ## 2026-12-31 — The day book (WSO-064)
 
 - **Day book** in the menu: what came in and went out on a day, by cash, UPI, card, bank and cheque, and every entry behind it.

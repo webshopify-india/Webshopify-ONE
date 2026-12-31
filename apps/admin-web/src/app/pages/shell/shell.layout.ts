@@ -83,6 +83,7 @@ type NoticeTone = 'info' | 'warn' | 'stop';
             <a routerLink="/app/purchases" routerLinkActive="is-active">{{ t('nav.purchases') }}</a>
             <a routerLink="/app/suppliers" routerLinkActive="is-active">{{ t('nav.suppliers') }}</a>
             <a routerLink="/app/day-book" routerLinkActive="is-active">{{ t('dayBook.title') }}</a>
+            <a routerLink="/app/profit" routerLinkActive="is-active">{{ t('profit.title') }}</a>
             <a routerLink="/app/reports" routerLinkActive="is-active">{{ t('nav.reports') }}</a>
           }
           <a routerLink="/app/subscription" routerLinkActive="is-active">{{ t('nav.subscription') }}</a>
