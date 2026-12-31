@@ -6,7 +6,7 @@ import { cp, readFile, writeFile } from 'node:fs/promises';
 
 const out = 'dist/apps/pos-desktop';
 const common = { bundle: true, platform: 'node', format: 'cjs', external: ['electron', 'koffi'], outExtension: { '.js': '.cjs' }, tsconfig: 'tsconfig.base.json', sourcemap: true, logLevel: 'warning' };
-await build({ ...common, entryPoints: ['apps/pos-desktop/electron/main.ts', 'apps/pos-desktop/electron/preload.ts'], outdir: `${out}/electron`, target: 'node24' });
+await build({ ...common, entryPoints: ['apps/pos-desktop/electron/main.ts', 'apps/pos-desktop/electron/preload.ts', 'apps/pos-desktop/counter/voice-program.ts'], outdir: `${out}/electron`, outbase: 'apps/pos-desktop/electron', entryNames: '[name]', target: 'node24' });
 await build({ ...common, entryPoints: ['apps/pos-desktop/counter/helper.ts'], outdir: `${out}/tauri`, target: 'node22' });
 
 // The same window for Tauri, but for the name of the nonce: Tauri writes its own into this word.

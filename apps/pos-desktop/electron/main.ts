@@ -43,6 +43,8 @@ async function start() {
   // Linux is for tests only, on machines without a keyring; on Windows the secret is sealed for this person on this computer.
   if (process.platform === 'linux') safeStorage.setUsePlainTextEncryption(true);
   const vault = safeStorage.isEncryptionAvailable() ? { seal: (text: string) => safeStorage.encryptString(text).toString('base64'), open: (sealed: string) => safeStorage.decryptString(Buffer.from(sealed, 'base64')) } : null;
+  // An installer may bring the recogniser's files along; from the project's folder they are named at the start.
+  const voiceFolder = app.isPackaged ? path.join(process.resourcesPath, 'voice') : given('voice');
   const counter = openCounter(app.getPath('userData'), {
     vault,
     askFolder: async () => {
@@ -60,6 +62,7 @@ async function start() {
         return true;
       },
     },
+    voice: voiceFolder ? { folder: path.resolve(voiceFolder), program: path.join(__dirname, 'voice-program.cjs') } : null,
     version: app.isPackaged ? app.getVersion() : 'dev',
     // Installed, it has a few made-up goods to try it with until it joins a shop, and nobody sets its clock from outside.
     ...(app.isPackaged ? { demo: 100 } : { demo: Number(given('demo') ?? 0), clock: Number(given('clock') ?? 0) }),
@@ -67,7 +70,11 @@ async function start() {
   app.on('will-quit', () => counter.close());
 
   protocol.handle('app', serve);
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
+  // The microphone, for the counter's own window and only where it can find items by voice; nothing else, and never a camera.
+  session.defaultSession.setPermissionRequestHandler((contents, permission, answer, details) => {
+    const kinds = 'mediaTypes' in details ? details.mediaTypes : undefined;
+    answer(permission === 'media' && counter.hears() && contents.getURL().startsWith(`${ORIGIN}/`) && kinds?.length === 1 && kinds[0] === 'audio');
+  });
   for (const [name, answer] of Object.entries(counter.answers)) {
     ipcMain.handle(`counter:${name}`, (event: IpcMainInvokeEvent, ...args: unknown[]) => {
       // The whole beginning of the address: Node gives no origin for a scheme of our own.

@@ -186,6 +186,8 @@ ${['shop', 'bill', 'bill_line', 'bill_payment', 'credit_note', 'credit_line', 'k
  * on the disk before the bill is said to be saved and its receipt printed.
  */
 export class CounterStore {
+  /** How often a name was written since the store was opened. */
+  private named = 0;
   private readonly db: DatabaseSync;
   private readonly prepared = new Map<string, StatementSync>();
   private shopId: number;
@@ -286,6 +288,7 @@ export class CounterStore {
     );
     const { rowid } = this.sql('SELECT rowid FROM product WHERE variant_id = ?').get(p.variantId) as { rowid: number };
     this.sql('DELETE FROM product_text WHERE rowid = ?').run(rowid);
+    this.named++;
     this.sql('INSERT INTO product_text (rowid, variant_id, name, name_ta) VALUES (?, ?, ?, ?)').run(rowid, p.variantId, p.name, p.nameTa ?? '');
     for (const code of p.barcodes) this.sql('INSERT INTO barcode VALUES (?, ?) ON CONFLICT (code) DO UPDATE SET variant_id = excluded.variant_id').run(code, p.variantId);
   }
@@ -353,6 +356,16 @@ export class CounterStore {
 
   productCount(): number {
     return (this.sql('SELECT count(*) AS n FROM product').get() as { n: number }).n;
+  }
+
+  /** Every item by its names, and a number that changes with them. */
+  names(): Array<{ id: string; name: string; nameTa: string | null }> {
+    return this.sql('SELECT variant_id AS id, name, name_ta AS nameTa FROM product').all() as Array<{ id: string; name: string; nameTa: string | null }>;
+  }
+
+  namesVersion(): string {
+    const { n, last } = this.sql('SELECT count(*) AS n, max(rowid) AS last FROM product_text').get() as { n: number; last: number | null };
+    return `${n}.${last}.${this.named}`;
   }
 
   /** Items whose English or Tamil name has words that begin so, in any order. */

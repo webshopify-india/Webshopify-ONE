@@ -5,7 +5,9 @@
  *
  *   pnpm nx build pos-desktop
  *   pnpm --dir tools/counter-installer install --ignore-workspace --frozen-lockfile --ignore-scripts
- *   node tools/counter-installer/build.mjs [--version=2026.12.31] [--fast]
+ *   node tools/counter-installer/build.mjs [--version=2026.12.31] [--fast] [--voice]
+ *
+ * `--voice`: with the files for finding items by voice (ADR-047), from `node tools/voice/fetch.mjs`.
  *
  * The installer is written to dist/installer. Everything fetched on the way stays inside the project, under tmp/.
  */
@@ -44,6 +46,8 @@ const version = process.argv.find((a) => a.startsWith('--version='))?.slice(10) 
 if (!/^\d{4}\.\d{1,2}\.\d{1,2}$/.test(version)) throw new Error(`not a version: ${version}`);
 
 const built = path.join(root, 'dist/apps/pos-desktop');
+const voice = process.argv.includes('--voice') ? path.join(root, 'tmp/voice') : null;
+if (voice && readdirSync(voice).sort().join() !== 'ta.tzf.gz,tinyasr.wasm,vad.onnx.gz') throw new Error('first: node tools/voice/fetch.mjs');
 const out = path.join(root, 'dist/installer');
 const app = path.join(root, 'tmp/installer/app');
 const modules = path.join(root, 'tmp/installer/node_modules');
@@ -88,7 +92,7 @@ await build({
     compression: process.argv.includes('--fast') ? 'store' : 'normal',
     npmRebuild: false,
     files: ['**/*'],
-    extraResources: [{ from: modules, to: 'node_modules' }],
+    extraResources: [{ from: modules, to: 'node_modules' }, ...(voice ? [{ from: voice, to: 'voice' }, { from: path.join(root, 'tools/voice/LICENSE-TinyASR.txt'), to: 'voice/LICENSE-TinyASR.txt' }] : [])],
     electronLanguages: ['en-GB', 'en-US', 'ta'],
     // The program is a billing counter and nothing else: not a Node one can hand a script to, and it runs only its own files.
     electronFuses: { runAsNode: false, enableNodeOptionsEnvironmentVariable: false, enableNodeCliInspectArguments: false, enableEmbeddedAsarIntegrityValidation: true, onlyLoadAppFromAsar: true, enableCookieEncryption: true },

@@ -125,6 +125,14 @@ export interface CounterState {
   shiftSince: string | null;
   /** The owner wants no bill without an open shift. */
   shiftRequired: boolean;
+  /** Can it find items by voice? */
+  voice: boolean;
+}
+
+/** What was heard, and the items whose names come near it. */
+export interface Heard {
+  said: string;
+  items: Item[];
 }
 
 /** An item on a key of its own; null: it is not sold any more, and the key keeps its place. */
@@ -218,6 +226,8 @@ export interface CounterBridge {
   state(): Promise<CounterState>;
   scan(code: string): Promise<Item | null>;
   search(text: string): Promise<Item[]>;
+  /** Items by a name that was spoken: 16,000 samples a second, a few seconds at most. Nothing of it is kept. Null: it did not work. */
+  hear(pcm: Float32Array): Promise<Heard | null>;
   draft(lines: Line[], buyer: Buyer | null, whole: Off | null, customerId?: string | null): Promise<void>;
   /** Kadan goes on the account of the customer named here. `over`: the person has seen that it goes beyond the limit; where there are managers their PIN is asked instead (`allowKadan`). */
   save(lines: Line[], payments: Payment[], buyer: Buyer | null, whole: Off | null, customerId?: string | null, over?: boolean): Promise<SaveResult>;
@@ -288,4 +298,4 @@ declare global {
   }
 }
 
-export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save', 'receipt', 'print', 'setup', 'usePrinter', 'testPage', 'printTest', 'join', 'refresh', 'copyTo', 'dateIsRight', 'hold', 'held', 'resume', 'unlock', 'lock', 'approve', 'shift', 'openShift', 'moveCash', 'closeShift', 'quickKeys', 'setQuickKeys', 'findBills', 'soldBill', 'askElsewhere', 'giveBack', 'allowKadan', 'findCustomers', 'addCustomer', 'receive', 'sheet', 'printPage', 'savePdf', 'business'] as const satisfies ReadonlyArray<keyof CounterBridge>;
+export const CHANNELS = ['state', 'scan', 'search', 'hear', 'draft', 'save', 'receipt', 'print', 'setup', 'usePrinter', 'testPage', 'printTest', 'join', 'refresh', 'copyTo', 'dateIsRight', 'hold', 'held', 'resume', 'unlock', 'lock', 'approve', 'shift', 'openShift', 'moveCash', 'closeShift', 'quickKeys', 'setQuickKeys', 'findBills', 'soldBill', 'askElsewhere', 'giveBack', 'allowKadan', 'findCustomers', 'addCustomer', 'receive', 'sheet', 'printPage', 'savePdf', 'business'] as const satisfies ReadonlyArray<keyof CounterBridge>;

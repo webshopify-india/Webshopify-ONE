@@ -35,6 +35,9 @@
       <label for="field">{{ ask() }} @if (!special() && !paying()) { <kbd>F1</kbd> }</label>
       <input #field id="field" class="ws-input" autocomplete="off" spellcheck="false" [attr.inputmode]="asking() || paying() ? 'decimal' : null" [placeholder]="special() || paying() ? '' : t('find')" [value]="typed()" (input)="type(field.value)"
         [attr.aria-controls]="found().length ? 'found' : null" [attr.aria-activedescendant]="found().length ? 'found-' + foundAt() : null" />
+      @if (voice() && !special() && !paying()) {
+        <button type="button" class="ws-btn ws-btn--ghost voice" [class.voice--on]="hearing() === 'listens'" [disabled]="hearing() === 'thinks'" (pointerdown)="$event.preventDefault(); listen()" (pointerup)="heardAll()" (pointerleave)="heardAll()" data-testid="voice">{{ t(hearing() ? 'voice.' + hearing() : 'voice.say') }} <kbd>Insert</kbd></button>
+      }
       @if (naming(); as n) { <p class="hint" data-testid="buyer-hint">@if (n.step === 'state') { <strong>{{ stateTyped() ? stateTyped()!.name + ' (' + stateTyped()!.code + ')' : '—' }}</strong> {{ t(n.gstin ? 'buyer.goesHint' : 'buyer.stateHint') }} } @else { {{ t(n.step === 'who' && buyer() ? 'buyer.remove' : n.step === 'who' && taxMode() !== 'unregistered' ? 'buyer.whoHint' : 'buyer.hint') }} } <kbd>Esc</kbd></p> }
       @if (cutting()) { <p class="hint" data-testid="off-hint">{{ t('off.hint', { percent: discountPercent() }) }} <kbd>Esc</kbd></p> }
       @if (aside(); as all) {

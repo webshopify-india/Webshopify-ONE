@@ -15,6 +15,7 @@ import { ReturnsPage } from './returns';
 import { ShiftPage } from './shift';
 import { SheetPage } from './sheet-page';
 import { ShopSetup } from './shop';
+import { Mic } from './mic';
 import { indianTime } from './time';
 import { amountPaise, discountText, discountTyped, qtyMilli, qtyText, soldInParts } from './typed';
 
@@ -34,7 +35,7 @@ const MODES: ReadonlyArray<{ mode: Mode; key: string }> = [{ mode: 'cash', key: 
   selector: 'ws-billing',
   imports: [AccountsPage, PinPage, PrinterSetup, QuickKeysPage, ReturnsPage, SheetPage, ShiftPage, ShopSetup],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '(document:keydown)': 'key($event)', '(document:pointerdown)': 'touch()' },
+  host: { '(document:keydown)': 'key($event)', '(document:keyup)': 'keyUp($event)', '(window:blur)': 'heardAll()', '(document:pointerdown)': 'touch()' },
   templateUrl: './billing.html',
   styleUrl: './billing.scss',
 })
@@ -63,6 +64,10 @@ export class BillingScreen implements OnInit {
   protected readonly quickRow = signal(0);
   protected readonly quickShown = computed(() => this.quick().slice(this.quickRow() * 10, this.quickRow() * 10 + 10));
   protected readonly found = signal<Item[]>([]);
+  /** The counter can find items by voice; and what it is doing about it. */
+  protected readonly voice = signal(false);
+  protected readonly hearing = signal<'listens' | 'thinks' | null>(null);
+  private mic: { mic: Mic; open: Promise<boolean>; until: ReturnType<typeof setTimeout> } | null = null;
   protected readonly foundAt = signal(0);
   /** An item whose quantity is being asked: a new one, or the line at that place. */
   protected readonly asking = signal<{ item: Item; line: number | null } | null>(null);
@@ -171,6 +176,7 @@ export class BillingScreen implements OnInit {
       this.clock.set(s.clock);
       this.waiting.set(s.waiting);
       this.discountPercent.set(s.discountPercent);
+      this.voice.set(s.voice);
       this.usePeople(s);
       this.lockIfLeft();
       void this.lookAtKeys();
@@ -194,6 +200,7 @@ export class BillingScreen implements OnInit {
     this.account.set(s.account);
     this.clock.set(s.clock);
     this.discountPercent.set(s.discountPercent);
+    this.voice.set(s.voice);
     this.usePeople(s);
     await this.lookAtKeys();
     if (this.show(s)) this.notice.set({ kind: 'info', text: this.t('recovered') });
@@ -331,7 +338,8 @@ export class BillingScreen implements OnInit {
     // With the list of bills open, Enter alone takes one; a scan is the first item of a new bill.
     if (this.aside() && !value) return void this.resume();
     this.aside.set(null);
-    if (!value) return;
+    // An empty field with items under it: they were found by voice.
+    if (!value && !chosen) return;
     this.clearField();
     if (chosen) return this.add(chosen);
     // A question that fails is said, and does not hold up the scans behind it.
@@ -407,6 +415,50 @@ export class BillingScreen implements OnInit {
     this.notice.set({ kind: 'error', text: this.t('stopped') });
   }
 
+  // ---- by voice ----
+
+  /** Hears as long as the key or the button is held (ADR-047). It only fills the list under the field: a person chooses. */
+  protected listen(): void {
+    if (!this.voice() || this.hearing() || this.away() || this.special() || this.paying() || this.busy()) return;
+    this.clearField();
+    this.notice.set(null);
+    this.hearing.set('listens');
+    const mic = new Mic();
+    this.mic = { mic, open: mic.open().then(() => true, () => false), until: setTimeout(() => void this.heardAll(), 7_000) };
+  }
+
+  protected async heardAll(): Promise<void> {
+    const now = this.mic;
+    if (!now) return;
+    this.mic = null;
+    clearTimeout(now.until);
+    const pcm = now.mic.stop();
+    const no = this.searchNo;
+    this.hearing.set('thinks');
+    try {
+      if (!(await now.open)) return this.notice.set({ kind: 'error', text: this.t('voice.noMic') });
+      // Shorter than any name: the key was only touched.
+      if (pcm.length < 4_800) return this.notice.set({ kind: 'info', text: this.t('voice.hold') });
+      const heard = await this.counter.hear(pcm);
+      // Something was typed, scanned or opened meanwhile: that goes first.
+      if (no !== this.searchNo || this.away() || this.special() || this.paying()) return;
+      if (!heard) return this.notice.set({ kind: 'error', text: this.t('voice.failed') });
+      if (heard.items.length === 0) return this.notice.set({ kind: 'info', text: heard.said ? this.t('voice.unknown', { said: heard.said }) : this.t('voice.nothing') });
+      this.notice.set({ kind: 'info', text: this.t('voice.said', { said: heard.said }) });
+      this.found.set(heard.items);
+      this.foundFor = '';
+      this.foundAt.set(0);
+    } catch {
+      this.notice.set({ kind: 'error', text: this.t('voice.failed') });
+    } finally {
+      this.hearing.set(null);
+    }
+  }
+
+  protected keyUp(event: KeyboardEvent): void {
+    if (event.key === 'Insert') void this.heardAll();
+  }
+
   // ---- the keys ----
 
   protected key(event: KeyboardEvent): void {
@@ -429,6 +481,10 @@ export class BillingScreen implements OnInit {
     if (event.ctrlKey && event.key.toLowerCase() === 'p') {
       event.preventDefault();
       return this.afterScans(() => this.openSetup('sheet'));
+    }
+    if (event.key === 'Insert' && this.voice()) {
+      event.preventDefault();
+      return event.repeat ? undefined : this.listen();
     }
     const act = this.actionFor(event);
     if (!act) return;
