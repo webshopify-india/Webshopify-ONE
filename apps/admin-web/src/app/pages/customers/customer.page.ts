@@ -4,6 +4,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { RECEIPT_MODES, type Customer, type KadanEntry, type Statement } from '@webshopify-one/contracts';
 import { adminDictionaries, formatInr, translate } from '@webshopify-one/i18n';
 import { ApiError, ApiService } from '../../core/api.service';
+import { BranchStore } from '../../core/branch.store';
 import { I18nService } from '../../core/i18n.service';
 import { SessionStore } from '../../core/session.store';
 import { CustomerFormComponent } from './customer-form.component';
@@ -127,6 +128,7 @@ export class CustomerPage implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly page = inject(DOCUMENT);
   protected readonly session = inject(SessionStore);
+  private readonly branches = inject(BranchStore);
   protected readonly lang = this.i18n.lang;
   protected readonly modes = RECEIPT_MODES;
   protected readonly last = today();
@@ -217,7 +219,7 @@ export class CustomerPage implements OnInit {
     this.notice.set(null);
     try {
       const amount = Number(this.amount().trim() || NaN);
-      const c = await this.api.post<Customer>(`/customers/${this.id}/${kind}s`, { id: this.entryId, amount: kind === 'receipt' ? amount : this.way() * amount, date: this.date(), note: this.note(), ...(kind === 'receipt' ? { mode: this.mode() } : {}) });
+      const c = await this.api.post<Customer>(`/customers/${this.id}/${kind}s`, { id: this.entryId, amount: kind === 'receipt' ? amount : this.way() * amount, date: this.date(), note: this.note(), ...(kind === 'receipt' ? { mode: this.mode(), branchId: this.branches.currentId() ?? undefined } : {}) });
       await this.changed(c, kind === 'receipt' ? 'customers.received' : 'customers.adjusted');
     } catch (error) {
       this.fail(error);

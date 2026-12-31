@@ -126,7 +126,7 @@ As built by WSO-038 (migration `0008_purchases.sql`, ADR-015). Purchase document
 ### ledger
 - `account` (id, org_id, code, name, type) — light chart of accounts
 - `journal_entry` (id, org_id, date, source_type, source_id, lines jsonb, posted_at) — derived from bills, purchases, payments, expenses
-- `expense` (id, org_id, branch_id, date, category, amount, tax, paid_from, note, attachment_url)
+- `expense` (org_id, id, branch_id, spent_on, category, amount, mode, note, shift_id + line_no of the drawer's movement it was, cancelled_at, cancelled_by, cancel_reason) and `move_set_aside` (org_id, shift_id, line_no: money of a drawer that is no expense). Built in migration 0027 (ADR-040); tax and attachment are open
 - `cash_bank_account` (id, org_id, name, type, opening_balance)
 - `gst_period` (id, org_id, period `YYYY-MM`, status `open|exported|filed`, exported_at) and `gst_export` (period_id, kind `gstr1|gstr3b`, file_url, checksum)
 

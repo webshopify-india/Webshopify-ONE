@@ -4,6 +4,15 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — The day book (WSO-064)
+
+- **Day book** in the menu: what came in and went out on a day, by cash, UPI, card, bank and cheque, and every entry behind it.
+- **Expenses** of ten kinds, cancelled with a reason and never changed.
+- **Money taken from a drawer** is asked about: an expense, or none. It is counted once.
+- **A month as an Excel file** for the accountant.
+- Kadan and suppliers paid on the web now carry their branch. Migration 0027, ADR-040.
+- Released on the way: `2026.12.31-1a6e3b4` with GSTR-3B, the purchase register and the message for a lost line (WSO-063).
+
 ## 2026-12-31 — GSTR-3B and purchases (WSO-063)
 
 - **The GST report shows the summary for GSTR-3B** from the shop's own books, to compare with what the portal fills in, and what was bought.

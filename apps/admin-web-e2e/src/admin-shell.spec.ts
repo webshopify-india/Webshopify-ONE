@@ -2726,6 +2726,43 @@ for (const lang of LANGS) {
         await expect(phone.getByText(t('shared.gone'), { exact: true })).toBeVisible();
         await visitor.close();
 
+        // ---- the day book: money of the drawer counts once it is said what it was for ----
+        await page.getByRole('link', { name: t('dayBook.title'), exact: true }).click();
+        const drawer = page.getByTestId('unsorted');
+        await expect(drawer).toContainText('Milk');
+        const cashOut = async () => Number((await page.getByTestId('modes').getByRole('row').filter({ hasText: t('customers.mode.cash') }).getByRole('cell').nth(2).innerText()).replace(/[₹,]/g, ''));
+        const cashBefore = await cashOut();
+        await page.getByTestId('move').filter({ hasText: 'Milk' }).getByRole('button', { name: t('dayBook.isExpense'), exact: true }).click();
+        const form = page.getByTestId('expense-form');
+        await expect(form.getByLabel(t('dayBook.for'), { exact: true })).toBeFocused();
+        await form.getByRole('button', { name: t('payment.save'), exact: true }).click();
+        await expect(form).toContainText(lang === 'ta' ? 'பட்டியலில்' : 'from the list');
+        await form.getByLabel(t('dayBook.for'), { exact: true }).selectOption('tea');
+        await form.getByRole('button', { name: t('payment.save'), exact: true }).click();
+        await expect(page.getByTestId('told')).toHaveText(t('dayBook.saved'));
+        await expect(drawer).toHaveCount(0);
+        expect(await cashOut()).toBe(cashBefore + 200);
+        // Rent, by the keyboard alone; then it was the wrong amount.
+        await page.getByRole('button', { name: t('dayBook.add'), exact: true }).click();
+        await form.getByLabel(t('dayBook.for'), { exact: true }).selectOption('rent');
+        await form.getByLabel(t('payment.amount'), { exact: true }).fill('5000.50');
+        await form.getByLabel(t('payment.mode'), { exact: true }).selectOption('bank');
+        await page.keyboard.press('Tab');
+        await page.keyboard.press('Enter');
+        await expect(page.getByTestId('month')).toContainText('₹5,200.50');
+        expect(await page.locator('.ws-table-wrap').evaluateAll((frames) => frames.map((el) => el.scrollWidth - el.clientWidth).filter((px) => px > 1))).toEqual([]);
+        await page.screenshot({ path: test.info().outputPath(`50h-day-book-${lang}.png`), fullPage: true });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expectNoSidewaysScroll(page);
+        await page.setViewportSize({ width: 1280, height: 800 });
+        page.once('dialog', (d) => void d.accept('Wrong amount'));
+        await page.getByTestId('entry').filter({ hasText: t('dayBook.category.rent') }).getByRole('button', { name: t('dayBook.cancel'), exact: true }).click();
+        await expect(page.getByTestId('month')).toContainText('₹200.00');
+        await expect(page.getByTestId('entry').filter({ hasText: t('dayBook.category.rent') })).toContainText(t('dayBook.cancelled', { reason: 'Wrong amount' }));
+        const [days] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: t('dayBook.excel'), exact: true }).click()]);
+        expect(days.suggestedFilename()).toBe(`Day-book-${billDate.slice(0, 7)}.xlsx`);
+        await days.saveAs(test.info().outputPath(`day-${lang}.xlsx`));
+
         // ---- the month for the accountant ----
         const own = { ...hello.shop, address: 'x', phone: null, hsnDigits: 4, taxMode: 'regular', gstin: '33AAAAA0000A1Z0', test: true };
         const sold = bill(11, 2, { shop: own }), firm = bill(12, 1, { shop: own, recipient: { name: 'Karur Traders', address: 'Karur', state: 'Tamil Nadu', stateCode: '33', gstin: '33AAAFA1234A1ZL' } });

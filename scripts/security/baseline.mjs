@@ -215,7 +215,7 @@ if (flag('database')) {
         'sales.credit_line',
         'crm.kadan_entry',
       ];
-      const NEVER_DELETED = ['purchase.supplier', 'inventory.batch', 'inventory.batch_stock', 'core.branch', 'inventory.transfer', 'inventory.transfer_line', 'catalogue.barcode_scheme', 'crm.customer', 'sales.bill_share'];
+      const NEVER_DELETED = ['purchase.supplier', 'inventory.batch', 'inventory.batch_stock', 'core.branch', 'inventory.transfer', 'inventory.transfer_line', 'catalogue.barcode_scheme', 'crm.customer', 'sales.bill_share', 'ledger.expense', 'ledger.move_set_aside'];
 
       const tables = (
         await client.query(

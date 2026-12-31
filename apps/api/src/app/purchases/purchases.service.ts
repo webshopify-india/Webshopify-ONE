@@ -279,17 +279,20 @@ export class PurchasesService {
     if (note === undefined) errors.push({ field: 'note', message: 'Up to 300 characters' });
     const billId = present(body['billId']) ? String(body['billId']) : null;
     if (billId && !UUID.test(billId)) errors.push({ field: 'billId', message: 'Bill id (UUID)' });
+    const branchId = present(body['branchId']) ? String(body['branchId']) : null;
+    if (branchId && !UUID.test(branchId)) errors.push({ field: 'branchId', message: 'Branch id (UUID)' });
     if (errors.length) throw invalid(errors);
 
     return withTenant(this.handle.db, ctx, async (tx) => {
       const s = await this.supplierIn(tx, ctx.orgId, supplierId);
+      if (branchId) await this.access.forEntry(tx, ctx, branchId);
       if (billId) {
         const [b] = await tx.select({ id: purchaseBill.id }).from(purchaseBill).where(and(eq(purchaseBill.id, billId), eq(purchaseBill.orgId, ctx.orgId), eq(purchaseBill.supplierId, supplierId)));
         if (!b) throw invalid([{ field: 'billId', message: 'Not a bill of this supplier' }]);
       }
       const [payment] = await tx
         .insert(supplierPayment)
-        .values({ orgId: ctx.orgId, supplierId, paidOn: paidOn as string, amount: money(amount), mode: mode as string, reference: reference ?? null, note: note ?? null, billId, createdBy: ctx.userId })
+        .values({ orgId: ctx.orgId, supplierId, paidOn: paidOn as string, amount: money(amount), mode: mode as string, reference: reference ?? null, note: note ?? null, billId, branchId, createdBy: ctx.userId })
         .returning();
       await tx.insert(supplierLedgerEntry).values({
         orgId: ctx.orgId,
@@ -302,7 +305,7 @@ export class PurchasesService {
         note: reference ?? null,
         createdBy: ctx.userId,
       });
-      await this.audit.record(tx, ctx, { entity: 'supplier_payment', entityId: payment.id, action: 'create', after: { supplier: s.name, paidOn, amount, mode, reference, billId } });
+      await this.audit.record(tx, ctx, { entity: 'supplier_payment', entityId: payment.id, action: 'create', after: { supplier: s.name, paidOn, amount, mode, reference, billId, branchId } });
       return { paymentId: payment.id, supplierId, amount, dues: await this.duesIn(tx, supplierId) };
     });
   }
