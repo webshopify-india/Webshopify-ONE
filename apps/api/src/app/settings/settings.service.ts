@@ -24,6 +24,11 @@ export const SETTINGS: Record<string, { default: unknown; describe: string; vali
     describe: 'How many days ahead a batch counts as near its expiry date: a whole number from 1 to 365 (30 by default)',
     valid: (v) => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 365,
   },
+  'bills.discount_percent': {
+    default: 0,
+    describe: 'The most a billing counter may take off an item or a bill, in percent: a whole number from 0 (no discounts, the default) to 90',
+    valid: (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 90,
+  },
   'labels.pack_declarations': {
     default: null,
     describe:

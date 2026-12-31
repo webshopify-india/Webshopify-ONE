@@ -97,6 +97,11 @@ for (const lang of ['ta', 'en'] as const) {
       await keys.type('771\n');
       await expect(page.getByTestId('line')).toContainText(lang === 'ta' ? 'தேயிலை 1' : 'Tea 1');
 
+      // The owner has allowed no discount, and then allows one.
+      await keys.press('F3');
+      await expect(page.getByTestId('notice')).toHaveText(t('off.none'));
+      cloud.discountPercent = 20;
+
       // The price goes up while the bill is open: this buyer pays what was scanned, the next one the new price.
       cloud.put(1, { pricePaise: 12_000 });
       cloud.lose = 1;
@@ -111,6 +116,7 @@ for (const lang of ['ta', 'en'] as const) {
       await page.waitForTimeout(5_000);
       await keys.type('771\n');
       await expect(page.getByTestId('line')).toContainText('₹120.00');
+      await expect.poll(() => page.evaluate(() => window.counter.state().then((s) => s.discountPercent))).toBe(20);
       await keys.press('Delete');
 
       // Still the shop's counter the next day, and without a line.
@@ -188,7 +194,7 @@ for (const lang of ['ta', 'en'] as const) {
       await scan();
       await refused();
       // The counter itself says no as well, whatever the window thinks.
-      expect(await page.evaluate(() => window.counter.save([{ variantId: 'v1', qtyMilli: 1000 }], [{ mode: 'cash', amountPaise: 10_000 }], null))).toEqual({ ok: false, problems: ['CLOCK'] });
+      expect(await page.evaluate(() => window.counter.save([{ variantId: 'v1', qtyMilli: 1000 }], [{ mode: 'cash', amountPaise: 10_000 }], null, null))).toEqual({ ok: false, problems: ['CLOCK'] });
       // Twenty minutes are worth a word and stop nothing.
       cloud.ahead = -20 * 60_000;
       await expect(clock()).toHaveClass(/ws-banner--warn/, { timeout: 20_000 });

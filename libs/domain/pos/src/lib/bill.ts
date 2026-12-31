@@ -98,6 +98,38 @@ export function billTotals(inputs: readonly BillLineInput[], roundToRupee: boole
   return { lines, taxablePaise: sum('taxablePaise'), cgstPaise: sum('cgstPaise'), sgstPaise: sum('sgstPaise'), cessPaise: sum('cessPaise'), roundOffPaise: grandPaise - total, grandPaise };
 }
 
+// ---- discounts: given with the sale and shown on the bill, so they lower its value (CGST Act, section 15(3)(a)) ----
+
+/** A discount as it was given: hundredths of a percent, or an amount. */
+export type Off = { percent: number } | { paise: number };
+
+const grossOf = (l: BillLineInput) => Math.round((l.qtyMilli * l.pricePaise) / 1000);
+/** Never more than there is to take it from. */
+const offOf = (paise: number, off: Off | null) => (off === null ? 0 : Math.min(paise, 'percent' in off ? Math.round((paise * off.percent) / 10_000) : off.paise));
+
+/**
+ * The lines with their discounts in paise: each its own, and its share of the one on the whole bill. That share goes by what
+ * is left of the line, so every rate of tax gives up its part, and the shares make the whole to the paisa.
+ */
+export function discounted(lines: readonly BillLineInput[], offs: ReadonlyArray<Off | null>, whole: Off | null): BillLineInput[] {
+  const own = lines.map((l, i) => offOf(grossOf(l), offs[i] ?? null));
+  const left = lines.map((l, i) => grossOf(l) - own[i]);
+  const sum = left.reduce((a, b) => a + b, 0);
+  const cut = offOf(sum, whole);
+  if (cut === 0) return lines.map((l, i) => ({ ...l, discountPaise: own[i] }));
+  const parts = left.map((x) => ({ share: Number((BigInt(cut) * BigInt(x)) / BigInt(sum)), rest: Number((BigInt(cut) * BigInt(x)) % BigInt(sum)) }));
+  let missing = cut - parts.reduce((n, p) => n + p.share, 0);
+  for (const p of [...parts].sort((a, b) => b.rest - a.rest)) if (missing > 0) [p.share, missing] = [p.share + 1, missing - 1];
+  return lines.map((l, i) => ({ ...l, discountPaise: own[i] + parts[i].share }));
+}
+
+/** Is more taken off than the shop lets its counter give? Neither a line of its own nor all together may go beyond. */
+export function tooMuchOff(lines: readonly BillLineInput[], offs: ReadonlyArray<Off | null>, whole: Off | null, limitPercent: number): boolean {
+  const most = (paise: number) => Math.ceil((paise * limitPercent) / 100);
+  if (lines.some((l, i) => offOf(grossOf(l), offs[i] ?? null) > most(grossOf(l)))) return true;
+  return discounted(lines, offs, whole).reduce((n, l) => n + l.discountPaise, 0) > most(lines.reduce((n, l) => n + grossOf(l), 0));
+}
+
 /** The tax a shop may ask for: none, unless it is a regular taxpayer. */
 export function taxAsked<T extends { ratePercent: number; cessPercent: number }>(mode: TaxMode, item: T): T {
   return mode === 'regular' ? item : { ...item, ratePercent: 0, cessPercent: 0 };

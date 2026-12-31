@@ -101,6 +101,8 @@ CREATE TABLE IF NOT EXISTS draft (one INTEGER PRIMARY KEY CHECK (one = 1), body 
 -- Rates by class and day: an item from the cloud names its class, and the day says the rate.
 CREATE TABLE IF NOT EXISTS tax_rate (class TEXT NOT NULL, rate REAL NOT NULL, cess REAL NOT NULL, from_day TEXT NOT NULL, to_day TEXT) STRICT;
 CREATE TABLE IF NOT EXISTS setting (name TEXT PRIMARY KEY, body TEXT NOT NULL) STRICT, WITHOUT ROWID;
+-- Bills put aside for a while: a buyer went to fetch something. They have no number yet.
+CREATE TABLE IF NOT EXISTS held (id TEXT PRIMARY KEY, at TEXT NOT NULL, body TEXT NOT NULL) STRICT;
 -- A saved bill is final: a correction is another document (ADR-004).
 ${['shop', 'bill', 'bill_line', 'bill_payment'].flatMap((t) => ['UPDATE', 'DELETE'].map((what) => `CREATE TRIGGER IF NOT EXISTS ${t}_no_${what.toLowerCase()} BEFORE ${what} ON ${t} BEGIN SELECT RAISE(ABORT, 'a saved bill is final'); END;`)).join('\n')}
 `;
@@ -271,6 +273,35 @@ export class CounterStore {
   draft(): unknown {
     const row = this.sql('SELECT body FROM draft').get() as { body: string } | undefined;
     return row ? JSON.parse(row.body) : null;
+  }
+
+  /** Puts the bill being made aside. In one step: it is on the screen or aside, never both and never neither. */
+  hold(draft: unknown, now: Date = new Date()): string {
+    return this.transaction(() => {
+      const id = ulid(now.getTime());
+      this.sql('INSERT INTO held VALUES (?, ?, ?)').run(id, now.toISOString(), JSON.stringify(draft));
+      this.sql('DELETE FROM draft').run();
+      return id;
+    });
+  }
+
+  held(): Array<{ id: string; at: string; draft: unknown }> {
+    return (this.sql('SELECT * FROM held ORDER BY rowid').all() as Array<{ id: string; at: string; body: string }>).map((h) => ({ id: h.id, at: h.at, draft: JSON.parse(h.body) as unknown }));
+  }
+
+  heldCount(): number {
+    return (this.sql('SELECT count(*) AS n FROM held').get() as { n: number }).n;
+  }
+
+  /** Takes one back: it is the bill being made again. It takes the place of whatever is being made: ask first. Null: it is not there. */
+  resume(id: string): unknown {
+    return this.transaction(() => {
+      const h = this.sql('SELECT body FROM held WHERE id = ?').get(id) as { body: string } | undefined;
+      if (!h) return null;
+      this.sql('INSERT INTO draft VALUES (1, ?) ON CONFLICT (one) DO UPDATE SET body = excluded.body').run(h.body);
+      this.sql('DELETE FROM held WHERE id = ?').run(id);
+      return JSON.parse(h.body) as unknown;
+    });
   }
 
   /**

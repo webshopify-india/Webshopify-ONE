@@ -3,13 +3,13 @@ import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { isLang, type Lang } from '@webshopify-one/i18n';
 import type { CounterHello } from '@webshopify-one/contracts';
-import { BillRefused, CounterStore, pullItems, push, PAPER, billTypeFor, isPlain, isWords, oneLine, seal, printPicture, printText, receiptRows, taxAsked, testRows, type BillLineInput, type CounterProduct, type Paper, type Payment, type TaxMode, type Terminal } from '@webshopify-one/pos';
+import { BillRefused, CounterStore, billTotals, discounted, pullItems, push, tooMuchOff, PAPER, billTypeFor, isPlain, isWords, oneLine, seal, printPicture, printText, receiptRows, taxAsked, testRows, type BillLineInput, type Off, type CounterProduct, type Paper, type Payment, type TaxMode, type Terminal } from '@webshopify-one/pos';
 import { TEST_SHOP, product } from '@webshopify-one/pos/testing';
 import { readAccount, writeAccount, type Account, type Vault } from './account';
 import { Clock } from './clock';
 import { SecondCopy } from './copy';
 import { CloudRefused, cloudAt, isServer, register } from './cloud';
-import type { AccountState, Buyer, JoinResult, CounterBridge, CounterState, Item, Line, ReceiptJob, PrinterChoice, SaveResult, Setup } from './contract';
+import type { AccountState, Buyer, Held, JoinResult, CounterBridge, CounterState, Item, Line, ReceiptJob, PrinterChoice, SaveResult, Setup } from './contract';
 import { isAddress, printerAt, type Printer } from './printer';
 import { installedPrinters } from './windows-printer';
 
@@ -42,10 +42,19 @@ const canOpen = (h: CounterHello | null): h is CounterHello => h !== null && !h.
 const itemOf = (mode: TaxMode, p: CounterProduct): Item => taxAsked(mode, {
   variantId: p.variantId, name: p.name, nameTa: p.nameTa, unit: p.unit, hsnCode: p.hsnCode, pricePaise: p.pricePaise, mrpPaise: p.mrpPaise, ratePercent: p.ratePercent, cessPercent: p.cessPercent,
 });
-const isLine = (l: unknown): l is Line => typeof l === 'object' && l !== null && typeof (l as Line).variantId === 'string' && Number.isSafeInteger((l as Line).qtyMilli) && (l as Line).qtyMilli > 0;
+const isOff = (o: unknown): o is Off | null | undefined => {
+  if (o === null || o === undefined) return true;
+  const { percent, paise } = o as { percent?: unknown; paise?: unknown };
+  return paise === undefined ? Number.isSafeInteger(percent) && (percent as number) > 0 && (percent as number) <= 10_000 : percent === undefined && Number.isSafeInteger(paise) && (paise as number) > 0;
+};
+const wholeOf = (o: unknown): Off | null => {
+  if (!isOff(o)) throw new Error('not a discount');
+  return o ?? null;
+};
+const isLine = (l: unknown): l is Line => typeof l === 'object' && l !== null && typeof (l as Line).variantId === 'string' && Number.isSafeInteger((l as Line).qtyMilli) && (l as Line).qtyMilli > 0 && isOff((l as Line).off);
 const linesOf = (value: unknown): Line[] => {
   if (!Array.isArray(value) || value.length > 1000 || !value.every(isLine)) throw new Error('not the lines of a bill');
-  return value.map(({ variantId, qtyMilli }) => ({ variantId, qtyMilli }));
+  return value.map(({ variantId, qtyMilli, off }) => ({ variantId, qtyMilli, ...(off ? { off } : {}) }));
 };
 const paymentsOf = (value: unknown): Payment[] => {
   if (!Array.isArray(value) || value.length > 10) throw new Error('not the payments of a bill');
@@ -64,8 +73,13 @@ const buyerOf = (value: unknown): Buyer | null => {
   if (!isWords(buyer.name) || !isWords(buyer.address)) throw new Error('not a buyer');
   return buyer;
 };
-/** A draft of an older build is the lines alone. */
-const draftOf = (kept: unknown): { lines: Line[]; buyer: Buyer | null } => (Array.isArray(kept) ? { lines: kept as Line[], buyer: null } : ((kept ?? { lines: [], buyer: null }) as { lines: Line[]; buyer: Buyer | null }));
+interface Draft {
+  lines: Line[];
+  buyer: Buyer | null;
+  whole: Off | null;
+}
+/** A draft of an older build is the lines alone, or has no discounts. */
+const draftOf = (kept: unknown): Draft => ({ lines: [], buyer: null, whole: null, ...(Array.isArray(kept) ? { lines: kept as Line[] } : (kept as Draft | null)) });
 const textOf = (value: unknown) => (typeof value === 'string' ? value.slice(0, 200) : '');
 const langOf = (value: unknown): Lang => (isLang(value as string) ? (value as Lang) : 'en');
 /** The PC's clock, and by how much a test sets it wrong. */
@@ -295,6 +309,14 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
       return false;
     }
   };
+  /** An item at today's price and tax, as a bill takes it. */
+  const billLine = (p: CounterProduct, qtyMilli: number): BillLineInput => {
+    const { ratePercent, cessPercent } = taxAsked(terminal.shop.taxMode, p);
+    return { variantId: p.variantId, name: p.name, nameTa: p.nameTa, unit: p.unit, hsnCode: p.hsnCode, qtyMilli, pricePaise: p.pricePaise, mrpPaise: p.mrpPaise, discountPaise: 0, ratePercent, cessPercent };
+  };
+  /** What the owner allows; nothing where the cloud has not said it. A counter without a shop has something to try. */
+  const discountPercent = () => (account ? (account.hello?.discountPercent ?? 0) : 10);
+
   const answers: Answers = {
     join,
     copyTo,
@@ -311,13 +333,16 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
       counter: `${terminal.branch}${terminal.counter}`,
       roundToRupee: terminal.roundToRupee,
       state: terminal.shop.state,
+      discountPercent: discountPercent(),
+      held: store.heldCount(),
       printer: printer !== null,
       waiting: store.counts().waiting,
       draft: draft.lines.flatMap((l) => {
         const found = store.byId(l.variantId);
-        return found ? [{ item: itemOf(terminal.shop.taxMode, found), qtyMilli: l.qtyMilli }] : [];
+        return found ? [{ item: itemOf(terminal.shop.taxMode, found), qtyMilli: l.qtyMilli, off: l.off ?? null }] : [];
       }),
       buyer: draft.buyer,
+      whole: draft.whole,
       };
     },
     scan: (code) => {
@@ -329,22 +354,42 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
       lastScan = performance.now();
       return store.search(textOf(text), 8).map((p) => itemOf(terminal.shop.taxMode, p));
     },
-    draft: (lines, buyer) => store.saveDraft({ lines: linesOf(lines), buyer: buyerOf(buyer) }),
-    save: (sentLines, sentPayments, sentBuyer): SaveResult => {
+    draft: (lines, buyer, whole) => store.saveDraft({ lines: linesOf(lines), buyer: buyerOf(buyer), whole: wholeOf(whole) } satisfies Draft),
+    hold: (lines, buyer, whole): void => {
+      const draft: Draft = { lines: linesOf(lines), buyer: buyerOf(buyer), whole: wholeOf(whole) };
+      if (draft.lines.length === 0) throw new Error('nothing to put aside');
+      store.hold(draft, new Date(now()));
+    },
+    held: (): Held[] =>
+      store.held().map(({ id, at, draft }) => {
+        const d = draftOf(draft);
+        const there = d.lines.flatMap((l) => {
+          const p = store.byId(l.variantId);
+          return p ? [{ line: billLine(p, l.qtyMilli), off: l.off ?? null }] : [];
+        });
+        const first = there[0]?.line;
+        return { id, at, lines: d.lines.length, totalPaise: billTotals(discounted(there.map((x) => x.line), there.map((x) => x.off), d.whole), terminal.roundToRupee).grandPaise, who: d.buyer ? { name: d.buyer.name, nameTa: null } : { name: first?.name ?? '', nameTa: first?.nameTa ?? null } };
+      }),
+    resume: (id): boolean => draftOf(store.draft()).lines.length === 0 && store.resume(textOf(id)) !== null,
+    save: (sentLines, sentPayments, sentBuyer, sentWhole): SaveResult => {
       const buyer = buyerOf(sentBuyer);
       if (account?.removed) return { ok: false, problems: ['REMOVED'] };
       if (wrongDay()) return { ok: false, problems: ['CLOCK'] };
       // Bills of a shop without address or number would be none.
       if (account && (!canOpen(account.hello) || account.hello.gaps.length > 0)) return { ok: false, problems: ['SHOP_GAPS'] };
       const { state, stateCode } = terminal.shop;
-      const lines: BillLineInput[] = [];
+      const plain: BillLineInput[] = [];
+      const offs: Array<Off | null> = [];
+      const whole = wholeOf(sentWhole);
       const payments = paymentsOf(sentPayments);
-      for (const { variantId, qtyMilli } of linesOf(sentLines)) {
+      for (const { variantId, qtyMilli, off } of linesOf(sentLines)) {
         const p = store.byId(variantId);
         if (!p) return { ok: false, problems: ['ITEM_GONE'] };
-        const { ratePercent, cessPercent } = taxAsked(terminal.shop.taxMode, p);
-        lines.push({ variantId, name: p.name, nameTa: p.nameTa, unit: p.unit, hsnCode: p.hsnCode, qtyMilli, pricePaise: p.pricePaise, mrpPaise: p.mrpPaise, discountPaise: 0, ratePercent, cessPercent });
+        plain.push(billLine(p, qtyMilli));
+        offs.push(off ?? null);
       }
+      if (tooMuchOff(plain, offs, whole, discountPercent())) return { ok: false, problems: ['DISCOUNT_LIMIT'] };
+      const lines = discounted(plain, offs, whole);
       try {
         const saved = store.commit({ type: billTypeFor(terminal.shop.taxMode, lines), billDate: todayInIndia(), lines, payments, recipient: buyer && { ...buyer, state, stateCode } }, new Date(now()));
         passes(now());

@@ -21,6 +21,8 @@ export interface CounterHello {
     fssai: string | null;
   };
   gaps: CounterGap[];
+  /** The most the counter may take off a line or a bill, in percent: the owner's word (`bills.discount_percent`). */
+  discountPercent: number;
   /** Every rate with its days, so that a counter without a line changes over on the right one. */
   rates: CounterRate[];
   /** The cloud's clock. */

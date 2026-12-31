@@ -75,6 +75,8 @@ export function receiptRows(bill: KeptBill, lang: Lang): ReceiptRow[] {
     if (cess) rows.push({ kind: 'pair', left: [t('cess')], right: figure(bill.cessPaise) });
   }
   rows.push({ kind: 'pair', left: [t('items', { count: bill.lines.length })], right: figure(bill.grandPaise - bill.roundOffPaise) });
+  const off = bill.lines.reduce((n, l) => n + l.discountPaise, 0);
+  if (off > 0) rows.push({ kind: 'pair', left: [t('discountAll')], right: figure(off) });
   if (bill.roundOffPaise !== 0) rows.push({ kind: 'pair', left: [t('roundOff')], right: figure(bill.roundOffPaise) });
   rows.push({ kind: 'pair', left: [t('total')], right: `Rs ${figure(bill.grandPaise)}`, bold: true, big: true }, { kind: 'rule' });
   for (const p of bill.payments) {

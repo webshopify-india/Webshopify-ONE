@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amountPaise, qtyMilli, qtyText, soldInParts } from './typed';
+import { amountPaise, discountText, discountTyped, qtyMilli, qtyText, soldInParts } from './typed';
 
 describe('a quantity as typed', () => {
   it('is read in thousandths, as far as the unit goes', () => {
@@ -24,5 +24,15 @@ describe('an amount as typed', () => {
   });
   it('is asked again when it is none', () => {
     for (const t of ['', '-5', '5.', '.5', '1.005', '1,000', '₹5', '5 0', '8900000000013']) expect(amountPaise(t), t).toBeNull();
+  });
+});
+
+describe('a discount as typed', () => {
+  it('is a part with the sign and an amount without', () => {
+    expect(['10%', '2.5 %', '100%', '5', '₹5', '₹ 0.50'].map(discountTyped)).toEqual([{ percent: 1_000 }, { percent: 250 }, { percent: 10_000 }, { paise: 500 }, { paise: 500 }, { paise: 50 }]);
+    expect([{ percent: 250 }, { paise: 500 }].map(discountText)).toEqual(['2.5%', '₹5.00']);
+  });
+  it('is asked again when it is none', () => {
+    for (const t of ['', '0', '0%', '101%', '-5', '10 percent', '%', '1.005%', '8900000000013']) expect(discountTyped(t), t).toBeNull();
   });
 });

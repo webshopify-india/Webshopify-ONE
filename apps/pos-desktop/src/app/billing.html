@@ -1,9 +1,9 @@
 <header class="top">
   <strong class="brand">Webshopify One</strong>
-  <button type="button" class="ws-btn ws-btn--ghost counter" [disabled]="!!settingUp() || !!asking() || !!naming() || !!paying() || busy()" (click)="openSetup('shop')">{{ t('counter', { name: name() }) }} <kbd>F11</kbd></button>
+  <button type="button" class="ws-btn ws-btn--ghost counter" [disabled]="!!settingUp() || special() || !!paying() || busy()" (click)="openSetup('shop')">{{ t('counter', { name: name() }) }} <kbd>F11</kbd></button>
   <span class="test" data-testid="test-build">{{ t('test') }}</span>
   <span class="ws-pill" [class.ws-pill--pending]="waiting() > 0" data-testid="waiting">{{ t('waiting', { count: waiting() }) }}</span>
-  <button type="button" class="ws-btn ws-btn--ghost" [disabled]="!!settingUp() || !!asking() || !!naming() || !!paying() || busy()" (click)="openSetup('printer')">{{ t('key.setup') }} <kbd>F12</kbd></button>
+  <button type="button" class="ws-btn ws-btn--ghost" [disabled]="!!settingUp() || special() || !!paying() || busy()" (click)="openSetup('printer')">{{ t('key.setup') }} <kbd>F12</kbd></button>
   <button type="button" class="ws-btn ws-btn--ghost" (click)="switchLang()" [attr.lang]="lang() === 'ta' ? 'en' : 'ta'">{{ t('language') }}</button>
 </header>
 
@@ -14,11 +14,22 @@
 } @else {
 <main class="work">
   <section class="bill">
-    <div class="ask" [class.ask--special]="asking() || naming() || paying()">
-      <label for="field">{{ ask() }} @if (!asking() && !naming() && !paying()) { <kbd>F1</kbd> }</label>
-      <input #field id="field" class="ws-input" autocomplete="off" spellcheck="false" [attr.inputmode]="asking() || paying() ? 'decimal' : null" [placeholder]="asking() || naming() || paying() ? '' : t('find')" [value]="typed()" (input)="type(field.value)"
+    <div class="ask" [class.ask--special]="special() || paying()">
+      <label for="field">{{ ask() }} @if (!special() && !paying()) { <kbd>F1</kbd> }</label>
+      <input #field id="field" class="ws-input" autocomplete="off" spellcheck="false" [attr.inputmode]="asking() || paying() ? 'decimal' : null" [placeholder]="special() || paying() ? '' : t('find')" [value]="typed()" (input)="type(field.value)"
         [attr.aria-controls]="found().length ? 'found' : null" [attr.aria-activedescendant]="found().length ? 'found-' + foundAt() : null" />
       @if (naming(); as n) { <p class="hint" data-testid="buyer-hint">{{ t(n.name === null && buyer() ? 'buyer.remove' : 'buyer.other') }} <kbd>Esc</kbd></p> }
+      @if (cutting()) { <p class="hint" data-testid="off-hint">{{ t('off.hint', { percent: discountPercent() }) }} <kbd>Esc</kbd></p> }
+      @if (aside(); as all) {
+        <ul class="found" role="listbox" [attr.aria-label]="t('held.choose')">
+          @for (h of all; track h.id; let i = $index) {
+            <li role="option" [attr.aria-selected]="i === asideAt()" (mousedown)="$event.preventDefault(); resume(i)" data-testid="held">
+              <span><strong>{{ whoOf(h) }}</strong> <small>{{ t('items', { count: h.lines }) }} · {{ when(h.at) }}</small></span>
+              <span class="num">{{ inr(h.totalPaise) }}</span>
+            </li>
+          }
+        </ul>
+      }
       @if (found().length) {
         <ul id="found" class="found" role="listbox" [attr.aria-label]="t('findShort')">
           @for (f of found(); track f.variantId; let i = $index) {
@@ -68,7 +79,7 @@
               <td><strong>{{ nameOf(l.item) }}</strong> <small>{{ otherName(l.item) }}</small></td>
               <td class="is-numeric num">{{ qty(l) }} <small>{{ unit(l.item) }}</small></td>
               <td class="is-numeric num">{{ inr(l.item.pricePaise) }}</td>
-              <td class="is-numeric num"><strong>{{ totalOf(l) }}</strong></td>
+              <td class="is-numeric num"><strong>{{ totalOf(l) }}</strong>@if (l.off; as o) { <div class="off" data-testid="off">−{{ offText(o) }}</div> }</td>
             </tr>
           } @empty {
             <tr><td colspan="5" class="none">{{ t('empty') }}</td></tr>
@@ -78,9 +89,11 @@
     </div>
 
     <div class="keys">
-      <button type="button" class="ws-btn ws-btn--secondary" [disabled]="!lines().length || !!asking() || !!naming() || !!paying()" (click)="askQty()">{{ t('key.qty') }} <kbd>F2</kbd></button>
-      <button type="button" class="ws-btn ws-btn--secondary remove" [disabled]="!lines().length || !!asking() || !!naming() || !!paying()" (click)="remove()">{{ t('key.remove') }} <kbd>Del</kbd></button>
-      <button type="button" class="ws-btn ws-btn--secondary" [disabled]="!lines().length || !!asking() || !!naming() || !!paying()" (click)="askBuyer()">{{ t('key.buyer') }} <kbd>F4</kbd></button>
+      <button type="button" class="ws-btn ws-btn--secondary" [disabled]="!lines().length || special() || !!paying()" (click)="askQty()">{{ t('key.qty') }} <kbd>F2</kbd></button>
+      <button type="button" class="ws-btn ws-btn--secondary remove" [disabled]="!lines().length || special() || !!paying()" (click)="remove()">{{ t('key.remove') }} <kbd>Del</kbd></button>
+      <button type="button" class="ws-btn ws-btn--secondary" [disabled]="!lines().length || special() || !!paying()" (click)="askBuyer()">{{ t('key.buyer') }} <kbd>F4</kbd></button>
+      <button type="button" class="ws-btn ws-btn--secondary" [disabled]="!lines().length || special() || !!paying()" (click)="askOff(false)">{{ t('key.off') }} <kbd>F3</kbd></button>
+      <button type="button" class="ws-btn ws-btn--secondary" [disabled]="special() || !!paying() || busy() || (!lines().length && !held())" (click)="holdKey()">{{ lines().length ? t('key.hold') : t('key.held', { count: held() }) }} <kbd>F5</kbd></button>
       @if (printer()) { <button type="button" class="ws-btn ws-btn--secondary" (click)="printAgain()">{{ t('key.print') }} <kbd>F9</kbd></button> }
       <span class="count">{{ t('items', { count: lines().length }) }}</span>
     </div>
@@ -88,6 +101,7 @@
 
   <aside class="money">
     <dl class="totals" data-testid="totals">
+      @if (offPaise() > 0) { <div data-testid="off-all"><dt>{{ t('off.all') }}@if (whole(); as w) { ({{ offText(w) }}) }</dt><dd class="num">−{{ inr(offPaise()) }}</dd></div> }
       <div><dt>{{ t('taxable') }}</dt><dd class="num">{{ inr(totals().taxablePaise) }}</dd></div>
       <div><dt>{{ t('tax') }}</dt><dd class="num">{{ inr(totals().cgstPaise + totals().sgstPaise) }}</dd></div>
       <div><dt>{{ t('roundOff') }}</dt><dd class="num">{{ inr(totals().roundOffPaise) }}</dd></div>
@@ -100,7 +114,7 @@
 
     <div class="modes" role="group" [attr.aria-label]="t('key.pay')">
       @for (m of modes; track m.mode) {
-        <button type="button" class="ws-btn ws-btn--secondary" [class.on]="paying() === m.mode" [attr.aria-pressed]="paying() === m.mode" [disabled]="!lines().length || !!asking() || !!naming() || busy()" (click)="startPaying(m.mode)">{{ t(m.mode) }} <kbd>{{ m.key }}</kbd></button>
+        <button type="button" class="ws-btn ws-btn--secondary" [class.on]="paying() === m.mode" [attr.aria-pressed]="paying() === m.mode" [disabled]="!lines().length || special() || busy()" (click)="startPaying(m.mode)">{{ t(m.mode) }} <kbd>{{ m.key }}</kbd></button>
       }
     </div>
 
@@ -127,7 +141,7 @@
       }
     </div>
 
-    <button type="button" class="ws-btn ws-btn--primary ws-btn--lg finish" [disabled]="!lines().length || !!asking() || !!naming() || busy()" (click)="paying() ? pay() : startPaying('cash')">{{ paying() ? t('save') : t('key.pay') }} <kbd>F10</kbd></button>
+    <button type="button" class="ws-btn ws-btn--primary ws-btn--lg finish" [disabled]="!lines().length || special() || busy()" (click)="paying() ? pay() : startPaying('cash')">{{ paying() ? t('save') : t('key.pay') }} <kbd>F10</kbd></button>
   </aside>
 </main>
 }

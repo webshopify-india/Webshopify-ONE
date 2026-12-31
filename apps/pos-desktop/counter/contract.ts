@@ -2,7 +2,7 @@ import type { CounterGap } from '@webshopify-one/contracts';
 import type { ClockFault } from './clock';
 import type { Lang } from '@webshopify-one/i18n';
 import type { ReceiptRow } from '@webshopify-one/pos/receipt-row';
-import type { BillProblem, Payment } from '@webshopify-one/pos/bill';
+import type { BillProblem, Off, Payment } from '@webshopify-one/pos/bill';
 
 /**
  * What the billing window may ask of the counter, and nothing else. The window never says a price: it names items and
@@ -23,6 +23,18 @@ export interface Item {
 export interface Line {
   variantId: string;
   qtyMilli: number;
+  /** The discount on this line. */
+  off?: Off | null;
+}
+
+/** A bill that was put aside. */
+export interface Held {
+  id: string;
+  at: string;
+  lines: number;
+  totalPaise: number;
+  /** Whose it is: the buyer, or else the first item. */
+  who: { name: string; nameTa: string | null };
 }
 
 /** Who buys, where the bill says so. The State is the shop's own: the counter bills no other yet. */
@@ -68,11 +80,17 @@ export interface CounterState {
   /** Bills saved here and not yet in the cloud. */
   waiting: number;
   /** The bill that was being made when the counter went off. */
-  draft: Array<{ item: Item; qtyMilli: number }>;
+  draft: Array<{ item: Item; qtyMilli: number; off: Off | null }>;
   buyer: Buyer | null;
+  /** The discount on the whole of the bill being made. */
+  whole: Off | null;
+  /** The most the shop lets its counter take off, in percent. */
+  discountPercent: number;
+  /** How many bills are aside. */
+  held: number;
 }
 
-export type SaveResult = { ok: true; id: string; number: string; grandPaise: number; waiting: number } | { ok: false; problems: Array<BillProblem | 'ITEM_GONE' | 'NOT_SAVED' | 'SHOP_GAPS' | 'REMOVED' | 'CLOCK'> };
+export type SaveResult = { ok: true; id: string; number: string; grandPaise: number; waiting: number } | { ok: false; problems: Array<BillProblem | 'ITEM_GONE' | 'NOT_SAVED' | 'SHOP_GAPS' | 'REMOVED' | 'CLOCK' | 'DISCOUNT_LIMIT'> };
 
 /** A saved bill's receipt. `rows` are there only when the printer cannot write them and the window has to draw them. */
 export interface ReceiptJob {
@@ -98,8 +116,13 @@ export interface CounterBridge {
   state(): Promise<CounterState>;
   scan(code: string): Promise<Item | null>;
   search(text: string): Promise<Item[]>;
-  draft(lines: Line[], buyer: Buyer | null): Promise<void>;
-  save(lines: Line[], payments: Payment[], buyer: Buyer | null): Promise<SaveResult>;
+  draft(lines: Line[], buyer: Buyer | null, whole: Off | null): Promise<void>;
+  save(lines: Line[], payments: Payment[], buyer: Buyer | null, whole: Off | null): Promise<SaveResult>;
+  /** Put the bill being made aside. */
+  hold(lines: Line[], buyer: Buyer | null, whole: Off | null): Promise<void>;
+  held(): Promise<Held[]>;
+  /** Make this one the bill being made; `state` has it then. False: it is gone, or another one is on the screen. */
+  resume(id: string): Promise<boolean>;
   /** The receipt of a bill, of the last one if none is named; null when there is none. */
   receipt(billId: string | null, lang: Lang): Promise<ReceiptJob | null>;
   /** Send it: in the printer's own letters, or the picture the window drew. False: it did not go. */
@@ -126,4 +149,4 @@ declare global {
   }
 }
 
-export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save', 'receipt', 'print', 'setup', 'usePrinter', 'testPage', 'printTest', 'join', 'refresh', 'copyTo', 'dateIsRight'] as const satisfies ReadonlyArray<keyof CounterBridge>;
+export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save', 'receipt', 'print', 'setup', 'usePrinter', 'testPage', 'printTest', 'join', 'refresh', 'copyTo', 'dateIsRight', 'hold', 'held', 'resume'] as const satisfies ReadonlyArray<keyof CounterBridge>;
