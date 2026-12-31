@@ -36,6 +36,9 @@ class Shelf implements Cloud {
   hello(): Promise<CounterHello> {
     throw new Error('not asked here');
   }
+  send(): Promise<never> {
+    throw new Error('not asked here');
+  }
   async items(since: string | null, after: string | null): Promise<CounterItems> {
     this.between();
     const [name, from] = (since ?? '-').split('-');

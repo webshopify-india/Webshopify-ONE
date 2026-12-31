@@ -33,6 +33,7 @@
 
     <div class="missed" aria-live="assertive">
       @if (account(); as a) {
+        @if (a.refused) { <div class="ws-banner ws-banner--error" data-testid="refused">{{ t('shop.refused', { count: a.refused }) }}</div> }
         @if (a.line === 'cutOff') { <div class="ws-banner ws-banner--error" data-testid="cut-off">{{ t('shop.cutOff') }}</div> }
         @else if (a.gaps.length) { <div class="ws-banner ws-banner--error" data-testid="gaps">{{ t('problem.SHOP_GAPS') }} <kbd>F11</kbd></div> }
       }

@@ -1,4 +1,4 @@
-import type { CounterHello, CounterItems } from '@webshopify-one/contracts';
+import type { CounterAnswer, CounterHello, CounterItems } from '@webshopify-one/contracts';
 import type { Cloud } from '@webshopify-one/pos';
 
 /** The cloud answered, and the answer is no. */
@@ -43,10 +43,15 @@ export async function register(server: string, code: string, devicePublicKey: st
 
 export function cloudAt(server: string, token: string, appVersion: string): Cloud {
   return {
-    async hello() {
-      const h = (await ask(server, 'POST', '/counter/hello', { appVersion }, token)) as CounterHello;
+    async hello(lastBill) {
+      const h = (await ask(server, 'POST', '/counter/hello', { appVersion, ...(lastBill ? { lastBill } : {}) }, token)) as CounterHello;
       if (!h.shop?.name || !Array.isArray(h.gaps) || !Array.isArray(h.rates)) throw new Error('not the answer of a cloud');
       return h;
+    },
+    async send(messages) {
+      const { answers } = (await ask(server, 'POST', '/counter/messages', { messages }, token)) as { answers: CounterAnswer[] };
+      if (!Array.isArray(answers) || !answers.every((a) => ['applied', 'duplicate', 'refused'].includes(a.status))) throw new Error('not the answer of a cloud');
+      return answers;
     },
     async items(since, after) {
       const page = (await ask(server, 'GET', `/counter/items?${new URLSearchParams({ ...(since ? { since } : {}), ...(after ? { after } : {}) })}`, undefined, token)) as CounterItems;

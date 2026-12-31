@@ -1,0 +1,67 @@
+import { isCalendarDay } from '@webshopify-one/inventory';
+import { billNumber, financialYear, type BillLine, type BillTotals, type BillType, type Payment, type Recipient, type Shop } from '@webshopify-one/pos/bill';
+
+/** A bill as a counter sends it (`CounterStore.commit`). */
+export interface SentBill extends BillTotals {
+  id: string;
+  number: string;
+  type: BillType;
+  billDate: string;
+  createdAt: string;
+  payments: Payment[];
+  recipient: Recipient | null;
+  shop: Shop;
+}
+
+const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const DIGITS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+/** The same 128 bits in the writing the database has a type for. */
+export function uuidOf(ulid: string): string {
+  let n = 0n;
+  for (const c of ulid) n = n * 32n + BigInt(DIGITS.indexOf(c));
+  const hex = n.toString(16).padStart(32, '0');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+}
+
+/** Text the database can hold: it has no place for a zero character or half of a pair. */
+const text = (v: unknown, most: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= most && !v.includes('\0') && !/\p{Surrogate}/u.test(v);
+const maybe = (v: unknown, most: number) => v === null || text(v, most);
+const whole = (v: unknown, least = 0): v is number => Number.isSafeInteger(v) && (v as number) >= least && (v as number) < 1e12;
+const percent = (v: unknown) => typeof v === 'number' && v >= 0 && v <= 500;
+const object = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+const line = (l: unknown): l is BillLine =>
+  object(l) && UUID.test(String(l['variantId'])) && text(l['name'], 500) && maybe(l['nameTa'], 500) && text(l['unit'], 20) && maybe(l['hsnCode'], 8) &&
+  whole(l['qtyMilli'], 1) && ['pricePaise', 'discountPaise', 'taxablePaise', 'cgstPaise', 'sgstPaise', 'cessPaise', 'totalPaise'].every((k) => whole(l[k])) && (l['mrpPaise'] === null || whole(l['mrpPaise'])) && percent(l['ratePercent']) && percent(l['cessPercent']);
+const payment = (p: unknown): p is Payment => object(p) && ['cash', 'upi', 'card', 'kadan'].includes(String(p['mode'])) && whole(p['amountPaise'], 1) && (p['tenderedPaise'] === undefined || whole(p['tenderedPaise'], p['amountPaise'] as number));
+
+/** Is it a bill at all? Not whether we like it: the counter has printed it, and the buyer has it in hand. */
+export function isBill(body: unknown): body is SentBill {
+  if (!object(body)) return false;
+  const { lines, payments, recipient, shop } = body;
+  return (
+    ULID.test(String(body['id'])) && ['I', 'B', 'M', 'S'].includes(String(body['type'])) && text(body['number'], 16) && isCalendarDay(body['billDate']) && typeof body['createdAt'] === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(body['createdAt']) && !Number.isNaN(Date.parse(body['createdAt'])) &&
+    ['taxablePaise', 'cgstPaise', 'sgstPaise', 'cessPaise', 'grandPaise'].every((k) => whole(body[k])) && Number.isSafeInteger(body['roundOffPaise']) &&
+    Array.isArray(lines) && lines.length > 0 && lines.length <= 1_000 && lines.every(line) && Array.isArray(payments) && payments.length <= 20 && payments.every(payment) &&
+    (recipient === null || (object(recipient) && ['name', 'address', 'state', 'stateCode'].every((k) => text(recipient[k], 200)))) &&
+    object(shop) && text(shop['name'], 300) && typeof shop['address'] === 'string' && text(JSON.stringify(shop), 4_000) && !/\\u0000|\\ud[89a-f]/i.test(JSON.stringify(shop))
+  );
+}
+
+/** Do its parts make the whole? A bill that does not was damaged on its way or by its disk. The database looks once more (migration 0017). */
+export function addsUp(b: SentBill): boolean {
+  const sum = (key: 'taxablePaise' | 'cgstPaise' | 'sgstPaise' | 'cessPaise' | 'totalPaise') => b.lines.reduce((n, l) => n + l[key], 0);
+  return (
+    b.lines.every((l) => l.taxablePaise + l.cgstPaise + l.sgstPaise + l.cessPaise === l.totalPaise && l.totalPaise === Math.round((l.qtyMilli * l.pricePaise) / 1000) - l.discountPaise) &&
+    (['taxablePaise', 'cgstPaise', 'sgstPaise', 'cessPaise'] as const).every((k) => sum(k) === b[k]) &&
+    Math.abs(b.roundOffPaise) <= 50 && sum('totalPaise') + b.roundOffPaise === b.grandPaise && b.payments.reduce((n, p) => n + p.amountPaise, 0) === b.grandPaise
+  );
+}
+
+/** The place of a bill in the series of this very counter; null when its number is of no series here. */
+export function sequenceOf(b: SentBill, branch: string, counter: string): number | null {
+  const sequence = Number(/\/(\d{6})$/.exec(b.number)?.[1] ?? 0);
+  return sequence > 0 && billNumber(b.type, branch, counter, financialYear(b.billDate), sequence) === b.number ? sequence : null;
+}

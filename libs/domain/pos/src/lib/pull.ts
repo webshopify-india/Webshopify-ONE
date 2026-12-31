@@ -1,9 +1,11 @@
-import type { CounterHello, CounterItems } from '@webshopify-one/contracts';
+import type { CounterAnswer, CounterHello, CounterItems, CounterMessage } from '@webshopify-one/contracts';
 import type { CounterStore } from './store';
 
-/** The two questions a counter asks to stay up to date. Both throw when the line is down. */
+/** What a counter asks of the cloud and tells it. All throw when the line is down. */
 export interface Cloud {
-  hello(): Promise<CounterHello>;
+  /** `lastBill`: the last one the cloud said it holds. */
+  hello(lastBill: string | null): Promise<CounterHello>;
+  send(messages: CounterMessage[]): Promise<CounterAnswer[]>;
   items(since: string | null, after: string | null): Promise<CounterItems>;
 }
 

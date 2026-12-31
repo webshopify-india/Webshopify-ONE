@@ -101,6 +101,7 @@ export class BillingScreen implements OnInit {
     // What the cloud said meanwhile: cut off, something missing, all in order again.
     const every = setInterval(() => void this.counter.state().then((s) => {
       this.account.set(s.account);
+      this.waiting.set(s.waiting);
       // Its shop's details came only now: from here on it numbers its bills as that shop's counter.
       if (s.counter !== this.name() && this.lines().length === 0 && !this.busy()) void this.look();
     }, () => undefined), 5_000);

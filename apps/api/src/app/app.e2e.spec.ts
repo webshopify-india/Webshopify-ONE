@@ -11,6 +11,7 @@ import { auditLog, createDb, withTenant, withoutTenant } from '@webshopify-one/c
 import { addDays, todayInIndia } from '@webshopify-one/inventory';
 import { eq, sql } from 'drizzle-orm';
 import pg from 'pg';
+import { billNumber, billTotals, financialYear, type BillLineInput, type BillType } from '@webshopify-one/pos/bill';
 import { Writable } from 'node:stream';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fastifyOptions, installRequestHooks } from './observability/fastify-setup';
@@ -2770,5 +2771,140 @@ describe.skipIf(!hasDb)('API end to end', () => {
     await call('POST', `/terminals/${(created.json['terminal'] as Json)['id']}/deactivate`, { reason: 'PC lost' }, auth);
     expect((await call('GET', '/counter/items', undefined, device)).status).toBe(401);
     expect((await call('POST', '/counter/hello', {}, device)).status).toBe(401);
+  }, 60_000);
+
+  it('takes a counter\'s bills once each with their stock, however often and however mixed they come, and keeps what it refuses (ADR-027, WSO-052)', async () => {
+    const alt = String((Number(suffix) + 9) % 100_000_000).padStart(8, '0');
+    /** A shop with one counter. */
+    const shopOf = async (phone: string, name: string) => {
+      const auth = { authorization: `Bearer ${(await signIn(phone)).token}` };
+      const orgId = ((await call('POST', '/organisations', { legalName: name, tradeName: name, gstScheme: 'unregistered', ownerName: name }, auth)).json['organisation'] as Json)['id'] as string;
+      const branch = (((await call('GET', '/branches', undefined, auth)).json['branches'] as Json[])[0]) as { id: string; invoicePrefix: string };
+      const created = await call('POST', '/terminals', { branchId: branch.id, code: 'K1', name: 'Front' }, auth);
+      const device = { authorization: `Device ${(await call('POST', '/terminals/register', { code: created.json['registrationCode'], devicePublicKey: 'ed25519:test' })).json['deviceToken']}` };
+      const item = async (body: Json) => (((await call('POST', '/catalogue/products', { tax_class: 'GST5', ...body }, auth)).json['variant'] as Json)['id'] as string);
+      return { auth, orgId, branch, device, terminalId: (created.json['terminal'] as Json)['id'] as string, item };
+    };
+    const shop = await shopOf(`9${alt}0`, 'Bill Stores');
+    const { auth, branch, device } = shop;
+    const soap = await shop.item({ name: 'Soap', selling_price: 35.5 });
+    const milk = await shop.item({ name: 'Milk', selling_price: 30, track_batches: true });
+    const stock = (variantId: string, quantity: number, batch?: Json) => call('POST', '/inventory/adjustments', { branchId: branch.id, variantId, reason: 'opening', quantity, ...(batch ? { batch } : {}) }, auth);
+    expect((await stock(soap, 10)).status).toBe(201);
+    expect((await stock(milk, 3, { batchNo: 'LATE', expiryDate: addDays(todayInIndia(), 9) })).status).toBe(201);
+    expect((await stock(milk, 2, { batchNo: 'SOON', expiryDate: addDays(todayInIndia(), 2) })).status).toBe(201);
+    const onHand = async (variantId: string) => {
+      const view = (await call('GET', `/inventory/batches?variantId=${variantId}&branchId=${branch.id}`, undefined, auth)).json;
+      return [view['onHand'], ...(view['batches'] as Json[]).map((b) => `${b['batchNo']} ${b['onHand']}`), view['withoutBatch']];
+    };
+
+    let made = 0;
+    const LETTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+    /** A bill as `CounterStore.commit` puts it into the outbox. */
+    const billOf = (sold: Array<[string, number]>, over: { sequence?: number; prefix?: string; type?: BillType; price?: number } = {}) => {
+      const id = `01${Array.from({ length: 24 }, () => LETTERS[Math.floor(Math.random() * 32)]).join('')}`;
+      const type = over.type ?? 'S';
+      const billDate = todayInIndia();
+      const lines = sold.map(([variantId, qty]): BillLineInput => ({ variantId, name: 'As printed', nameTa: 'அச்சிட்டபடி', unit: 'PCS', hsnCode: null, qtyMilli: Math.round(qty * 1000), pricePaise: over.price ?? 3_550, mrpPaise: null, discountPaise: 0, ratePercent: 0, cessPercent: 0 }));
+      const totals = billTotals(lines, true);
+      const body = {
+        id, number: billNumber(type, over.prefix ?? branch.invoicePrefix, 'K1', financialYear(billDate), over.sequence ?? ++made), type, billDate, createdAt: new Date().toISOString(), recipient: null,
+        payments: [{ mode: 'cash', amountPaise: totals.grandPaise, tenderedPaise: totals.grandPaise + 1_000 }], shop: { name: 'Bill Stores', nameTa: null, address: 'x', state: 'Tamil Nadu', stateCode: '33', phone: null, taxMode: 'unregistered', gstin: null, fssai: null, hsnDigits: 4, test: true }, ...totals,
+      };
+      return { key: `${id}:BillCreated:1`, type: 'BillCreated', body };
+    };
+    const send = async (messages: unknown[], headers = device) => {
+      const answer = await call('POST', '/counter/messages', { messages }, headers);
+      expect(answer.status, JSON.stringify(answer.json)).toBe(200);
+      return (answer.json['answers'] as Array<{ key: string; status: string; reason?: string }>).map((a) => (a.reason ? `${a.status} ${a.reason}` : a.status));
+    };
+    // For counters only, and only what looks like messages.
+    expect((await call('POST', '/counter/messages', { messages: [] })).status).toBe(401);
+    expect((await call('POST', '/counter/messages', { messages: [] }, auth)).status).toBe(403);
+    for (const wrong of [undefined, {}, { messages: 'x' }, { messages: [{}] }, { messages: [{ key: "a'b", type: 'x' }] }, { messages: Array(101).fill({ key: 'a', type: 'x' }) }]) expect((await call('POST', '/counter/messages', wrong, device)).status).toBe(400);
+
+    // Two soaps on two lines, three milks: from the batch that expires first, then the next.
+    const first = billOf([[soap, 1], [milk, 3], [soap, 1]]);
+    expect(await send([first])).toEqual(['applied']);
+    expect([await onHand(soap), await onHand(milk)]).toEqual([[8, 8], [2, 'LATE 2', 0]]);
+    const ledger = (await call('GET', `/inventory/movements?variantId=${milk}&branchId=${branch.id}`, undefined, auth)).json as unknown as Json[];
+    expect(ledger.filter((m) => m['reason'] === 'sale').map((m) => [m['batchNo'], m['qtyDelta'], m['refType']]).sort()).toEqual([['LATE', -1, 'bill'], ['SOON', -2, 'bill']]);
+
+    // The answer was lost: again, five times at the same moment, and among new ones. The stock goes down once.
+    const second = billOf([[soap, 3]]);
+    const together = (await Promise.all(Array.from({ length: 5 }, () => send([first, second])))).flat();
+    expect(together.filter((a) => a === 'applied')).toHaveLength(1);
+    expect(together.filter((a) => a === 'duplicate')).toHaveLength(9);
+    expect((await onHand(soap))[0]).toBe(5);
+
+    // More than there is: the goods are gone all the same, also where the shop blocks entries below zero.
+    expect((await call('PUT', '/settings/inventory.negative_stock', { value: 'block' }, auth)).status).toBe(200);
+    expect(await send([billOf([[soap, 7], [milk, 4]])])).toEqual(['applied']);
+    expect([(await onHand(soap))[0], await onHand(milk)]).toEqual([-2, [-2, -2]]);
+
+    // Something of ours breaks in the middle of one: it gets no answer and leaves no trace, the next is taken, and it is taken when it comes again.
+    const { InventoryService } = await import('./inventory/inventory.service');
+    const [breaks, after] = [billOf([[soap, 1]]), billOf([[soap, 1]])];
+    const broken = vi.spyOn(app.get(InventoryService), 'post').mockRejectedValueOnce(new Error('the disk is full'));
+    expect(await send([breaks, after])).toEqual(['applied']);
+    broken.mockRestore();
+    expect((await onHand(soap))[0]).toBe(-3);
+    expect(await send([breaks, after])).toEqual(['applied', 'duplicate']);
+    expect((await onHand(soap))[0]).toBe(-4);
+
+    // What is refused is refused for its own reason, kept, told the same again, and holds up none of the others.
+    const stranger = await shopOf(`9${alt}1`, 'Other Stores');
+    const theirs = await stranger.item({ name: 'Theirs', selling_price: 10 });
+    const damaged = billOf([[soap, 1]]);
+    damaged.body.grandPaise += 100;
+    const unpaid = billOf([[soap, 1]]);
+    unpaid.body.payments[0].amountPaise -= 100;
+    const odd = billOf([[soap, 1]]);
+    odd.body.createdAt = 'Fri, 01 Jan 2027 10:00:00 GMT (by hand)';
+    expect(await send([odd])).toEqual(['refused SHAPE']);
+    const zero = billOf([[soap, 1]]);
+    zero.body.lines[0].name = 'a\u0000b\ud800';
+    const copied = billOf([[soap, 1]], { sequence: 1 });
+    const mixed = [billOf([[soap, 1]]), damaged, unpaid, zero, copied, billOf([[soap, 1]], { prefix: 'ZZZ' }), billOf([[theirs, 1]]), { key: 'x:Other:1', type: 'Other', body: null }, { ...billOf([[soap, 1]]), key: 'not:its:key' }, billOf([[soap, 1]])];
+    const said = ['applied', 'refused SUM', 'refused SUM', 'refused SHAPE', 'refused NUMBER_IN_USE', 'refused NUMBER', 'refused ITEM', 'refused SHAPE', 'refused SHAPE', 'applied'];
+    expect(await send(mixed)).toEqual(said);
+    expect(await send(mixed)).toEqual(said.map((a) => (a === 'applied' ? 'duplicate' : a)));
+    expect((await onHand(soap))[0]).toBe(-6);
+
+    const owner = new pg.Client({ connectionString: process.env['DATABASE_OWNER_URL'] });
+    await owner.connect();
+    try {
+      // This login may see every shop's rows: each question names the shop.
+      const rows = async (text: string) => (await owner.query(text, [shop.orgId])).rows;
+      expect(await rows(`SELECT number, grand_total, shop->>'name' AS shop, (SELECT count(*)::int FROM sales.bill_line l WHERE l.bill_id = b.id) AS lines, (SELECT sum(tendered) FROM sales.bill_payment p WHERE p.bill_id = b.id) AS tendered FROM sales.bill b WHERE org_id = $1 ORDER BY sequence LIMIT 1`)).toEqual([
+        { number: first.body.number, grand_total: '178.00', shop: 'Bill Stores', lines: 3, tendered: '188.00' },
+      ]);
+      expect(await rows(`SELECT count(*)::int AS n FROM sales.bill WHERE org_id = $1`)).toEqual([{ n: 7 }]);
+      expect(await rows(`SELECT count(*)::int AS n, count(body)::int AS kept FROM sales.counter_message WHERE org_id = $1 AND status = 'refused'`)).toEqual([{ n: 9, kept: 9 }]);
+      // Whole: it may be the only copy.
+      const [{ body }] = await rows(`SELECT body FROM sales.counter_message WHERE org_id = $1 AND key = '${damaged.key}'`);
+      expect(body).toEqual(JSON.parse(JSON.stringify(damaged.body)));
+      expect(await rows(`SELECT count(*)::int AS n FROM core.audit_log WHERE org_id = $1 AND action = 'message_refused'`)).toEqual([{ n: 9 }]);
+      // The database itself keeps no bill without its lines.
+      await owner.query('BEGIN');
+      await owner.query(`INSERT INTO sales.bill SELECT org_id, uuidv7(), branch_id, terminal_id, doc_type, 'STST1/27/999999', financial_year, 999999, bill_date, taxable_value, cgst, sgst, cess, round_off, grand_total, shop, recipient, made_at, now() FROM sales.bill WHERE org_id = $1 LIMIT 1`, [shop.orgId]);
+      await expect(owner.query('COMMIT')).rejects.toThrow(/does not add up/);
+
+      // The demo is over: a bill that was made is still taken.
+      await shiftActiveSubscription(shop.orgId, -48, -24);
+      expect((await call('POST', '/catalogue/products', { name: 'New', selling_price: 1, tax_class: 'GST5' }, auth)).json['code']).toBe('ACCOUNT_READ_ONLY');
+      expect(await send([billOf([[soap, 1]])])).toEqual(['applied']);
+    } finally {
+      await owner.end();
+    }
+
+    // The counter asks whether its last bill is still there.
+    const has = async (lastBill: string, headers = device) => (await call('POST', '/counter/hello', { lastBill }, headers)).json['hasLast'];
+    expect([await has(first.body.id), await has(billOf([[soap, 1]]).body.id), await has('nonsense'), await has(first.body.id, stranger.device)]).toEqual([true, false, true, false]);
+
+    // Another shop's counter may have a bill of the same id and number form; neither sees the other's.
+    expect(await send([first], stranger.device)).toEqual(['refused NUMBER']);
+    await call('POST', `/terminals/${shop.terminalId}/deactivate`, { reason: 'PC lost' }, auth);
+    expect((await call('POST', '/counter/messages', { messages: [first] }, device)).status).toBe(401);
   }, 60_000);
 });

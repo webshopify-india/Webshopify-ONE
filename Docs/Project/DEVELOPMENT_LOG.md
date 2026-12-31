@@ -4,6 +4,15 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2026-12-31 — A counter's bills reach the cloud, each once (WSO-052, part 2)
+
+- **What there is.** A bill goes up right after it is saved, with its lines, payments, buyer and the shop as printed. In the same step the stock goes down, from the batch that expires first.
+- **Once.** However often a message comes, the bill is there once and the stock goes down once (ADR-027, migration 0017). 5,000 bills over a line that lost answers: all there, none twice.
+- **Never lost by us.** A bill is taken also when the account is read-only or the stock says there is none. If the cloud itself loses bills, as after a restored backup, the counter notices and sends all of them again.
+- **What is refused** is kept whole and said at the counter; it holds up nothing.
+- `scripts/db/check-figures.mjs` compares every bill with what the ledger took out for it, in CI too.
+- Opened: ISS-081 (bills that a removed counter has not sent).
+
 ## 2026-12-31 — A counter belongs to a shop (WSO-052, part 1)
 
 - **What there is.** F11 on the counter takes the one-time code the owner is shown under Counters. From then on the counter has the shop's name, address and numbers, its items, prices and barcodes, and every tax rate with its days, and asks for changes every 30 seconds. It bills on without a line.

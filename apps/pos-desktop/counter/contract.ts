@@ -39,6 +39,8 @@ export interface AccountState {
   /** Items that cannot be sold, because their tax class has no rate today. */
   withoutRate: number;
   gaps: CounterGap[];
+  /** Bills the cloud did not take. They are safe here, and a person has to look at them. */
+  refused: number;
   /** When everything was last brought up to date; null: not yet. */
   last: string | null;
   /** `cutOff`: the cloud no longer knows this counter. `waiting`: changes are there and the open bill holds them up. */

@@ -25,6 +25,8 @@ export interface CounterHello {
   rates: CounterRate[];
   /** The cloud's clock. */
   now: string;
+  /** Does the cloud have the bill the counter named as the last it handed over? False: it lost some, as after a restored backup. */
+  hasLast: boolean;
 }
 
 export interface CounterRate {
@@ -56,4 +58,17 @@ export interface CounterItems {
   after: string | null;
   /** To be kept from the first page and sent the next time. */
   bookmark: string;
+}
+
+/** Something that happened at the counter. The key is the same however often it is sent. */
+export interface CounterMessage {
+  key: string;
+  type: string;
+  body: unknown;
+}
+
+export interface CounterAnswer {
+  key: string;
+  status: 'applied' | 'duplicate' | 'refused';
+  reason?: string;
 }

@@ -14,7 +14,8 @@
  *   2. a batch's figure at a location with the sum of the ledger rows that name the batch;
  *   3. what a received transfer line says arrived with what was sent, less what the ledger wrote off for it;
  *   4. a transfer's own rows in the ledger: nothing left over once it is received or cancelled,
- *      and exactly what was sent, taken out, while it is on its way.
+ *      and exactly what was sent, taken out, while it is on its way;
+ *   5. a counter's bill: what its lines sold with what the ledger took out for it.
  *
  * The figures are written in the same transaction as the ledger row and the
  * application cannot rewrite the ledger, so a difference means code wrote around
@@ -62,6 +63,14 @@ const CHECKS = [
           HAVING coalesce(sum((SELECT sum(m.qty_delta) FROM inventory.stock_movement m WHERE m.ref_type = 'transfer_line' AND m.ref_id = l.id AND m.reason IN ('transfer_out', 'transfer_in'))), 0)
                  <> CASE WHEN t.status = 'in_transit' THEN -sum(l.qty_sent) ELSE 0 END`,
   },
+  {
+    name: 'every bill of a counter took its goods out of the stock, once',
+    sql: `SELECT b.number, coalesce(l.variant_id, m.variant_id) AS variant_id, l.sold, coalesce(m.taken, 0) AS taken
+            FROM (SELECT x.org_id, x.bill_id, x.variant_id, sum(x.qty) AS sold FROM sales.bill_line x JOIN catalogue.variant v ON v.id = x.variant_id JOIN catalogue.product p ON p.id = v.product_id AND p.type = 'goods' GROUP BY 1, 2, 3) l
+            FULL JOIN (SELECT org_id, ref_id AS bill_id, variant_id, -sum(qty_delta) AS taken FROM inventory.stock_movement WHERE ref_type = 'bill' GROUP BY 1, 2, 3) m ON m.org_id = l.org_id AND m.bill_id = l.bill_id AND m.variant_id = l.variant_id
+            LEFT JOIN sales.bill b ON b.org_id = coalesce(l.org_id, m.org_id) AND b.id = coalesce(l.bill_id, m.bill_id)
+           WHERE l.sold IS DISTINCT FROM m.taken`,
+  },
 ];
 
 const client = new pg.Client({ connectionString: url });
@@ -71,7 +80,7 @@ try {
   // Tables of a later migration may not exist yet in a database that is behind: say so instead of failing on SQL.
   const has = async (table) => (await client.query('SELECT to_regclass($1) IS NOT NULL AS there', [table])).rows[0].there;
   for (const check of CHECKS) {
-    const needs = ['inventory.batch_stock', 'inventory.transfer_line'].filter((table) => check.sql.includes(table));
+    const needs = ['inventory.batch_stock', 'inventory.transfer_line', 'sales.bill_line'].filter((table) => check.sql.includes(table));
     const missing = [];
     for (const table of needs) if (!(await has(table))) missing.push(table);
     if (missing.length) {
