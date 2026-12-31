@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, protocol, safeStorage, session, type IpcMainInvokeEvent } from 'electron';
 import { randomBytes } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { given, openCounter } from '../counter/counter';
 
@@ -48,6 +48,17 @@ async function start() {
     askFolder: async () => {
       const chosen = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] });
       return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
+    },
+    page: {
+      print: () => new Promise((done) => BrowserWindow.getAllWindows()[0]?.webContents.print({ printBackground: false, pageSize: 'A4' }, (went) => done(went))),
+      pdf: async (name) => {
+        const window = BrowserWindow.getAllWindows()[0];
+        if (!window) return false;
+        const chosen = await dialog.showSaveDialog(window, { defaultPath: path.join(app.getPath('documents'), `${name}.pdf`), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+        if (chosen.canceled || !chosen.filePath) return false;
+        await writeFile(chosen.filePath, await window.webContents.printToPDF({ printBackground: false, preferCSSPageSize: true, pageSize: 'A4' }));
+        return true;
+      },
     },
     version: app.isPackaged ? app.getVersion() : 'dev',
     // Installed, it has a few made-up goods to try it with until it joins a shop, and nobody sets its clock from outside.

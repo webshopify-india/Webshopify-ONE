@@ -205,6 +205,7 @@ export class CounterStore {
       if (!(this.db.prepare('PRAGMA table_info(bill)').all() as Array<{ name: string }>).some((c) => c.name === 'customer')) this.db.exec('ALTER TABLE bill ADD COLUMN customer TEXT');
       if (!(this.db.prepare('PRAGMA table_info(bill)').all() as Array<{ name: string }>).some((c) => c.name === 'place')) this.db.exec('ALTER TABLE bill ADD COLUMN place TEXT');
       this.db.exec('CREATE INDEX IF NOT EXISTS bill_shift ON bill (shift_id) WHERE shift_id IS NOT NULL');
+      this.db.exec("CREATE INDEX IF NOT EXISTS bill_gstin ON bill (recipient ->> 'gstin') WHERE recipient ->> 'gstin' IS NOT NULL");
       return this.shopRow(terminal.shop);
     });
     this.rates = this.readRates();
@@ -411,6 +412,13 @@ export class CounterStore {
       this.sql('DELETE FROM draft').run();
       return saved;
     });
+  }
+
+  /** Name and address of a business as they were last written on a bill here: they need not be typed again. */
+  buyerByGstin(gstin: string): { name: string; address: string } | null {
+    const row = this.sql("SELECT recipient FROM bill WHERE recipient ->> 'gstin' = ? ORDER BY rowid DESC LIMIT 1").get(gstin) as { recipient: string } | undefined;
+    const r = row && (JSON.parse(row.recipient) as Recipient);
+    return r ? { name: r.name, address: r.address } : null;
   }
 
   /** A saved bill as it was, the last one if none is named. Read from its own rows, never from the catalogue of today. */

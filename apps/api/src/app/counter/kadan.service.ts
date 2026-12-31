@@ -30,11 +30,11 @@ export class KadanService {
       const [, name, from] = /^(\d+\.\d+)-(\d{1,20})$/.exec(since ?? '') ?? [];
       const whole = name !== here.name;
       const { rows } = await tx.execute<Record<string, unknown>>(sql`
-        SELECT c.id, c.name, c.name_ta, c.phone, c.address, c.kadan_limit, c.erased_at IS NOT NULL AS gone, coalesce((SELECT sum(e.amount) FROM crm.kadan_entry e WHERE e.org_id = c.org_id AND e.customer_id = c.id), 0) AS balance
+        SELECT c.id, c.name, c.name_ta, c.phone, c.address, c.gstin, c.kadan_limit, c.erased_at IS NOT NULL AS gone, coalesce((SELECT sum(e.amount) FROM crm.kadan_entry e WHERE e.org_id = c.org_id AND e.customer_id = c.id), 0) AS balance
         FROM crm.customer c WHERE c.org_id = ${device.orgId} AND ${whole ? sql`c.erased_at IS NULL` : sql`c.changed_xid >= ${from}::xid8`} ${after ? sql`AND c.id > ${after}` : sql``} ORDER BY c.id LIMIT ${PAGE}`);
       return {
         whole,
-        customers: rows.filter((r) => !r['gone']).map((r): CounterCustomer => ({ id: r['id'] as string, name: r['name'] as string, nameTa: r['name_ta'] as string | null, phone: r['phone'] as string | null, address: r['address'] as string | null, limitPaise: r['kadan_limit'] === null ? null : toPaise(r['kadan_limit']), balancePaise: toPaise(r['balance']) })),
+        customers: rows.filter((r) => !r['gone']).map((r): CounterCustomer => ({ id: r['id'] as string, name: r['name'] as string, nameTa: r['name_ta'] as string | null, phone: r['phone'] as string | null, address: r['address'] as string | null, gstin: r['gstin'] as string | null, limitPaise: r['kadan_limit'] === null ? null : toPaise(r['kadan_limit']), balancePaise: toPaise(r['balance']) })),
         gone: rows.filter((r) => r['gone']).map((r) => r['id'] as string),
         after: rows.length === PAGE ? (rows[rows.length - 1]['id'] as string) : null,
         bookmark: `${here.name}-${here.oldest}`,

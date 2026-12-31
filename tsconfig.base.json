@@ -19,6 +19,7 @@
       "@webshopify-one/core": ["./libs/domain/core/src/index.ts"],
       "@webshopify-one/i18n": ["./libs/shared/i18n/src/index.ts"],
       "@webshopify-one/ui": ["./libs/shared/ui/src/index.ts"],
+      "@webshopify-one/ui/invoice-sheet": ["./libs/shared/ui/src/lib/invoice-sheet.component.ts"],
       "@webshopify-one/catalogue": ["./libs/domain/catalogue/src/index.ts"],
       "@webshopify-one/catalogue/import": [
         "./libs/domain/catalogue/src/import.ts"

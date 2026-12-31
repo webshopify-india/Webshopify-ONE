@@ -8,5 +8,6 @@ export * from './lib/pull';
 export * from './lib/rescue';
 export * from './lib/ulid';
 export * from './lib/receipt';
+export * from './lib/sheet';
 export * from './lib/receipt-row';
 export * from './lib/escpos';

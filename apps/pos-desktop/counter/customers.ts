@@ -54,6 +54,10 @@ export class Customers {
     return this.all().find((c) => c.phone === phone) ?? null;
   }
 
+  byGstin(gstin: string): KadanCustomer | null {
+    return this.all().find((c) => c.gstin === gstin) ?? null;
+  }
+
   count(): number {
     return this.all().length;
   }

@@ -17,6 +17,7 @@ export const serverRoutes: ServerRoute[] = [
   { path: 'ta/pricing', renderMode: RenderMode.Prerender },
   { path: 'start', renderMode: RenderMode.Client, headers: NOT_FOR_SEARCH },
   { path: 'sign-in', renderMode: RenderMode.Client, headers: NOT_FOR_SEARCH },
+  { path: 'b', renderMode: RenderMode.Client, headers: NOT_FOR_SEARCH },
   { path: 'setup', renderMode: RenderMode.Client, headers: NOT_FOR_SEARCH },
   { path: 'app', renderMode: RenderMode.Client, headers: NOT_FOR_SEARCH },
   { path: 'app/**', renderMode: RenderMode.Client, headers: NOT_FOR_SEARCH },

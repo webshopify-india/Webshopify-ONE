@@ -355,6 +355,10 @@ main:focus {
   letter-spacing: 0.3mm;
   line-height: 1;
 }
+@page ws-a4 {
+  size: A4;
+  margin: 12mm;
+}
 @page ws-sticker-50x25 {
   size: 50mm 25mm;
   margin: 0;

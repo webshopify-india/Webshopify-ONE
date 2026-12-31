@@ -7,3 +7,16 @@ body {
   height: 100%;
   overflow: hidden;
 }
+
+/* On paper the window's own height means nothing: what is long runs over as many pages as it takes. */
+@media print {
+  html,
+  body,
+  ws-billing {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+}

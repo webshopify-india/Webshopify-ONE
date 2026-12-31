@@ -4,7 +4,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { isGstin, stateName } from '@webshopify-one/tax';
 import { isLang, type Lang } from '@webshopify-one/i18n';
 import type { CounterCustomers, CounterHello, CounterPerson } from '@webshopify-one/contracts';
-import { BillRefused, CounterStore, ReturnRefused, billTotals, discounted, pullItems, push, tooMuchOff, overLimit, type KadanCustomer, PAPER, billTypeFor, isPlain, isWords, oneLine, seal, printPicture, printText, receiptRows, taxAsked, testRows, type BillLineInput, type Off, type CounterProduct, type Paper, type Payment, type Place, type Recipient, type TaxMode, type Terminal } from '@webshopify-one/pos';
+import { BillRefused, CounterStore, ReturnRefused, billTotals, discounted, pullItems, push, tooMuchOff, overLimit, type KadanCustomer, PAPER, billTypeFor, isPlain, isWords, oneLine, seal, printPicture, printText, receiptRows, sheetOf, taxAsked, testRows, type BillLineInput, type Off, type CounterProduct, type Paper, type Payment, type Place, type Recipient, type TaxMode, type Terminal } from '@webshopify-one/pos';
 import { TEST_SHOP, product } from '@webshopify-one/pos/testing';
 import { readAccount, writeAccount, type Account, type Vault } from './account';
 import { Clock } from './clock';
@@ -103,6 +103,8 @@ export interface Around {
   vault?: Vault | null;
   /** Lets the person choose a folder in a window of the system: the counter's own window cannot name one. */
   askFolder?: () => Promise<string | null>;
+  /** Puts the window's page on paper or into a file. */
+  page?: { print(): Promise<boolean>; pdf(name: string): Promise<boolean> };
   /** Told to the cloud, and shown to the owner. */
   version?: string;
   /** How many made-up goods a counter without a shop has to try things with. */
@@ -112,7 +114,7 @@ export interface Around {
 }
 
 /** Opens the counter in a folder. Throws where another program has its store open. Without a vault it cannot join a shop. */
-export function openCounter(folder: string, { vault = null, askFolder = async () => null, version = 'dev', demo = 0, clock: wrongBy = 0 }: Around = {}): { answers: Answers; close: () => void } {
+export function openCounter(folder: string, { vault = null, askFolder = async () => null, page = { print: async () => false, pdf: async () => false }, version = 'dev', demo = 0, clock: wrongBy = 0 }: Around = {}): { answers: Answers; close: () => void } {
   setWrong = wrongBy;
   let account: Account | null = readAccount(folder);
   let terminal: Terminal = TRIAL;
@@ -445,6 +447,19 @@ export function openCounter(folder: string, { vault = null, askFolder = async ()
   };
 
   const answers: Answers = {
+    sheet: (id, lang) => {
+      const doc = store.document(id === null ? undefined : textOf(id));
+      return doc && doc.type !== 'R' ? sheetOf(doc, langOf(lang)) : null;
+    },
+    printPage: () => page.print(),
+    // The name becomes a file's: letters, figures and dashes.
+    savePdf: (name) => page.pdf(textOf(name).replace(/[^A-Za-z0-9-]+/g, '-') || 'bill'),
+    business: (gstin) => {
+      const code = textOf(gstin);
+      if (!isGstin(code)) return null;
+      const known = customers.byGstin(code);
+      return known?.address ? { name: known.name, address: known.address } : store.buyerByGstin(code);
+    },
     findCustomers: (text): KadanCustomer[] => customers.find(textOf(text), 8),
     addCustomer: (typedName, typedPhone): AddResult => {
       if (locked()) return { ok: false, problem: 'LOCKED' };

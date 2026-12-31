@@ -23,6 +23,7 @@ import { I18nService } from '../../core/i18n.service';
           <p class="ws-page-subtitle">{{ t('bills.type.' + b.docType) }} · <span class="num">{{ when(b.madeAt) }}</span> · {{ t('bills.counter') }} {{ b.counter }}@if (b.by) { · {{ t('bills.by', { name: b.by }) }} }</p>
           @if (b.approvedBy) { <p class="ws-page-subtitle" data-testid="approved-by">{{ t('bills.approvedBy', { name: b.approvedBy }) }}</p> }
           <ws-branch-line [branchId]="b.branchId" />
+          <p><a class="ws-btn ws-btn--secondary" [routerLink]="['/app/bills', b.id, 'sheet']">{{ t('sheet.title') }}</a></p>
           @if (b.test) { <p class="ws-banner ws-banner--warn">{{ t('bills.testHelp') }}</p> }
         </header>
 

@@ -10,6 +10,7 @@ export interface KadanCustomer {
   nameTa: string | null;
   phone: string | null;
   address: string | null;
+  gstin?: string | null;
   /** The most they may owe; null: the shop has set none. */
   limitPaise: number | null;
   /** As the cloud last said it. */

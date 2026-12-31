@@ -1,4 +1,4 @@
-import type { CounterGap, CounterPerson } from '@webshopify-one/contracts';
+import type { CounterGap, CounterPerson, Sheet } from '@webshopify-one/contracts';
 import type { ClockFault } from './clock';
 import type { Lang } from '@webshopify-one/i18n';
 import type { ReceiptRow } from '@webshopify-one/pos/receipt-row';
@@ -230,6 +230,14 @@ export interface CounterBridge {
   soldBill(id: string): Promise<SoldBill | null>;
   /** Take goods back. Where the shop has managers, one of them allows it. */
   giveBack(request: GiveBack, approver: { id: string; pin: string } | null): Promise<GiveBackResult>;
+  /** A bill or credit note on A4, the last one if none is named; null when there is none, or it is only a payment. */
+  sheet(id: string | null, lang: Lang): Promise<Sheet | null>;
+  /** Print what the window shows for paper, by the printers of the system. False: it was called off. */
+  printPage(): Promise<boolean>;
+  /** The same as a PDF, where the person says. */
+  savePdf(name: string): Promise<boolean>;
+  /** Name and address of a business the shop knows by its GSTIN. */
+  business(gstin: string): Promise<{ name: string; address: string } | null>;
   /** The receipt of a bill or a credit note, of the last one if none is named; null when there is none. */
   receipt(billId: string | null, lang: Lang): Promise<ReceiptJob | null>;
   /** Send it: in the printer's own letters, or the picture the window drew. False: it did not go. */
@@ -256,4 +264,4 @@ declare global {
   }
 }
 
-export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save', 'receipt', 'print', 'setup', 'usePrinter', 'testPage', 'printTest', 'join', 'refresh', 'copyTo', 'dateIsRight', 'hold', 'held', 'resume', 'unlock', 'lock', 'approve', 'shift', 'openShift', 'moveCash', 'closeShift', 'findBills', 'soldBill', 'giveBack', 'allowKadan', 'findCustomers', 'addCustomer', 'receive'] as const satisfies ReadonlyArray<keyof CounterBridge>;
+export const CHANNELS = ['state', 'scan', 'search', 'draft', 'save', 'receipt', 'print', 'setup', 'usePrinter', 'testPage', 'printTest', 'join', 'refresh', 'copyTo', 'dateIsRight', 'hold', 'held', 'resume', 'unlock', 'lock', 'approve', 'shift', 'openShift', 'moveCash', 'closeShift', 'findBills', 'soldBill', 'giveBack', 'allowKadan', 'findCustomers', 'addCustomer', 'receive', 'sheet', 'printPage', 'savePdf', 'business'] as const satisfies ReadonlyArray<keyof CounterBridge>;
