@@ -4,7 +4,7 @@
 
 Webshopify One is a proposed business operating system for Indian micro, small and medium businesses, built by [Webshopify India](https://www.webshopify.in). A shop, restaurant or small hotel gets its own website, an offline-capable billing counter, stock, customers and credit, employees and accounts in one subscription, in Tamil and English first.
 
-> **Stage: M05 — Platform Core, with M06 (catalogue, stock and purchases) started early.** Production development was authorised early on 2026-12-29 (OD-019) and runs alongside the remaining discovery checkpoints. The v0 research, requirements, architecture and design documents here are the working baseline; application code lives under `apps/`, `libs/` and `infra/`. See `Docs/Plan/Development-Roadmap.md`.
+> **Stage: M07 — the Windows billing counter, ahead of plan; the platform core (M05) and catalogue, stock and purchases (M06) are built but for a few open points.** Where everything stands: [`Docs/Project/PROJECT_STATUS.md`](Docs/Project/PROJECT_STATUS.md). Production development was authorised early on 2026-12-29 (OD-019) and runs alongside the remaining discovery checkpoints. The v0 research, requirements, architecture and design documents here are the working baseline; application code lives under `apps/`, `libs/` and `infra/`. See `Docs/Plan/Development-Roadmap.md`.
 
 ## The product's home
 

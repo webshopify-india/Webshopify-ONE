@@ -1,13 +1,15 @@
 # Project Status
 
-Status: Living record · Owner: Founder · Last updated: 2026-12-30
+Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 ## Where we are
 
 | Item | State |
 | --- | --- |
-| Stage | M05 Platform Core (development started 2026-12-29 by OD-019), with M06 catalogue and stock started early; M00 discovery continues opportunistically |
+| Stage | M05 Platform Core and M06 Catalogue and stock are built but for what waits on a decision or hardware. **M07, the billing counter, is well under way** since 2026-12-30, ahead of plan, and M10 has begun with credit notes and the kadan book. M00 discovery continues as it becomes possible |
 | Product home | **Live at `https://one.webshopify.in` since 2026-12-30** (OD-022): introduction, sign-in and the application, as one tile on the company's server behind the main website's Cloudflare Tunnel (OD-008, ADR-013, WSO-030). A visitor starts a 5-day demo or a paid account (OD-023). The pages follow the look of `www.webshopify.in` (OD-027, WSO-031). Checked on the server and from the internet (TEST_LOG). Not open to the public yet: search engines are told not to list it; sign-in codes are passed on by a person until the SMS sender exists (OD-029, ADR-014); legal texts (OD-026) and the opening date (OD-025) are open. Design: `Docs/Architecture/System-Design.md`; operation: `Docs/Operations/Runbooks/Deployment.md` |
+| Live version | `2026.12.31-e0e477c` since 2026-12-31: up to PINs and shifts (WSO-056). On `main` and not yet live: returns (WSO-057) and the kadan book (WSO-058), with migrations 0022 and 0023 |
+| Counter for Windows | A test installer exists and is not published (ADR-030); it is unsigned, so Windows warns. The last one has PINs and shifts, not returns |
 | Next release | 01012027 Foundation: documentation set (plus any M05 scaffold) on `main`, tagged `v01012027`; then 01062027 Retail Alpha |
 | Production development | Authorised early by OD-019 (2026-12-29); G10 recorded as passed; G01–G09 remain review checkpoints |
 | Repository | Public (OD-003) |
@@ -24,11 +26,26 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 - Plan: conventions, roadmap with dated milestones M00 to M21 and gates G01 to G14, release plan from 01012027, development plan, machine-readable schedule.
 - GitHub: labels, 22 milestones, 36 issues and 36 board items created from the schedule.
 
+## The billing counter, piece by piece (M07)
+
+| Piece | State | Record |
+| --- | --- | --- |
+| Billing by barcode or name, weights, split payment, receipts in Tamil and English, printer page | Built; no real printer tried | WSO-006, ADR-024, ADR-025 |
+| Belongs to a shop; bills reach the cloud once each, also after days without internet | Built | WSO-052, ADR-026 to ADR-029 |
+| Windows installer | Built, tested on Windows Server 2025 | WSO-053, ADR-030 |
+| Discounts within the owner's limit; bills put aside | Built | WSO-054, ADR-031 |
+| PINs, lock, manager's approval | Built | WSO-055, ADR-032 |
+| Shifts and the cash drawer | Built | WSO-056, ADR-033 |
+| Returns with a credit note | Built, for bills of the same counter | WSO-057, ADR-034 |
+| Kadan at the counter | Next | WSO-059, ADR-035 |
+| UPI with confirmation from the bank, invoices for GST-registered buyers and other States, A4 and WhatsApp invoice, quick keys, updates by themselves, weighing scale | Not begun | ISS-076, ISS-077, `Docs/Plan/milestones.json` |
+| Seven days without internet, power cuts, speed on a small PC | Partly shown on a Linux PC; the reference PC is missing | WSO-006 |
+
 ## In progress
 
-- Release 01012027: the documentation set and everything built since are on `main` since 2026-12-30 (pull requests #38 to #49). The tag `v01012027` is not made yet; it is the owner's to give on the release day. Wiki home page (WSO-001, WSO-004).
-- M00 interview and pilot kit written (`Docs/Research/Interview-Kit/`, WSO-017); interviews can start 5 January once OD-017 names towns and interviewers.
-- UI design started early (WSO-018): design system v1 and the POS billing concept are live as artifacts (links in `Docs/Design/README.md`); next artboards: payment and change, shift close, admin dashboard, onboarding, website templates.
+- WSO-059, kadan at the counter.
+- WSO-006, the benchmark on real hardware: needs a small Windows PC, two receipt printers and a scale.
+- Release 01012027: everything is on `main`. The tag `v01012027` is the owner's to give on the release day.
 
 ## Blocked or waiting on the owner
 
@@ -45,9 +62,14 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-30
 
 ## Next steps
 
-Since 2026-12-31 also WSO-052, built ahead of M07 and in review: a billing counter joins its shop, bills its items, and its bills reach the cloud once each with their stock (ADR-026, ADR-027). The owner sees them on the Bills page. All of it is on the live site since 2026-12-31; the counter has a Windows installer to try (WSO-053, `Docs/Operations/Runbooks/Counter-Installer.md`).
+Tasks in `TASKS.md` on 2026-12-31: 59 in all; 24 completed (confirmed by the owner on 2026-12-30), 21 delivered and waiting for the owner's review, 1 in progress, 2 ready, 7 blocked on a decision or on hardware, 4 in the backlog.
 
-Tasks in `TASKS.md` on 2026-12-30: 51 in all; 24 completed (confirmed by the owner on 2026-12-30), 14 delivered and waiting for the owner's review, 1 in progress (WSO-006, the M01 benchmark: the counter's store and, since 2026-12-31, its billing screen, receipts without a printer, and Electron measured beside Tauri on a Windows server: Electron recommended, ADR-002; the printer is chosen on a page and Windows' print queues are used, ADR-025), 1 ready to start (WSO-036, which needs a host name for staging), 7 blocked on a decision or on hardware, 4 in the backlog.
+**For the owner, first of all**
+
+- **Try the counter** on a Windows PC with a receipt printer: it is the largest part that no person has used yet. The installer is handed over by file, not published.
+- **Confirm the tasks in review** (WSO-048 to WSO-058) and the decisions ADR-024 to ADR-035 behind them.
+- **The accountant** (OD-014): questions 9 to 14 in `Docs/Research/Compliance-Requirements.md` §8 decide how receipts and credit notes look.
+- **A code-signing certificate**, so that Windows stops warning of the installer.
 
 **For the owner**
 
