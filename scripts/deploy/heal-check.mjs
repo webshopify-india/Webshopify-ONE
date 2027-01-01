@@ -65,6 +65,7 @@ try {
 }
 check('api: is healthy again once the database is back', (await until(() => health('api') === 'healthy' && health('gateway') === 'healthy', 60)) && restarts('api') === count, health('api'));
 
+// Docker still has to notice it as well: a release waits for that by itself (scripts/deploy/release.mjs).
 // 3. The same images under another name report the wrong version, which fails the checks after a release.
 const good = setting('WSO_VERSION');
 const names = ['gateway', 'web', 'api', 'engine', 'backup'];
