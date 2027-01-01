@@ -53,11 +53,13 @@ const AGAIN_MS = 60_000;
             <span class="stat__note">{{ t('dashboard.lowStockCount', { count: s.low }) }}@if (s.negative) { · {{ t('dashboard.negativeCount', { count: s.negative }) }} } · <a routerLink="/app/stock">{{ t('dashboard.viewStock') }}</a></span>
           </article>
         }
-        <article class="ws-card stat">
-          <span class="stat__label">{{ t('dashboard.onlineOrders') }}</span>
-          <span class="stat__value num">—</span>
-          <span class="stat__note">{{ t('dashboard.withStore') }}</span>
-        </article>
+        @if (figures()?.orders; as o) {
+          <article class="ws-card stat">
+            <span class="stat__label">{{ t('dashboard.onlineOrders') }}</span>
+            <span class="stat__value num" data-testid="orders-waiting">{{ o.waiting }}</span>
+            <span class="stat__note">{{ t('dashboard.ordersTaken', { count: o.taken }) }} · <a routerLink="/app/orders">{{ t('nav.orders') }}</a></span>
+          </article>
+        }
       </section>
 
       <p class="ws-help" role="status" data-testid="as-of">@if (figures(); as f) { {{ t(stale() ? 'dashboard.stale' : 'dashboard.asOf', { time: time(f.at) }) }} } @else { {{ t(stale() ? 'dashboard.failed' : 'common.loading') }} }</p>

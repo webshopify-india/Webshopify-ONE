@@ -1,7 +1,7 @@
 //! What is asked from outside, through the gateway.
 
 use crate::page::{self, Filled, Lang, POLICY, REASONS, Wrong};
-use crate::{Failed, api, db, gallery, pictures, text};
+use crate::{Failed, api, db, gallery, order, orders, pictures, text};
 use axum::extract::{DefaultBodyLimit, Form, Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
@@ -35,6 +35,12 @@ pub fn router(parts: Parts) -> Router {
         .route("/{lang}/report", get(show).post(take))
         .route("/{lang}/report/sent", get(thanks))
         .route("/{lang}/item/{key}", get(item))
+        // Five hundred items with their quantities.
+        .route("/{lang}/order", get(order::choose).post(order::take).layer(DefaultBodyLimit::max(64 * 1024)))
+        .route("/{lang}/order/{token}", get(order::standing).post(order::cancel))
+        .route("/api/v1/site/orders", get(orders::list))
+        .route("/api/v1/site/orders/open", post(orders::open))
+        .route("/api/v1/site/orders/{id}/{status}", post(orders::change))
         .route("/api/v1/site/gallery/{product}", get(gallery::look).post(gallery::add).layer(DefaultBodyLimit::max(2 * 1024 * 1024)))
         .route("/api/v1/site/gallery/{product}/{key}", axum::routing::delete(gallery::drop_one))
         .route("/api/v1/site/gallery/{product}/{key}/first", post(gallery::first))
@@ -43,6 +49,14 @@ pub fn router(parts: Parts) -> Router {
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn(each))
         .with_state(parts)
+}
+
+/// The address of an order is the shopper's secret: it stands in no log.
+fn quiet(path: &str) -> String {
+    match path.split_once("/order/") {
+        Some((before, _)) if !before.starts_with("/api") => format!("{before}/order/…"),
+        _ => path.to_owned(),
+    }
 }
 
 /// Around every answer: a limit in time, the headers that hold for all, and a line in the log.
@@ -62,17 +76,17 @@ async fn each(request: Request, next: Next) -> Response {
     headers.insert(header::STRICT_TRANSPORT_SECURITY, HeaderValue::from_static("max-age=31536000"));
     headers.entry(header::CACHE_CONTROL).or_insert(HeaderValue::from_static("no-store"));
     if !path.starts_with("/health") || status >= 500 {
-        log(serde_json::json!({ "requestId": id, "method": method.as_str(), "path": path, "status": status, "ms": began.elapsed().as_millis() as u64 }));
+        log(serde_json::json!({ "requestId": id, "method": method.as_str(), "path": quiet(&path), "status": status, "ms": began.elapsed().as_millis() as u64 }));
     }
     response
 }
 
-fn html(status: StatusCode, body: String) -> Response {
+pub fn html(status: StatusCode, body: String) -> Response {
     let policy = HeaderValue::from_str(&POLICY).expect("the policy is plain text");
     (status, [(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8")), (header::CONTENT_SECURITY_POLICY, policy)], body).into_response()
 }
 
-fn away(why: Failed) -> Response {
+pub fn away(why: Failed) -> Response {
     log(serde_json::json!({ "level": "error", "message": "something behind this service did not answer", "why": why.to_string() }));
     html(StatusCode::SERVICE_UNAVAILABLE, page::away())
 }
@@ -200,14 +214,14 @@ mod tests {
     async fn made(db: &Client, name: &str, published: bool) -> Shop {
         let org: String = db.query_one("INSERT INTO core.organisation (legal_name, trade_name) VALUES ($1, $1) RETURNING id::text", &[&name]).await.unwrap().get(0);
         let slug = format!("engine-{}", &org.replace('-', "")[12..32]);
-        let draft = serde_json::json!({ "name": name, "nameTa": "<b>முருகன்</b>" }).to_string();
+        let draft = serde_json::json!({ "name": name, "nameTa": "<b>முருகன்</b>", "showPrices": true }).to_string();
         db.execute("INSERT INTO sites.site (org_id, draft, published, published_at) VALUES ($1::text::uuid, $2::text::jsonb, CASE WHEN $3 THEN $2::text::jsonb END, CASE WHEN $3 THEN now() END)", &[&org, &draft, &published]).await.unwrap();
         db.execute("INSERT INTO sites.address (slug, org_id) VALUES ($1, $2::text::uuid)", &[&slug, &org]).await.unwrap();
         Shop { org, slug }
     }
 
     async fn gone(db: &Client, shop: &Shop) {
-        for of in ["sites.report", "sites.address", "sites.site", "core.audit_log"] {
+        for of in ["sites.shop_order_line", "sites.shop_order", "sites.report", "sites.address", "sites.site", "core.audit_log"] {
             db.execute(&format!("DELETE FROM {of} WHERE org_id = $1::text::uuid"), &[&shop.org]).await.unwrap();
         }
         db.execute("DELETE FROM core.organisation WHERE id = $1::text::uuid", &[&shop.org]).await.unwrap();
@@ -226,7 +240,7 @@ mod tests {
     async fn api_of(read_only: String) -> String {
         async fn who(method: axum::http::Method, headers: HeaderMap, State(read_only): State<String>, axum::extract::RawQuery(q): axum::extract::RawQuery) -> Response {
             let Some(org) = headers.get("x-org-id").and_then(|v| v.to_str().ok()) else { return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ "message": "Sign in required" }))).into_response() };
-            assert_eq!(q.as_deref(), Some("do=sites.site.manage"));
+            assert!(matches!(q.as_deref(), Some("do=sites.site.manage" | "do=sites.order.manage")));
             assert!(!headers.contains_key("content-type"), "only credentials are passed on");
             if method == "POST" && org == read_only {
                 return (StatusCode::FORBIDDEN, Json(serde_json::json!({ "code": "ACCOUNT_READ_ONLY" }))).into_response();
@@ -240,7 +254,18 @@ mod tests {
             Json(serde_json::json!({ "lang": lang, "shop": "Murugan", "name": "<Rice>", "price": "₹60 / Kilogram", "mrp": null, "taxes": null, "ask": { "href": "https://wa.me/919876543210?text=a%20b", "label": "Ask" }, "back": "/", "pictures": [
                 { "small": "/p/x-s.webp", "large": "/p/x-l.webp", "width": 1280, "height": 960 }, { "small": "/p/y-s.webp", "large": null, "width": 320, "height": 240 }] })).into_response()
         }
-        let stand_in = Router::new().route("/api/v1/may", get(who).post(who)).route("/api/v1/site-page/item/{lang}/{key}", get(item)).with_state(read_only);
+        async fn goods(Path(lang): Path<String>) -> Response {
+            Json(serde_json::json!({ "shop": "Murugan", "back": "/", "items": [{ "id": format!("rice-{lang}"), "name": "<Rice>", "group": "Grains", "price": "₹60 / kg", "unit": "kg", "step": "0.05" }] })).into_response()
+        }
+        // As the API: what is asked for, at sixty rupees; "bad" is no quantity.
+        async fn price(Json(body): Json<serde_json::Value>) -> Response {
+            let asked = body["lines"].as_array().unwrap().clone();
+            let bad = asked.iter().any(|l| l["qty"] == "bad");
+            let lines: Vec<_> = asked.iter().filter(|_| !bad).map(|l| serde_json::json!({ "id": l["id"], "name": "Rice", "nameTa": "அரிசி", "unit": "Kilogram", "unitTa": "கிலோ", "qty": l["qty"], "price": "60.00", "total": "90.00", "shown": { "name": "<Rice>", "qty": "1.5 kg", "total": "₹90" } })).collect();
+            let problem = if bad { Some("QTY") } else if lines.is_empty() { Some("EMPTY") } else { None };
+            Json(serde_json::json!({ "shop": "Murugan", "back": "/", "problem": problem, "lines": lines, "total": "1234.50", "shownTotal": "₹1,234.50" })).into_response()
+        }
+        let stand_in = Router::new().route("/api/v1/site-page/goods/{lang}", get(goods)).route("/api/v1/site-page/price/{lang}", post(price)).route("/api/v1/may", get(who).post(who)).route("/api/v1/site-page/item/{lang}/{key}", get(item)).with_state(read_only);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let at = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, stand_in).await.unwrap() });
@@ -411,6 +436,126 @@ mod tests {
 
         gone(&db, &shop).await;
         gone(&db, &quiet).await;
+    }
+
+    async fn office(app: &Router, method: &str, path: &str, org: &str, body: &str) -> (u16, serde_json::Value) {
+        let request = Request::builder().method(method).uri(format!("/api/v1/site/orders{path}")).header("x-org-id", org).header("content-type", "application/json").body(Body::from(body.to_owned())).unwrap();
+        let (head, body) = app.clone().oneshot(request).await.unwrap().into_parts();
+        (head.status.as_u16(), serde_json::from_slice(&body.collect().await.unwrap().to_bytes()).unwrap_or_default())
+    }
+
+    #[tokio::test]
+    async fn a_visitor_orders_and_the_shop_deals_with_it() {
+        let Some(db) = owner().await else { return };
+        let (shop, other) = (made(&db, "Orders One", true).await, made(&db, "Orders Two", true).await);
+        let rice = product(&db, &shop.org, "Rice").await;
+        let variant: String = db.query_one("INSERT INTO catalogue.variant (org_id, product_id, sku, selling_price) VALUES ($1::text::uuid, $2::text::uuid, 'R1', 60) RETURNING id::text", &[&shop.org, &rice]).await.unwrap().get(0);
+        let app = router(parts(&api_of(String::new()).await));
+        let host = format!("{}.sites.test", shop.slug);
+        let chosen = format!("q.{variant}=1.5");
+
+        // What can be ordered; nothing chosen, and a quantity that is none, lead back with what was written.
+        let (status, _, page) = ask(&app, "GET", &host, "/en/order", "").await;
+        assert!(status == 200 && page.contains("&#60;Rice&#62;") && page.contains("name=\"q.rice-en\"") && !page.contains("<script"));
+        assert!(ask(&app, "POST", &host, "/en/order", "step=look").await.2.contains("Write a quantity"));
+        let (status, _, page) = ask(&app, "POST", &host, "/en/order", "step=look&q.rice-en=bad").await;
+        assert!(status == 400 && page.contains("A quantity is not right") && page.contains("value=\"bad\""));
+
+        // A look at it, with a name for this order that is new each time.
+        let once_of = |page: &str| page.split("name=\"once\" value=\"").nth(1).unwrap()[..32].to_owned();
+        let (status, _, page) = ask(&app, "POST", &host, "/en/order", &format!("step=look&{chosen}")).await;
+        assert!(status == 200 && page.contains("₹1,234.50") && page.contains(&format!("name=\"q.{variant}\" value=\"1.5\"")));
+        let once = once_of(&page);
+        assert_ne!(once, once_of(&ask(&app, "POST", &host, "/en/order", &format!("step=look&{chosen}")).await.2));
+        // Back to change it: the quantity is still there. Nothing has been kept so far.
+        assert_eq!(ask(&app, "POST", &host, "/en/order", &format!("step=change&{chosen}")).await.0, 200);
+        let send = |more: &str| format!("step=send&{chosen}&once={once}&{more}");
+        for (more, says) in [("name=&phone=9876543210", "Write your name"), ("name=Selvi&phone=12345", "ten digits")] {
+            let (status, _, page) = ask(&app, "POST", &host, "/en/order", &send(more)).await;
+            assert!(status == 400 && page.contains(says), "{more}");
+        }
+        let orders = |org: String| { let db = &db; async move { db.query_one("SELECT count(*) FROM sites.shop_order WHERE org_id = $1::text::uuid", &[&org]).await.unwrap().get::<_, i64>(0) } };
+        assert_eq!(ask(&app, "POST", &host, "/en/order", &send("name=x&phone=9876543210&website=x")).await.0, 303);
+        assert_eq!(orders(shop.org.clone()).await, 0);
+
+        // Sent three times at once by an impatient finger: one order.
+        let whole = send("name=Selvi+%3Cb%3E&phone=%2B91+98765-43210&note=Evening%0D%0A6");
+        let (a, b, c) = tokio::join!(ask(&app, "POST", &host, "/en/order", &whole), ask(&app, "POST", &host, "/en/order", &whole), ask(&app, "POST", &host, "/en/order", &whole));
+        assert_eq!([a.0, b.0, c.0], [303, 303, 303]);
+        let at = a.1["location"].to_str().unwrap().to_owned();
+        assert_eq!(at, format!("/en/order/{once}"));
+        assert_eq!(orders(shop.org.clone()).await, 1);
+
+        // The shopper sees how it stands, and not their own name and number: the address may be passed on.
+        let (status, _, page) = ask(&app, "GET", &host, &at, "").await;
+        assert!(status == 200 && page.contains("Order 1") && page.contains("₹1,234.50") && page.contains("1.5 Kilogram") && page.contains("refresh"));
+        assert!(!page.contains("Selvi") && !page.contains("98765"));
+        assert!(ask(&app, "GET", &host, &at.replace("/en/", "/ta/"), "").await.2.contains("அரிசி"));
+        // Not at another shop's address, and not by guessing.
+        assert_eq!(ask(&app, "GET", &format!("{}.sites.test", other.slug), &at, "").await.0, 404);
+        assert_eq!(ask(&app, "GET", &host, &format!("/en/order/{}", "0".repeat(32)), "").await.0, 404);
+        assert_eq!(db.query_one("SELECT count(*) FROM sites.shop_order WHERE token_hash = $1", &[&once]).await.unwrap().get::<_, i64>(0), 0, "the address itself is not kept");
+
+        // The shop: its own orders only, each step from where it is allowed.
+        let (_, seen) = office(&app, "GET", "", &shop.org, "").await;
+        let o = &seen["orders"][0];
+        assert_eq!((seen["open"].as_bool(), o["number"].as_i64(), o["name"].as_str(), o["phone"].as_str(), o["note"].as_str(), o["total"].as_f64(), o["lines"][0]["qty"].as_f64()), (Some(false), Some(1), Some("Selvi <b>"), Some("9876543210"), Some("Evening 6"), Some(1234.5), Some(1.5)));
+        let id = o["id"].as_str().unwrap().to_owned();
+        assert_eq!(office(&app, "GET", "", &other.org, "").await.1["orders"].as_array().unwrap().len(), 0);
+        assert_eq!(office(&app, "POST", &format!("/{id}/accepted"), &other.org, "").await.1["code"], "ORDER_NOT_FOUND");
+        assert_eq!(office(&app, "POST", &format!("/{id}/ready"), &shop.org, "").await.1["code"], "ORDER_MOVED_ON");
+        for bad in ["new", "cancelled", "nothing"] {
+            assert_eq!(office(&app, "POST", &format!("/{id}/{bad}"), &shop.org, "").await.0, 404);
+        }
+        assert_eq!(office(&app, "POST", &format!("/{id}/accepted"), &shop.org, "").await.1["orders"][0]["status"], "accepted");
+        // Taken: the shopper cannot cancel it any more.
+        assert_eq!(ask(&app, "POST", &host, &at, "step=cancel").await.0, 303);
+        assert!(ask(&app, "GET", &host, &at, "").await.2.contains("Taken by the shop"));
+        office(&app, "POST", &format!("/{id}/ready"), &shop.org, "").await;
+        assert!(ask(&app, "GET", &host, &at, "").await.2.contains("Ready!"));
+        assert_eq!(office(&app, "POST", &format!("/{id}/done"), &shop.org, "").await.1["orders"].as_array().unwrap().len(), 0);
+        assert_eq!(office(&app, "GET", "?closed=1", &shop.org, "").await.1["orders"][0]["status"], "done");
+
+        // Three from one number, no more; one of them cancelled makes room.
+        let mut last = String::new();
+        for n in 0..4 {
+            let once = once_of(&ask(&app, "POST", &host, "/en/order", &format!("step=look&{chosen}")).await.2);
+            let (status, headers, page) = ask(&app, "POST", &host, "/en/order", &format!("step=send&{chosen}&once={once}&name=S&phone=9876543210")).await;
+            assert_eq!((n, status), (n, if n < 3 { 303 } else { 400 }));
+            if n < 3 { last = headers["location"].to_str().unwrap().to_owned() } else { assert!(page.contains("three from your number")) }
+        }
+        assert_eq!(ask(&app, "POST", &host, &last, "step=cancel").await.0, 303);
+        let numbers: Vec<i32> = db.query("SELECT number FROM sites.shop_order WHERE org_id = $1::text::uuid ORDER BY 1", &[&shop.org]).await.unwrap().iter().map(|r| r.get(0)).collect();
+        assert_eq!(numbers, [1, 2, 3, 4]);
+
+        // A month after it is over nobody knows who it was; what was ordered stays.
+        db.execute("UPDATE sites.shop_order SET closed_at = now() - interval '31 days' WHERE id = $1::text::uuid", &[&id]).await.unwrap();
+        // By the round that goes over all shops, as the application's own role; asked by nobody else.
+        let round = tokio::spawn(orders::forget(db::pool(&std::env::var("DATABASE_URL").unwrap()).unwrap()));
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        round.abort();
+        let (_, seen) = office(&app, "GET", "?closed=1", &shop.org, "").await;
+        assert!(seen["orders"].as_array().unwrap().iter().filter(|o| o["number"] != 1).all(|o| o["phone"] == "9876543210"), "a younger one keeps its name");
+        let old = seen["orders"].as_array().unwrap().iter().find(|o| o["number"] == 1).unwrap();
+        assert!(old["name"].is_null() && old["phone"].is_null() && old["note"].is_null() && old["lines"][0]["name"] == "Rice");
+
+        // Opened and closed by the shop, with a note in its history.
+        assert_eq!(office(&app, "POST", "/open", &shop.org, "{\"open\":true}").await.1["open"], true);
+        assert_eq!(office(&app, "POST", "/open", &shop.org, "{\"open\":false}").await.1["open"], false);
+        assert_eq!(db.query_one("SELECT count(*) FROM core.audit_log WHERE org_id = $1::text::uuid", &[&shop.org]).await.unwrap().get::<_, i64>(0), 5);
+
+        for of in ["sites.shop_order_line", "sites.shop_order", "catalogue.variant", "catalogue.product"] {
+            db.execute(&format!("DELETE FROM {of} WHERE org_id = $1::text::uuid"), &[&shop.org]).await.unwrap();
+        }
+        gone(&db, &shop).await;
+        gone(&db, &other).await;
+    }
+
+    #[test]
+    fn writes_no_address_of_an_order_into_the_log() {
+        assert_eq!(quiet("/ta/order/0123456789abcdef0123456789abcdef"), "/ta/order/…");
+        assert_eq!(quiet("/ta/order"), "/ta/order");
+        assert_eq!(quiet("/api/v1/site/orders/x/done"), "/api/v1/site/orders/x/done");
     }
 
     #[tokio::test]

@@ -45,6 +45,8 @@ map $request_method $wso_sender {
     default '';
 }
 limit_req_zone $wso_sender zone=wso_report:10m rate=6r/m;
+# An order is sent in two or three steps.
+limit_req_zone $wso_sender zone=wso_order:10m rate=20r/m;
 limit_req_zone $wso_client_ip zone=wso_picture:10m rate=100r/s;
 limit_req_status 429;
 
@@ -106,6 +108,21 @@ server {
         return 503 'சிறிது நேரம் கழித்து மீண்டும் பாருங்கள். Please try again in a moment.';
     }
 
+    # Orders (ADR-055). The second address is a secret of the shopper's: it is not written into the log.
+    location ~ "^/(ta|en)/order$" {
+        client_max_body_size 64k;
+        limit_req zone=wso_order burst=10 nodelay;
+        limit_req zone=wso_site burst=40 nodelay;
+        include /etc/nginx/snippets/wso-proxy.conf;
+        proxy_pass $wso_engine;
+    }
+    location ~ "^/(ta|en)/order/[0-9a-f]{32}$" {
+        access_log off;
+        limit_req zone=wso_order burst=10 nodelay;
+        limit_req zone=wso_site burst=40 nodelay;
+        include /etc/nginx/snippets/wso-proxy.conf;
+        proxy_pass $wso_engine;
+    }
     # An item with its pictures (ADR-054).
     location ~ "^/(ta|en)/item/[0-9a-f]{32}$" { include /etc/nginx/snippets/wso-proxy.conf; proxy_pass $wso_engine; }
     location ~ "^/(ta|en)/report(/sent)?$" {
@@ -175,8 +192,15 @@ server {
         add_header Cache-Control "no-store" always;
         proxy_pass $wso_api;
     }
-    # What the engine answers in the API's place (ADR-052): the pictures of an item.
+    # What the engine answers in the API's place (ADR-052): the pictures of an item, and the orders of the website.
     location ^~ /api/v1/site/gallery/ {
+        limit_req zone=wso_api burst=120 nodelay;
+        include /etc/nginx/snippets/wso-proxy.conf;
+        proxy_hide_header Cache-Control;
+        add_header Cache-Control "no-store" always;
+        proxy_pass $wso_engine;
+    }
+    location ^~ /api/v1/site/orders {
         limit_req zone=wso_api burst=120 nodelay;
         include /etc/nginx/snippets/wso-proxy.conf;
         proxy_hide_header Cache-Control;

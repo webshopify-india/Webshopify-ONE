@@ -24,12 +24,12 @@ export class DashboardService {
 
   async today(ctx: TenantContext, branchId?: string): Promise<Dashboard> {
     if (branchId && !UUID.test(branchId)) throw new BadRequestException('branchId must be a UUID');
-    const [sales, stock, kadan] = await Promise.all(['sales.bill.view', 'inventory.stock.view', 'crm.customer.view'].map((p) => this.permissions.has(ctx, p)));
+    const [sales, stock, kadan, orders] = await Promise.all(['sales.bill.view', 'inventory.stock.view', 'crm.customer.view', 'sites.order.manage'].map((p) => this.permissions.has(ctx, p)));
     const day = todayInIndia();
     return withTenant(this.handle.db, ctx, async (tx) => {
       const ids = await this.access.within(tx, ctx, branchId || undefined);
       const { rows: [first] } = await tx.execute<Row>(sql`SELECT EXISTS (SELECT 1 FROM sales.bill WHERE org_id = ${ctx.orgId}) AS started`);
-      return { day, at: new Date().toISOString(), started: first['started'] as boolean, sales: sales ? await this.sales(tx, ctx, ids, day) : null, stock: stock ? await this.stock(tx, ctx, ids) : null, kadan: kadan ? await this.kadan(tx, ctx) : null };
+      return { day, at: new Date().toISOString(), started: first['started'] as boolean, sales: sales ? await this.sales(tx, ctx, ids, day) : null, stock: stock ? await this.stock(tx, ctx, ids) : null, kadan: kadan ? await this.kadan(tx, ctx) : null, orders: orders ? await this.orders(tx, ctx) : null };
     });
   }
 
@@ -84,6 +84,11 @@ export class DashboardService {
       SELECT (SELECT count(*)::int FROM item WHERE qty <= level) AS low, (SELECT count(*)::int FROM item WHERE qty < 0) AS negative,
              (SELECT coalesce(jsonb_agg(to_jsonb(x)), '[]') FROM (SELECT id AS "variantId", name, name_ta AS "nameTa", unit, qty AS "onHand", level AS "reorderLevel" FROM item WHERE qty <= level ORDER BY qty / nullif(level, 0) NULLS FIRST, qty, name, id LIMIT ${SHOWN}) x) AS items`);
     return { low: rows[0]['low'] as number, negative: rows[0]['negative'] as number, items: rows[0]['items'] as NonNullable<Dashboard['stock']>['items'] };
+  }
+
+  private async orders(tx: Tx, ctx: TenantContext): Promise<NonNullable<Dashboard['orders']>> {
+    const { rows: [r] } = await tx.execute<Row>(sql`SELECT count(*) FILTER (WHERE status = 'new')::int AS waiting, count(*) FILTER (WHERE status <> 'new')::int AS taken FROM sites.shop_order WHERE org_id = ${ctx.orgId} AND closed_at IS NULL`);
+    return { waiting: r['waiting'] as number, taken: r['taken'] as number };
   }
 
   private async kadan(tx: Tx, ctx: TenantContext): Promise<NonNullable<Dashboard['kadan']>> {

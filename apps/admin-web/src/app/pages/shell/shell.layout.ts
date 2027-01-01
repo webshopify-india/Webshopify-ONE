@@ -75,6 +75,9 @@ type NoticeTone = 'info' | 'warn' | 'stop';
           @if (managesPeople()) {
             <a routerLink="/app/website" routerLinkActive="is-active">{{ t('nav.website') }}</a>
           }
+          @if (takesOrders()) {
+            <a routerLink="/app/orders" routerLinkActive="is-active">{{ t('nav.orders') }}</a>
+          }
           <a routerLink="/app/labels" routerLinkActive="is-active">{{ t('nav.labels') }}</a>
           <a routerLink="/app/stock" routerLinkActive="is-active">{{ t('nav.stock') }}</a>
           <a routerLink="/app/expiry" routerLinkActive="is-active">{{ t('nav.expiry') }}</a>
@@ -132,6 +135,7 @@ export class ShellLayout {
   private readonly document = inject(DOCUMENT);
   /** Owners, managers and accountants see the bills, purchases and suppliers; the API enforces the same rule. */
   protected readonly seesBooks = computed(() => ['owner', 'manager', 'accountant'].includes(this.session.selected()?.role ?? ''));
+  protected readonly takesOrders = computed(() => ['owner', 'manager', 'cashier'].includes(this.session.selected()?.role ?? ''));
   /** Owners and managers see People and Branches; the API enforces the same rule. */
   protected readonly managesPeople = computed(() => ['owner', 'manager'].includes(this.session.selected()?.role ?? ''));
 

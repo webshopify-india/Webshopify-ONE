@@ -23,7 +23,7 @@ impl Lang {
     pub fn code(self) -> &'static str {
         if self == Self::Ta { "ta" } else { "en" }
     }
-    fn say(self, ta: &'static str, en: &'static str) -> &'static str {
+    pub fn say(self, ta: &'static str, en: &'static str) -> &'static str {
         if self == Self::Ta { ta } else { en }
     }
 }
@@ -43,16 +43,23 @@ fieldset{border:0;margin:24px 0;padding:0}legend,.l{display:block;font-weight:60
 textarea,.t{display:block;width:100%;font:inherit;padding:10px 12px;border:1px solid #6b7a77;border-radius:8px;background:#fff;color:inherit}.f{margin:20px 0}.h{color:#52605d;font-size:15px;margin:4px 0 0}
 button{font:inherit;font-weight:600;min-height:48px;padding:8px 24px;border:0;border-radius:8px;background:#0b5f58;color:#fff}:focus-visible{outline:3px solid #0b5f58;outline-offset:3px}
 .e{border-left:4px solid #b3261e;background:#fdf1f0;padding:12px 16px}.x{position:absolute;left:-9999px}
-.pics{display:grid;gap:12px;margin:20px 0}.pics img{display:block;width:100%;height:auto;border-radius:10px;background:#f6f9f8}.p{font-size:22px;font-weight:600;margin:4px 0 0}.b{display:inline-flex;align-items:center;min-height:48px;padding:8px 20px;border-radius:8px;background:#0b5f58;color:#fff;font-weight:600;text-decoration:none}"#;
+.pics{display:grid;gap:12px;margin:20px 0}.pics img{display:block;width:100%;height:auto;border-radius:10px;background:#f6f9f8}.p{font-size:22px;font-weight:600;margin:4px 0 0}.b{display:inline-flex;align-items:center;min-height:48px;padding:8px 20px;border-radius:8px;background:#0b5f58;color:#fff;font-weight:600;text-decoration:none}
+.g{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;padding:10px 0;border-bottom:1px solid #e5ecea}.g .n{flex:1 1 9em}.g small{display:block;color:#52605d;font-size:15px}.g input{width:96px;text-align:right}.sum{display:flex;justify-content:space-between;gap:16px;font-weight:600;font-size:20px;padding:14px 0}
+details{border-bottom:1px solid #d5dfdd}summary{font-weight:600;padding:12px 0;min-height:44px;cursor:pointer}.second{background:#fff;color:#0b5f58;border:2px solid #0b5f58;margin-right:12px}.go{position:sticky;bottom:0;background:#fff;padding:12px 0;border-top:1px solid #d5dfdd}.state{background:#eef6f4;border-radius:10px;padding:16px;font-size:20px;font-weight:600}"#;
 
 /// The form goes back to where it came from, one style is let through by its content, and nothing else happens.
 pub static POLICY: LazyLock<String> = LazyLock::new(|| {
     format!("default-src 'none'; style-src 'sha256-{}'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'", BASE64_STANDARD.encode(Sha256::digest(STYLE)))
 });
 
-fn shell(lang: Lang, title: &str, body: &str) -> String {
+pub fn shell(lang: Lang, title: &str, body: &str) -> String {
+    shell_with(lang, title, "", body)
+}
+
+/// `head` is for one more line of ours in the head, never for what somebody wrote.
+pub fn shell_with(lang: Lang, title: &str, head: &str, body: &str) -> String {
     format!(
-        "<!doctype html>\n<html lang=\"{}\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta name=\"robots\" content=\"noindex, nofollow\">\n<link rel=\"icon\" href=\"data:,\">\n<title>{}</title>\n<style>{STYLE}</style>\n</head>\n<body>\n<main>\n{body}\n</main>\n</body>\n</html>\n",
+        "<!doctype html>\n<html lang=\"{}\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta name=\"robots\" content=\"noindex, nofollow\">\n<link rel=\"icon\" href=\"data:,\">\n<title>{}</title>\n{head}<style>{STYLE}</style>\n</head>\n<body>\n<main>\n{body}\n</main>\n</body>\n</html>\n",
         lang.code(),
         escaped(title)
     )

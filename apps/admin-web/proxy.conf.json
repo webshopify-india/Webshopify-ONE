@@ -1,4 +1,9 @@
 {
+  "/api/v1/site/orders": {
+    "target": "http://127.0.0.1:3090",
+    "secure": false,
+    "changeOrigin": false
+  },
   "/api/v1/site/gallery": {
     "target": "http://127.0.0.1:3090",
     "secure": false,

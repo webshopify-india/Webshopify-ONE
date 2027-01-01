@@ -59,6 +59,8 @@ export const EXPORTED: readonly ExportTable[] = [
   { name: 'ledger.move_set_aside' },
   { name: 'sites.site' },
   { name: 'sites.address' },
+  { name: 'sites.shop_order', omit: ['token_hash'] },
+  { name: 'sites.shop_order_line' },
   // The pictures themselves go along as files, named by this id.
   { name: 'sites.picture', omit: ['tiny', 'small', 'large'] },
 ];

@@ -3967,6 +3967,45 @@ describe.skipIf(!hasDb)('API end to end', () => {
     }
   });
 
+  it('says what can be ordered on a website and what it comes to, only while the shop takes orders (ADR-055, WSO-079)', async () => {
+    const auth = { authorization: `Bearer ${(await signIn(`9${String((Number(suffix) + 76) % 100_000_000).padStart(8, '0')}6`)).token}` };
+    const orgId = ((await call('POST', '/organisations', { legalName: 'Orders', tradeName: 'Orders', gstScheme: 'unregistered', ownerName: 'Devi', defaultLanguage: 'en' }, auth)).json['organisation'] as Json)['id'] as string;
+    const make = async (name: string, unit: string, price: number, more: Json = {}) => ((await call('POST', '/catalogue/products', { name, unit, selling_price: price, tax_class: 'GST5', ...more }, auth)).json['variant'] as Json)['id'] as string;
+    const [rice, soap, smoke] = [await make('Rice', 'KG', 62.5, { name_ta: 'அரிசி' }), await make('Soap', 'PCS', 40), await make('Smoke', 'PCS', 10, { hsn: '2402' })];
+    await call('PUT', '/site/items', { shown: true, all: true }, auth);
+    const host = `orders-${suffix}.sites.test`;
+    const details = (await call('GET', '/site', undefined, auth)).json['details'] as Json;
+    await call('PUT', '/site', { slug: `orders-${suffix}`, details: { ...details, phone: '04522345678' } }, auth);
+    await call('POST', '/site/publish', {}, auth);
+    const goods = (lang = 'en') => call('GET', `/site-page/goods/${lang}`, undefined, { host });
+    const price = (lines: unknown, lang = 'en') => call('POST', `/site-page/price/${lang}`, { lines }, { host });
+    const owner = new pg.Client({ connectionString: process.env['DATABASE_OWNER_URL'] });
+    await owner.connect();
+    try {
+      const page = async () => (await app.inject({ method: 'GET', url: '/api/v1/site-page/root', headers: { host } })).body;
+      expect([(await goods()).status, (await price([])).status, (await page()).includes('/en/order')]).toEqual([404, 404, false]);
+      await owner.query('UPDATE sites.site SET orders_open = true WHERE org_id = $1', [orgId]);
+      expect(await page()).toContain('<a class="act main" href="/en/order" rel="nofollow">Order</a>');
+      // Goods kept off are not among them.
+      expect((await goods()).json['items']).toEqual([
+        { id: rice, name: 'Rice', group: 'Other', price: '₹62.50 / Kilogram', unit: 'Kilogram', step: '0.05' },
+        { id: soap, name: 'Soap', group: 'Other', price: '₹40 / Piece', unit: 'Piece', step: '1' },
+      ]);
+      // As a bill would be: 1.333 kg at 62.50 is 83.31, to the paisa; empty and zero are not ordered.
+      const priced = (await price([{ id: rice, qty: '1.333' }, { id: soap, qty: '3' }, { id: smoke, qty: '' }, { id: soap, qty: '0' }], 'ta')).json;
+      expect(priced).toMatchObject({ problem: null, total: '203.31', shownTotal: '₹203.31', lines: [{ id: rice, qty: '1.333', price: '62.50', total: '83.31', shown: { name: 'அரிசி', qty: '1.333 கிலோ', total: '₹83.31' } }, { id: soap, qty: '3', total: '120.00' }] });
+      const billed = billTotals([{ variantId: rice, name: '', nameTa: null, unit: '', hsnCode: null, qtyMilli: 1333, pricePaise: 6250, mrpPaise: null, discountPaise: 0, ratePercent: 5, cessPercent: 0 }], false);
+      expect((priced['lines'] as Json[])[0]['total']).toBe((billed.grandPaise / 100).toFixed(2));
+      for (const [lines, problem] of [[[], 'EMPTY'], [[{ id: soap, qty: '0.5' }], 'QTY'], [[{ id: rice, qty: '-1' }], 'QTY'], [[{ id: rice, qty: '1e3' }], 'QTY'], [[{ id: rice, qty: '1.0005' }], 'QTY'], [[{ id: smoke, qty: '1' }], 'GONE'], [[{ id: 'x', qty: '1' }], 'GONE']] as const) expect([problem, (await price(lines)).json['problem']]).toEqual([problem, problem]);
+      expect((await call('GET', '/dashboard', undefined, auth)).json['orders']).toEqual({ waiting: 0, taken: 0 });
+      // An account that has run out takes none, though the site of a paid one still stands.
+      await owner.query(`UPDATE core.subscription SET kind = 'paid', period = 'monthly', period_start = now() - interval '40 days', period_end = now() - interval '1 day', access_until = now() - interval '1 day' WHERE org_id = $1`, [orgId]);
+      expect([(await goods()).status, (await page()).includes('/en/order')]).toEqual([404, false]);
+    } finally {
+      await owner.end();
+    }
+  });
+
   it('sums up today for the first page in one answer: takings, how they were paid, what sold most, what runs out, kadan; to each role its part (ADR-048, WSO-072, AC-ANA-001)', async () => {
     const alt = String((Number(suffix) + 89) % 100_000_000).padStart(8, '0');
     const auth = { authorization: `Bearer ${(await signIn(`9${alt}0`)).token}` };

@@ -327,6 +327,16 @@ if (flag('sign-in')) {
       const key = (await laid.json().catch(() => null))?.pictures?.[0]?.key;
       const own = await request(`/ta/item/${key}`, host);
       check('a picture of an item is kept by the engine, and the item has a page of its own', laid.status === 200 && own.status === 200 && own.text.includes(`/p/${key}-l.webp`) && own.text.includes('Tile item'), `${laid.status} ${key} ${own.status}`);
+      // An order through the gateway: chosen, looked at, sent, and seen by the shop (ADR-055).
+      await request('/api/v1/site/orders/open', { ...shop, method: 'POST', body: { open: true } });
+      const choosing = await request('/ta/order', host);
+      const line = /name="(q\.[0-9a-f-]{36})"/.exec(choosing.text)?.[1];
+      const looked = await request('/ta/order', { ...host, method: 'POST', form: `step=look&${line}=2` });
+      const once = /name="once" value="([0-9a-f]{32})"/.exec(looked.text)?.[1];
+      const ordered = await request('/ta/order', { ...host, method: 'POST', form: `step=send&${line}=2&once=${once}&name=Tile&phone=9876543210` });
+      const stands = await request(header(ordered, 'location') || '/none', host);
+      const orders = json(await request('/api/v1/site/orders', shop));
+      check('a visitor orders, and the shop has the order at the price of the bill', ordered.status === 303 && stands.status === 200 && orders?.orders?.[0]?.total === 20 && orders.orders[0].name === 'Tile', `${choosing.status} ${looked.status} ${ordered.status} ${stands.status} ${JSON.stringify(orders).slice(0, 160)}`);
       // A visitor reports it: the form and the answer come from the engine (ADR-052, ADR-053).
       const form = await request('/ta/report', host);
       check('a visitor can report the website, on a page under a policy that lets nothing run', form.status === 200 && /<form method="post" action="\/ta\/report">/.test(form.text) && header(form, 'content-security-policy').includes("default-src 'none'"), `${form.status}`);

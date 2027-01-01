@@ -17,28 +17,32 @@ const PICTURES_MOST: i64 = 5;
 const ITEMS_MOST: i64 = 300;
 
 /// In the shape of the API's errors, so that the screens say them in the reader's language.
-fn refused(status: StatusCode, code: &str, message: &str) -> Response {
+pub fn refused(status: StatusCode, code: &str, message: &str) -> Response {
     (status, Json(serde_json::json!({ "statusCode": status.as_u16(), "message": message, "code": code }))).into_response()
 }
 
 fn away(why: Failed) -> Response {
-    log(serde_json::json!({ "level": "error", "message": "pictures of an item", "why": why.to_string() }));
-    refused(StatusCode::SERVICE_UNAVAILABLE, "PICTURES_AWAY", "Pictures cannot be changed right now")
+    away_as(why, "pictures of an item", "PICTURES_AWAY", "Pictures cannot be changed right now")
 }
 
-fn gone() -> Response {
+pub fn away_as(why: Failed, of: &str, code: &str, message: &str) -> Response {
+    log(serde_json::json!({ "level": "error", "message": of, "why": why.to_string() }));
+    refused(StatusCode::SERVICE_UNAVAILABLE, code, message)
+}
+
+pub fn gone() -> Response {
     refused(StatusCode::NOT_FOUND, "PRODUCT_NOT_FOUND", "Product not found")
 }
 
-fn is_uuid(s: &str) -> bool {
+pub fn is_uuid(s: &str) -> bool {
     s.len() == 36 && s.bytes().enumerate().all(|(i, b)| if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() })
 }
 
-async fn who(parts: &Parts, method: Method, headers: &HeaderMap) -> Result<api::Who, Response> {
-    match parts.api.may(method, MANAGE, headers).await {
+pub async fn who(parts: &Parts, method: Method, permission: &str, headers: &HeaderMap) -> Result<api::Who, Response> {
+    match parts.api.may(method, permission, headers).await {
         Ok(Ok(who)) => Ok(who),
         Ok(Err(no)) => Err((no.status, [(header::CONTENT_TYPE, "application/json; charset=utf-8")], no.body).into_response()),
-        Err(why) => Err(away(why)),
+        Err(why) => Err(away_as(why, "who somebody is", "AWAY", "This does not work right now")),
     }
 }
 
@@ -108,7 +112,7 @@ async fn changed(parts: &Parts, who: &api::Who, product: &str, change: Change) -
 }
 
 pub async fn look(State(parts): State<Parts>, Path(product): Path<String>, headers: HeaderMap) -> Response {
-    match who(&parts, Method::GET, &headers).await {
+    match who(&parts, Method::GET, MANAGE, &headers).await {
         Ok(_) if !is_uuid(&product) => gone(),
         Ok(who) => changed(&parts, &who, &product, Change::Look).await,
         Err(no) => no,
@@ -117,7 +121,7 @@ pub async fn look(State(parts): State<Parts>, Path(product): Path<String>, heade
 
 /// The body is the picture itself. Who sends it is asked before anything is made of it.
 pub async fn add(State(parts): State<Parts>, Path(product): Path<String>, headers: HeaderMap, file: Bytes) -> Response {
-    let who = match who(&parts, Method::POST, &headers).await {
+    let who = match who(&parts, Method::POST, MANAGE, &headers).await {
         Ok(who) => who,
         Err(no) => return no,
     };
@@ -133,7 +137,7 @@ pub async fn add(State(parts): State<Parts>, Path(product): Path<String>, header
 }
 
 pub async fn drop_one(State(parts): State<Parts>, Path((product, key)): Path<(String, String)>, headers: HeaderMap) -> Response {
-    match who(&parts, Method::POST, &headers).await {
+    match who(&parts, Method::POST, MANAGE, &headers).await {
         Ok(_) if !is_uuid(&product) => gone(),
         Ok(who) => changed(&parts, &who, &product, Change::Drop(key)).await,
         Err(no) => no,
@@ -141,7 +145,7 @@ pub async fn drop_one(State(parts): State<Parts>, Path((product, key)): Path<(St
 }
 
 pub async fn first(State(parts): State<Parts>, Path((product, key)): Path<(String, String)>, headers: HeaderMap) -> Response {
-    match who(&parts, Method::POST, &headers).await {
+    match who(&parts, Method::POST, MANAGE, &headers).await {
         Ok(_) if !is_uuid(&product) => gone(),
         Ok(who) => changed(&parts, &who, &product, Change::First(key)).await,
         Err(no) => no,

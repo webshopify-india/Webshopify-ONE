@@ -1,7 +1,8 @@
 import { BadRequestException, ConflictException, Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { keptOffSite } from '@webshopify-one/catalogue';
-import { SITE_ITEMS_MAX, accountAccess, type SiteCounts, type SiteDetails, type SiteItem, type SiteItemPage, type SiteView } from '@webshopify-one/contracts';
+import { SITE_ITEMS_MAX, accountAccess, type SiteCounts, type SiteDetails, type SiteItem, type SiteGoods, type SiteItemPage, type SitePriced, type SiteView } from '@webshopify-one/contracts';
+import { billTotals } from '@webshopify-one/pos/bill';
 import { withTenant, withoutTenant, type DbHandle, type TenantContext, type Tx } from '@webshopify-one/core';
 import { sql } from 'drizzle-orm';
 import { randomBytes } from 'node:crypto';
@@ -10,7 +11,7 @@ import { DB } from '../db/db.module';
 import { AuditService } from '../platform/audit.service';
 import { Pictures } from './pictures';
 import { parseDetails, parseSlug, slugFrom, slugOfHost, zoneOf } from './site-input';
-import { itemPage, missingPage, robots, sitePage, sitemap, type PageInput, type PageItem, type SiteLang } from './site-page';
+import { goodsPage, itemPage, missingPage, pricedOrder, robots, sitePage, sitemap, type OrderItem, type PageInput, type PageItem, type SiteLang } from './site-page';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MANAGE = 'sites.site.manage';
@@ -23,6 +24,7 @@ interface Kept {
   publishedAt: string | null;
   changed: boolean;
   blocked: string | null;
+  ordersOpen: boolean;
 }
 
 export interface Visit {
@@ -82,7 +84,7 @@ export class SitesService {
     await this.permissions.require(ctx, MANAGE);
     return withTenant(this.handle.db, ctx, async (tx) => {
       const site = (await this.kept(tx, ctx.orgId))?.draft ?? (await this.known(tx, ctx.orgId));
-      return { html: sitePage({ site, items: await this.shown(tx, ctx.orgId, true), picture: await this.photo(tx, ctx.orgId, true), lang: lang === 'ta' || lang === 'en' ? lang : site.lang, origin: null, listed: false, now: new Date() }) };
+      return { html: sitePage({ site, orders: false, items: await this.shown(tx, ctx.orgId, true), picture: await this.photo(tx, ctx.orgId, true), lang: lang === 'ta' || lang === 'en' ? lang : site.lang, origin: null, listed: false, now: new Date() }) };
     });
   }
 
@@ -183,7 +185,7 @@ export class SitesService {
       // The site's first language has one address, the root.
       if (page === site.lang) return missing;
       const lang: SiteLang = page === 'root' ? site.lang : (page as SiteLang);
-      return { status: 200, type: 'text/html', body: sitePage({ site, items: await this.shown(tx, orgId, false), picture: await this.photo(tx, orgId, false), lang, origin, listed, now: new Date() }) };
+      return { status: 200, type: 'text/html', body: sitePage({ site, orders: kept?.ordersOpen === true && account.canWrite, items: await this.shown(tx, orgId, false), picture: await this.photo(tx, orgId, false), lang, origin, listed, now: new Date() }) };
     });
   }
 
@@ -224,6 +226,43 @@ export class SitesService {
     });
   }
 
+  /** What can be ordered here now; null where no orders are taken: closed by the shop, or its account has run out. */
+  async visitGoods(host: string | undefined, lang: string): Promise<SiteGoods | null> {
+    return this.ordering(host, lang, async (tx, orgId, site, l) => goodsPage(site, await this.orderable(tx, orgId), l));
+  }
+
+  /** Quantities as a visitor wrote them, priced as the counter would (one arithmetic, libs/domain/pos). Nothing is kept. */
+  async visitPrice(host: string | undefined, lang: string, body: unknown): Promise<SitePriced | null> {
+    const asked = (body as { lines?: unknown } | undefined)?.lines;
+    if (!Array.isArray(asked) || asked.length > SITE_ITEMS_MAX) throw new BadRequestException('lines must be a list');
+    return this.ordering(host, lang, async (tx, orgId, site, l) => pricedOrder(site, await this.orderable(tx, orgId), l, asked, (lines) => billTotals(lines, false)));
+  }
+
+  private async ordering<T>(host: string | undefined, lang: string, work: (tx: Tx, orgId: string, site: SiteDetails, lang: SiteLang) => Promise<T>): Promise<T | null> {
+    const slug = slugOfHost(host, this.zone);
+    const orgId = slug && (lang === 'ta' || lang === 'en') ? await this.shopAt(slug) : undefined;
+    if (!orgId) return null;
+    return withTenant(this.handle.db, { orgId }, async (tx) => {
+      const found = await this.kept(tx, orgId);
+      if (!found?.published || found.blocked || !found.ordersOpen) return null;
+      const account = await this.account(tx, orgId);
+      return account.open && account.canWrite ? work(tx, orgId, found.published, lang as SiteLang) : null;
+    });
+  }
+
+  /** The items of the page with what an order needs of them. */
+  private async orderable(tx: Tx, orgId: string): Promise<OrderItem[]> {
+    const { rows } = await tx.execute<Row>(sql`
+      SELECT v.id, p.name, p.name_ta, p.hsn_code, c.name AS "group", c.name_ta AS group_ta, u.name AS unit, u.name_ta AS unit_ta, u.decimals, v.selling_price, v.mrp
+      FROM catalogue.product p JOIN catalogue.variant v ON v.org_id = p.org_id AND v.product_id = p.id AND v.deleted_at IS NULL
+      JOIN catalogue.unit u ON u.id = coalesce(v.unit_id, p.base_unit_id) LEFT JOIN catalogue.category c ON c.org_id = p.org_id AND c.id = p.category_id AND c.deleted_at IS NULL
+      WHERE p.org_id = ${orgId} AND p.online_visible AND p.deleted_at IS NULL ORDER BY c.id IS NULL, c.sort, c.name, p.name, v.id`);
+    return rows.filter((r) => !kept(r)).slice(0, SITE_ITEMS_MAX).map((r) => ({
+      id: r['id'] as string, name: r['name'] as string, nameTa: r['name_ta'] as string | null, group: r['group'] as string | null, groupTa: r['group_ta'] as string | null,
+      unit: r['unit'] as string, unitTa: r['unit_ta'] as string | null, decimals: r['decimals'] as number, price: Number(r['selling_price']), mrp: r['mrp'] === null ? null : Number(r['mrp']),
+    }));
+  }
+
   private shopAt(slug: string): Promise<string | undefined> {
     return withoutTenant(this.handle.db, async (tx) => {
       await tx.execute(sql`SELECT set_config('app.site_slug', ${slug}, true)`);
@@ -252,9 +291,9 @@ export class SitesService {
   }
 
   private async kept(tx: Tx, orgId: string, lock = false): Promise<Kept | null> {
-    const { rows: [r] } = await tx.execute<Row>(sql`SELECT id, draft, published, published_at, published IS NOT NULL AND published <> draft AS changed, blocked_reason FROM sites.site WHERE org_id = ${orgId} ${lock ? sql`FOR UPDATE` : sql``}`);
+    const { rows: [r] } = await tx.execute<Row>(sql`SELECT id, draft, published, published_at, published IS NOT NULL AND published <> draft AS changed, blocked_reason, orders_open FROM sites.site WHERE org_id = ${orgId} ${lock ? sql`FOR UPDATE` : sql``}`);
     if (!r) return null;
-    return { id: r['id'] as string, draft: r['draft'] as SiteDetails, published: r['published'] as SiteDetails | null, publishedAt: r['published_at'] ? new Date(r['published_at'] as string).toISOString() : null, changed: r['changed'] as boolean, blocked: r['blocked_reason'] as string | null };
+    return { id: r['id'] as string, draft: r['draft'] as SiteDetails, published: r['published'] as SiteDetails | null, publishedAt: r['published_at'] ? new Date(r['published_at'] as string).toISOString() : null, changed: r['changed'] as boolean, blocked: r['blocked_reason'] as string | null, ordersOpen: r['orders_open'] as boolean };
   }
 
   private async slug(tx: Tx, orgId: string): Promise<string | null> {
@@ -320,14 +359,14 @@ export class SitesService {
   }
 
   /** A demo's site closes with the demo. A paid shop's stays up while its account is read-only: its customers are not made to pay for a late payment. */
-  private async account(tx: Tx, orgId: string): Promise<{ demo: boolean; open: boolean }> {
+  private async account(tx: Tx, orgId: string): Promise<{ demo: boolean; open: boolean; canWrite: boolean }> {
     const { rows: [r] } = await tx.execute<Row>(sql`
       SELECT o.status, s.kind, s.period_end, s.access_until FROM core.organisation o
       LEFT JOIN LATERAL (SELECT kind, period_end, access_until FROM core.subscription WHERE org_id = o.id ORDER BY (status = 'active') DESC, created_at DESC LIMIT 1) s ON true
       WHERE o.id = ${orgId}`);
     const demo = r?.['kind'] !== 'paid';
     const access = r?.['kind'] ? accountAccess({ kind: r['kind'] as 'demo' | 'paid', periodEnd: new Date(r['period_end'] as string), accessUntil: new Date(r['access_until'] as string) }) : null;
-    return { demo, open: (r?.['status'] === 'active' || r?.['status'] === 'read_only') && (!demo || access?.canWrite === true) };
+    return { demo, open: (r?.['status'] === 'active' || r?.['status'] === 'read_only') && (!demo || access?.canWrite === true), canWrite: access?.canWrite === true };
   }
 }
 

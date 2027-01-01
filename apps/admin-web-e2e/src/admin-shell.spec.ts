@@ -944,10 +944,14 @@ for (const lang of LANGS) {
           const site = await visitor.newPage();
           const blocked: string[] = [];
           site.on('console', (m) => void (m.type() === 'error' && blocked.push(m.text())));
+          let led = '';
           await site.route(`https://${slug}.sites.test/**`, async (route) => {
             const path = new URL(route.request().url()).pathname.slice(1).replace(/\.webp$/, '') || 'root';
             // As the gateway does: an item's own page is the engine's.
-            const answer = await page.request.get(/^(ta|en)\/item\//.test(path) ? `http://127.0.0.1:3090/${path}` : `http://127.0.0.1:3077/api/v1/site-page/${path}`, { headers: { host: `${slug}.sites.test` } });
+            const answer = await page.request.fetch(/^(ta|en)\/(item|order)/.test(path) ? `http://127.0.0.1:3090/${path}` : `http://127.0.0.1:3077/api/v1/site-page/${path}`, { method: route.request().method(), data: route.request().postDataBuffer() ?? undefined, maxRedirects: 0, headers: { host: `${slug}.sites.test`, ...(route.request().method() === 'POST' ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) } });
+            // A browser asks for where it is led to without coming through here again: the scenario goes there itself.
+            led = answer.headers()['location'] ?? '';
+            if (answer.status() === 303) return route.fulfill({ status: 204 });
             await route.fulfill({ status: answer.status(), headers: answer.headers(), body: await answer.body() });
           });
           const answer = await site.goto(`https://${slug}.sites.test/`);
@@ -977,6 +981,42 @@ for (const lang of LANGS) {
           await expectNoSidewaysScroll(site);
           await site.screenshot({ path: test.info().outputPath(`68-shop-item-${lang}.png`), fullPage: true });
           expect(blocked).toEqual([]);
+
+          // The shop takes orders: a visitor orders without an account, the shop takes it, the visitor sees so (ADR-055).
+          const side = page.getByRole('navigation');
+          await side.getByRole('link', { name: t('nav.orders'), exact: true }).click();
+          await expect(page.getByTestId('orders-open')).toHaveText(t('orders.isShut'));
+          await page.getByRole('button', { name: t('orders.open'), exact: true }).click();
+          await expect(page.getByTestId('orders-open')).toHaveText(t('orders.isOpen'));
+          await site.goto(`https://${slug}.sites.test/`);
+          await site.locator('a.act.main').click();
+          await site.locator('input[type=number]').nth(0).fill('2');
+          await site.locator('input[type=number]').nth(1).fill('1');
+          await site.screenshot({ path: test.info().outputPath(`69-order-${lang}.png`), fullPage: true });
+          await site.locator('button[value=look]').click();
+          await site.locator('#name').fill('செல்வி');
+          await site.locator('#phone').fill('98765 43210');
+          await expectNoSidewaysScroll(site);
+          await site.screenshot({ path: test.info().outputPath(`69b-order-look-${lang}.png`), fullPage: true });
+          await site.locator('button[value=send]').click();
+          await expect.poll(() => led).toMatch(/^\/(ta|en)\/order\/[0-9a-f]{32}$/);
+          await site.goto(`https://${slug}.sites.test${led}`);
+          await expect(site.locator('h1')).toContainText('1');
+          await side.getByRole('link', { name: t('nav.dashboard'), exact: true }).click();
+          await expect(page.getByTestId('orders-waiting')).toHaveText('1');
+          await side.getByRole('link', { name: t('nav.orders'), exact: true }).click();
+          const order = page.getByTestId('order');
+          await expect(order).toContainText('செல்வி');
+          await expect(order.getByRole('link', { name: '9876543210' })).toHaveAttribute('href', 'tel:+919876543210');
+          await page.screenshot({ path: test.info().outputPath(`70-orders-${lang}.png`), fullPage: true });
+          await order.getByRole('button', { name: t('orders.do.accepted'), exact: true }).click();
+          await expect(order.getByText(t('orders.status.accepted'), { exact: true })).toBeVisible();
+          await site.reload();
+          await expect(site.locator('button[value=cancel]')).toHaveCount(0);
+          await site.screenshot({ path: test.info().outputPath(`69c-order-stands-${lang}.png`), fullPage: true });
+          await order.getByRole('button', { name: t('orders.do.done'), exact: true }).click();
+          await expect(order).toHaveCount(0);
+          await page.goto('/app/website');
 
           // Taken down by the platform: the owner reads why.
           await asOwner((db) => db.query(`UPDATE sites.site SET blocked_at = now(), blocked_reason = 'Pictures of other people.' WHERE org_id = (SELECT org_id FROM sites.address WHERE slug = $1)`, [slug]));

@@ -87,6 +87,46 @@ export interface SiteItemPage {
   pictures: Array<{ small: string; large: string | null; width: number; height: number }>;
 }
 
+/** What can be ordered, in the words of one language. Asked for by the engine (ADR-055). */
+export interface SiteGoods {
+  shop: string;
+  back: string;
+  items: Array<{ id: string; name: string; group: string; /** As on the list; null where the shop shows no prices. */ price: string | null; unit: string; /** "1", or "0.05" for what is weighed. */ step: string }>;
+}
+
+export type SitePriceProblem = 'EMPTY' | 'QTY' | 'MANY' | 'GONE';
+/** Quantities made into an order: priced by the same arithmetic as a bill. */
+export interface SitePriced {
+  shop: string;
+  back: string;
+  problem: SitePriceProblem | null;
+  lines: Array<{ id: string; name: string; nameTa: string | null; unit: string; unitTa: string | null; qty: string; price: string; total: string; /** For the shopper, in their language. */ shown: { name: string; qty: string; total: string | null } }>;
+  total: string;
+  shownTotal: string | null;
+}
+
+export type SiteOrderStatus = 'new' | 'accepted' | 'ready' | 'done' | 'declined' | 'cancelled';
+/** An order for the shop's own people, from the engine. */
+export interface SiteOrder {
+  id: string;
+  number: number;
+  status: SiteOrderStatus;
+  /** Null once it is no longer needed. */
+  name: string | null;
+  phone: string | null;
+  note: string | null;
+  total: number;
+  createdAt: string;
+  lines: Array<{ name: string; nameTa: string | null; unit: string; unitTa: string | null; qty: number; price: number; total: number }>;
+}
+export interface SiteOrders {
+  /** Whether the website takes orders now. */
+  open: boolean;
+  orders: SiteOrder[];
+}
+/** Different items in one order. */
+export const SITE_ORDER_LINES_MAX = 50;
+
 /** Pictures of one item. */
 export const SITE_ITEM_PICTURES_MAX = 5;
 /** Items with a picture, in one shop. */

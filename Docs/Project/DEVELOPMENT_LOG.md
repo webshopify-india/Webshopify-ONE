@@ -4,6 +4,14 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2027-01-01 — Orders on a shop's website (WSO-079)
+
+- **A visitor orders without an account**, fetches and pays at the shop. The shop takes the order on a page of its own; the visitor sees how it stands. The third feature in Rust (ADR-055).
+- **The amount is the bill's**: the engine asks the API, and has no arithmetic of its own.
+- The owner said once more that Rust is used fully from now on (OD-036).
+- Open before a shop may open orders to the public: ISS-090, what the law asks.
+- Migration 0035. Pull request #95 was merged and released on the owner's word (`663e0d1`), after hours of waiting for other people's builds.
+
 ## 2027-01-01 — Several pictures for an item (WSO-078)
 
 - **Up to five pictures, in an order**, and a page for each item that has one. The second feature in Rust.

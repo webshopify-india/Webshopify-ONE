@@ -65,6 +65,11 @@ export class SiteController {
   }
 }
 
+const found = <T>(what: T | null): T => {
+  if (what === null) throw new NotFoundException('Not found');
+  return what;
+};
+
 /** What visitors are sent. The gateway leads the hosts of the shops' zone here; the host says which shop. */
 @Controller('site-page')
 export class SitePageController {
@@ -75,9 +80,23 @@ export class SitePageController {
   @AllowWhenReadOnly()
   @Get('item/:lang/:key')
   async item(@Param('lang') lang: string, @Param('key') key: string, @Req() request: FastifyRequest) {
-    const found = await this.sites.visitItem(request.headers.host, key, lang);
-    if (!found) throw new NotFoundException('Not found');
-    return found;
+    return found(await this.sites.visitItem(request.headers.host, key, lang));
+  }
+
+  /** What can be ordered, and what it comes to: for the engine, which takes the orders (ADR-055). */
+  @Public()
+  @AllowWhenReadOnly()
+  @Get('goods/:lang')
+  async goods(@Param('lang') lang: string, @Req() request: FastifyRequest) {
+    return found(await this.sites.visitGoods(request.headers.host, lang));
+  }
+
+  @Public()
+  @AllowWhenReadOnly()
+  @Post('price/:lang')
+  @HttpCode(200)
+  async price(@Param('lang') lang: string, @Body() body: unknown, @Req() request: FastifyRequest) {
+    return found(await this.sites.visitPrice(request.headers.host, lang, body));
   }
 
   /** Kept by browsers for a day: the name belongs to one picture for ever, and one taken down should be gone before long. */

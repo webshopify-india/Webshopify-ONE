@@ -1,5 +1,5 @@
 //! The server side of new features (ADR-052): a visitor reports a shop's website (ADR-053); the pictures of an item, and its
-//! own page (ADR-054).
+//! own page (ADR-054); orders on the website (ADR-055).
 //!
 //! `engine`                              serves, on PORT
 //! `engine check`                        is the program beside this one ready? For the container's health check
@@ -14,6 +14,9 @@ mod api;
 mod db;
 mod gallery;
 mod operator;
+mod order;
+mod order_page;
+mod orders;
 mod page;
 mod pictures;
 mod text;
@@ -71,6 +74,7 @@ async fn serve() -> Result<(), Failed> {
     let parts = web::Parts { pool, zone, api: api::Api::new(setting("API_URL", "http://127.0.0.1:3077")), pictures: pictures::Pictures::new(setting("PICTURES_BIN", "dist/apps/pictures/pictures")) };
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port())).await?;
     keep_awake();
+    tokio::spawn(orders::forget(parts.pool.clone()));
     web::log(serde_json::json!({ "event": "started", "port": port(), "zone": parts.zone }));
     axum::serve(listener, web::router(parts)).with_graceful_shutdown(ended()).await?;
     Ok(())
