@@ -8,7 +8,7 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 | --- | --- |
 | Stage | M05 Platform Core and M06 Catalogue and stock are built but for what waits on a decision or hardware. **M07, the billing counter, is well under way** since 2026-12-30, ahead of plan, and M10 has begun with credit notes and the kadan book. M00 discovery continues as it becomes possible |
 | Product home | **Live at `https://one.webshopify.in` since 2026-12-30** (OD-022): introduction, sign-in and the application, as one tile on the company's server behind the main website's Cloudflare Tunnel (OD-008, ADR-013, WSO-030). A visitor starts a 5-day demo or a paid account (OD-023). The pages follow the look of `www.webshopify.in` (OD-027, WSO-031). Checked on the server and from the internet (TEST_LOG). Not open to the public yet: search engines are told not to list it; sign-in codes are passed on by a person until the SMS sender exists (OD-029, ADR-014); legal texts (OD-026) and the opening date (OD-025) are open. Design: `Docs/Architecture/System-Design.md`; operation: `Docs/Operations/Runbooks/Deployment.md` |
-| Live version | `2027.1.1-8951b24` since 2027-01-01: up to the tile that mends itself (WSO-070), 30 migrations. Finding items by voice (WSO-071) is in the counter only and for tests |
+| Live version | `2027.1.1-8951b24` since 2027-01-01: up to the tile that mends itself (WSO-070), 30 migrations. Finding items by voice (WSO-071) is in the counter only and for tests. Built and not yet live: the owner's first page (WSO-072), no migration |
 | Counter for Windows | A test installer exists and is not published (ADR-030); it is unsigned, so Windows warns. The last one (`59e3e52`) has everything built for the counter but what follows from the turnover (WSO-068) |
 | Next release | 01012027 Foundation: documentation set (plus any M05 scaffold) on `main`, tagged `v01012027`; then 01062027 Retail Alpha |
 | Production development | Authorised early by OD-019 (2026-12-29); G10 recorded as passed; G01–G09 remain review checkpoints |
@@ -68,12 +68,12 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 ## Next steps
 
-Tasks in `TASKS.md` on 2026-12-31: 71 in all; 24 completed (confirmed by the owner on 2026-12-30), 34 delivered and waiting for the owner's review, 1 in progress, 1 ready, 7 blocked on a decision or on hardware, 4 in the backlog.
+Tasks in `TASKS.md` on 2026-12-31: 72 in all; 24 completed (confirmed by the owner on 2026-12-30), 35 delivered and waiting for the owner's review, 1 in progress, 1 ready, 7 blocked on a decision or on hardware, 4 in the backlog.
 
 **For the owner, first of all**
 
 - **Try the counter** on a Windows PC with a receipt printer: it is the largest part that no person has used yet. The installer is handed over by file, not published.
-- **Confirm the tasks in review** (WSO-048 to WSO-071) and the decisions ADR-024 to ADR-047 behind them.
+- **Confirm the tasks in review** (WSO-048 to WSO-072) and the decisions ADR-024 to ADR-048 behind them.
 - **The accountant** (OD-014): questions 9 to 15 in `Docs/Research/Compliance-Requirements.md` §8 decide how receipts and credit notes look.
 - **A code-signing certificate**, so that Windows stops warning of the installer.
 

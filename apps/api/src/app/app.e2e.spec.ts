@@ -3726,6 +3726,88 @@ describe.skipIf(!hasDb)('API end to end', () => {
     }
   }, 60_000);
 
+  it('sums up today for the first page in one answer: takings, how they were paid, what sold most, what runs out, kadan; to each role its part (ADR-048, WSO-072, AC-ANA-001)', async () => {
+    const alt = String((Number(suffix) + 89) % 100_000_000).padStart(8, '0');
+    const auth = { authorization: `Bearer ${(await signIn(`9${alt}0`)).token}` };
+    const orgId = ((await call('POST', '/organisations', { legalName: 'First Page', tradeName: 'First Page', gstScheme: 'unregistered', ownerName: 'Devi' }, auth)).json['organisation'] as Json)['id'] as string;
+    const branch = (((await call('GET', '/branches', undefined, auth)).json['branches'] as Json[])[0]) as { id: string; invoicePrefix: string };
+    const created = await call('POST', '/terminals', { branchId: branch.id, code: 'K1', name: 'Front' }, auth);
+    const device = { authorization: `Device ${(await call('POST', '/terminals/register', { code: created.json['registrationCode'], devicePublicKey: 'ed25519:test' })).json['deviceToken']}` };
+    const look = async (headers: Record<string, string> = auth, of = '') => call('GET', `/dashboard${of}`, undefined, headers);
+    expect((await look()).json).toMatchObject({ day: todayInIndia(), started: false, sales: { bills: 0, amount: 0, returned: { notes: 0, amount: 0 }, byMode: [], weekAgo: null, top: [] }, stock: { low: 0, negative: 0, items: [] }, kadan: { customers: 0, amount: 0 } });
+    const ids: Record<string, string> = {};
+    for (const [name, price, level, have] of [['Rice', 60, 10, 12], ['Oil', 150, 5, 20], ['Soap', 30, 4, 0], ['Salt', 20, null, 3], ['Tea', 90, 0, 0], ['Sugar', 45, 6, 6], ['Dal', 110, 2, 9]] as const) {
+      const made = await call('POST', '/catalogue/products', { name, name_ta: name === 'Rice' ? 'அரிசி' : null, selling_price: price, tax_class: 'NIL', ...(level === null ? {} : { reorder_level: level }) }, auth);
+      expect(made.status, JSON.stringify(made.json)).toBe(201);
+      ids[name] = (made.json['variant'] as Json)['id'] as string;
+      if (have) expect((await call('POST', '/inventory/adjustments', { branchId: branch.id, variantId: ids[name], reason: 'opening', quantity: have }, auth)).status).toBe(201);
+    }
+    const customer = randomUUID();
+    expect((await call('POST', '/customers', { id: customer, name: 'Selvi', openingBalance: 200 }, auth)).status).toBe(201);
+    const owner = new pg.Client({ connectionString: process.env['DATABASE_OWNER_URL'] });
+    await owner.connect();
+    const room = resolve(__dirname, '../../../../tmp');
+    mkdirSync(room, { recursive: true });
+    const dir = mkdtempSync(join(room, 'api-first-'));
+    const shop = { name: 'First Page', nameTa: null, address: 'x', state: 'Tamil Nadu', stateCode: '33', phone: null, taxMode: 'unregistered' as const, gstin: null, fssai: null, hsnDigits: 4 as const };
+    const store = new CounterStore(join(dir, 'counter.db'), { branch: branch.invoicePrefix, counter: 'K1', roundToRupee: true, shop });
+    const today = todayInIndia();
+    const send = async () => {
+      const answers = (await call('POST', '/counter/messages', { messages: store.waiting() }, device)).json['answers'] as Array<{ key: string; status: 'applied' }>;
+      expect(new Set(answers.map((a) => a.status))).toEqual(new Set(['applied']));
+      store.settle(answers);
+    };
+    const sell = async (what: Array<[string, number, number]>, paid: Array<{ mode: 'cash' | 'upi' | 'card'; amountPaise: number }>, day = today, at = new Date()) => {
+      const made = store.commit({ type: 'S', billDate: day, lines: what.map(([name, pieces, price]) => ({ variantId: ids[name], name, nameTa: null, unit: 'PCS', hsnCode: null, qtyMilli: pieces * 1_000, pricePaise: price * 100, mrpPaise: null, discountPaise: 0, ratePercent: 0, cessPercent: 0 })), payments: paid }, at);
+      await send();
+      return made;
+    };
+    try {
+      expect((await call('POST', '/counter/hello', {}, device)).status).toBe(200);
+      const first = await sell([['Rice', 5, 60], ['Oil', 2, 150]], [{ mode: 'cash', amountPaise: 40_000 }, { mode: 'upi', amountPaise: 20_000 }]);
+      await sell([['Oil', 1, 150], ['Salt', 4, 20]], [{ mode: 'card', amountPaise: 23_000 }]);
+      expect((await look()).json).toMatchObject({
+        started: true, sales: { bills: 2, amount: 830, byMode: [{ mode: 'cash', amount: 400 }, { mode: 'upi', amount: 200 }, { mode: 'card', amount: 230 }], silent: [], weekAgo: null, top: [{ name: 'Oil', qty: 3, amount: 450 }, { name: 'Rice', nameTa: 'அரிசி', qty: 5, amount: 300 }, { name: 'Salt', qty: 4, amount: 80 }] },
+        // Rice fell to 7 of 10, Sugar is at its level, Soap and Tea are gone; Salt has no level and is below nothing.
+        stock: { low: 4, negative: 1 }, kadan: { customers: 1, amount: 200 },
+      });
+      expect(((await look()).json['stock'] as { items: Json[] }).items.map((i) => [i['name'], i['onHand'], i['reorderLevel']])).toEqual([['Tea', 0, 0], ['Soap', 0, 4], ['Rice', 7, 10], ['Sugar', 6, 6]]);
+      // As the lists it leads to have it.
+      expect(((await call('GET', '/inventory/low-stock', undefined, auth)).json as unknown as Json[]).map((i) => i['name']).sort()).toEqual(['Rice', 'Soap', 'Sugar', 'Tea']);
+      expect((await call('GET', '/sales/bills', undefined, auth)).json['totals']).toMatchObject({ bills: 2, grandTotal: 830 });
+      // Oil comes back: it is off the best, and the takings stay as they were with what went back beside them.
+      store.takeBack({ billId: first.id, lines: [{ lineNo: 2, qtyMilli: 2_000 }], mode: 'cash', reason: 'Leaked', restock: false, recipient: null }, today);
+      await send();
+      expect((await look()).json['sales']).toMatchObject({ bills: 2, amount: 830, returned: { notes: 1, amount: 300 }, top: [{ name: 'Rice', amount: 300 }, { name: 'Oil', qty: 1, amount: 150 }, { name: 'Salt' }] });
+      // A week ago: one bill before this time of day and one after it.
+      const past = (minutes: number) => new Date(Date.now() - 7 * 86_400_000 + minutes * 60_000);
+      const lastWeek = addDays(today, -7);
+      const bills = await owner.query(`SELECT id FROM sales.bill WHERE org_id = $1 ORDER BY made_at`, [orgId]);
+      expect(bills.rowCount).toBe(2);
+      await sell([['Dal', 1, 110]], [{ mode: 'cash', amountPaise: 11_000 }], lastWeek, past(-1));
+      await sell([['Dal', 3, 110]], [{ mode: 'cash', amountPaise: 33_000 }], lastWeek, past(5));
+      expect((await look()).json['sales']).toMatchObject({ bills: 2, amount: 830, weekAgo: 110 });
+      await owner.query(`UPDATE core.terminal SET last_sync_at = now() - interval '1 hour' WHERE org_id = $1`, [orgId]);
+      expect(((await look()).json['sales'] as { silent: Json[] }).silent).toMatchObject([{ code: 'K1' }]);
+
+      expect([(await look(auth, `?branchId=${branch.id}`)).json['sales'], (await look(auth, '?branchId=x')).status]).toEqual([(await look()).json['sales'], 400]);
+      const sees: Record<string, boolean[]> = { manager: [true, true, true], accountant: [true, true, true], cashier: [false, true, false], staff: [false, true, false] };
+      for (const [i, role] of Object.keys(sees).entries()) {
+        expect((await call('POST', '/users', { name: role, phone: `9${alt}${i + 1}`, role }, auth)).status).toBe(201);
+        const theirs = await look({ authorization: `Bearer ${(await signIn(`9${alt}${i + 1}`)).token}`, 'x-org-id': orgId });
+        expect(['sales', 'stock', 'kadan'].map((part) => theirs.json[part] !== null), role).toEqual(sees[role]);
+      }
+      const stranger = { authorization: `Bearer ${(await signIn(`9${alt}7`)).token}` };
+      await call('POST', '/organisations', { legalName: 'Other', tradeName: 'Other', gstScheme: 'unregistered', ownerName: 'X' }, stranger);
+      expect((await look(stranger)).json).toMatchObject({ sales: { bills: 0, amount: 0, weekAgo: null, top: [], silent: [] }, stock: { low: 0, negative: 0 }, kadan: { customers: 0, amount: 0 } });
+      expect((await look({})).status).toBe(401);
+    } finally {
+      store.close();
+      await owner.end();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
   it('takes goods back at any counter of the shop: of a bill asked for by its number, once, into the stock of the branch they came to, and the counter that sold them hears of it (ADR-042, WSO-066, ISS-082)', async () => {
     const alt = String((Number(suffix) + 97) % 100_000_000).padStart(8, '0');
     const auth = { authorization: `Bearer ${(await signIn(`9${alt}0`)).token}` };

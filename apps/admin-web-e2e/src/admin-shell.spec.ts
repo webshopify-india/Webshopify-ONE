@@ -2529,7 +2529,29 @@ for (const lang of LANGS) {
         await page.getByRole('link', { name: t('nav.dashboard'), exact: true }).first().click();
         await expect(page.getByTestId('today')).toHaveText('₹315.00');
         await expect(page.getByTestId('shift')).toContainText(t('shifts.short', { amount: '₹10.00' }));
+        await expect(page.getByText(t('dashboard.nextSteps'), { exact: true })).toHaveCount(0);
+        // How it was paid and what sold; the figures follow by themselves, and stay when the line is gone.
+        await expect(page.getByTestId('mix')).toContainText(t('bills.mode.upi'));
+        await expect(page.getByTestId('top').getByRole('listitem').first()).toContainText('₹');
+        await expect(page.getByTestId('as-of')).toHaveText(new RegExp(t('dashboard.asOf', { time: '\\d\\d:\\d\\d' })));
         await page.screenshot({ path: test.info().outputPath(`49b-dashboard-${lang}.png`), fullPage: true });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expectNoSidewaysScroll(page);
+        await page.screenshot({ path: test.info().outputPath(`49c-dashboard-phone-${lang}.png`), fullPage: true });
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await page.route('**/api/v1/dashboard**', (route) => route.abort());
+        const look = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+        await look();
+        await expect(page.getByTestId('as-of')).toContainText(t('dashboard.stale', { time: '' }).split('.')[0]);
+        await expect(page.getByTestId('today')).toHaveText('₹315.00');
+        await page.unroute('**/api/v1/dashboard**');
+        await page.route('**/api/v1/dashboard**', async (route) => {
+          const response = await route.fetch(), figures = (await response.json()) as { sales: { amount: number } };
+          await route.fulfill({ response, json: { ...figures, sales: { ...figures.sales, amount: 400 } } });
+        });
+        await look();
+        await expect(page.getByTestId('today')).toHaveText('₹400.00');
+        await page.unroute('**/api/v1/dashboard**');
         await page.getByTestId('shift').getByRole('link').click();
         await expect(rows).toHaveCount(2);
 

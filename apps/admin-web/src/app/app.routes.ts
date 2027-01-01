@@ -1,5 +1,12 @@
-import { Route } from '@angular/router';
+import { CanActivateFn, Route } from '@angular/router';
 import { authGuard, guestGuard, roleGuard } from './core/auth.guard';
+
+/** Fetches the first page's code while the server is still asked who this is: on a phone each wait is felt (AC-ANA-001). */
+const ahead: CanActivateFn = (_route, state) => {
+  import('./pages/shell/shell.layout').catch(() => undefined);
+  if (state.url.split(/[?#]/)[0] === '/app') import('./pages/dashboard/dashboard.page').catch(() => undefined);
+  return true;
+};
 
 /**
  * One origin (ADR-011): the introduction and plans are public and have one
@@ -29,7 +36,7 @@ export const appRoutes: Route[] = [
   },
   {
     path: 'app',
-    canActivate: [authGuard],
+    canActivate: [ahead, authGuard],
     loadComponent: () => import('./pages/shell/shell.layout').then((m) => m.ShellLayout),
     children: [
       { path: '', pathMatch: 'full', title: 'nav.dashboard', loadComponent: () => import('./pages/dashboard/dashboard.page').then((m) => m.DashboardPage) },
