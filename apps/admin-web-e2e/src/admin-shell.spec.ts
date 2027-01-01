@@ -962,6 +962,16 @@ for (const lang of LANGS) {
           }
           expect(blocked).toEqual([]);
 
+          // Taken down by the platform: the owner reads why.
+          await asOwner((db) => db.query(`UPDATE sites.site SET blocked_at = now(), blocked_reason = 'Pictures of other people.' WHERE org_id = (SELECT org_id FROM sites.address WHERE slug = $1)`, [slug]));
+          await page.reload();
+          await expect(page.getByTestId('site-state')).toHaveText(t('website.state.blocked'));
+          await expect(page.getByTestId('site-blocked')).toContainText('Pictures of other people.');
+          expect((await site.goto(`https://${slug}.sites.test/`))?.status()).toBe(404);
+          await asOwner((db) => db.query(`UPDATE sites.site SET blocked_at = NULL, blocked_reason = NULL WHERE org_id = (SELECT org_id FROM sites.address WHERE slug = $1)`, [slug]));
+          await page.reload();
+          await expect(page.getByTestId('site-state')).toHaveText(t('website.state.live'));
+
           await page.getByRole('button', { name: t('website.unpublish') }).click();
           await page.getByRole('button', { name: t('website.unpublishYes') }).click();
           await expect(page.getByTestId('site-state')).toHaveText(t('website.state.none'));

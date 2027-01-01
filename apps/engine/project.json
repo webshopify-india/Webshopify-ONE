@@ -1,0 +1,37 @@
+{
+  "name": "engine",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "apps/engine/src",
+  "projectType": "application",
+  "tags": [
+    "type:app",
+    "scope:platform"
+  ],
+  "targets": {
+    "build": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": [
+        "{projectRoot}/**/*",
+        "{workspaceRoot}/scripts/rust/cargo.mjs"
+      ],
+      "outputs": [
+        "{workspaceRoot}/dist/apps/engine"
+      ],
+      "options": {
+        "command": "node scripts/rust/cargo.mjs engine build"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "inputs": [
+        "{projectRoot}/**/*",
+        "{workspaceRoot}/scripts/rust/cargo.mjs"
+      ],
+      "options": {
+        "command": "node scripts/rust/cargo.mjs engine test"
+      }
+    }
+  }
+}

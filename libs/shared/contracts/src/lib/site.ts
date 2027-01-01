@@ -36,6 +36,8 @@ export interface SiteView {
   publishedAt: string | null;
   /** What was saved after the last publishing is not on the site yet. */
   changed: boolean;
+  /** Why the platform has taken the site down; null: it has not. */
+  blocked: string | null;
   /** In a demo the site asks search engines to leave it out, and closes with the demo. */
   demo: boolean;
   items: SiteCounts;

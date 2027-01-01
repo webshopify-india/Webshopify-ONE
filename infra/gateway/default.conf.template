@@ -3,6 +3,7 @@
 #   <public host>/api/...   -> api  (NestJS)
 #   <public host>/...       -> web  (Angular server: entry site and application)
 #   <shop>.<sites zone>/    -> api  (the page of that shop's website)
+#   <shop>.<sites zone>/<language>/report -> engine (a visitor reports it, ADR-053)
 #
 # Requests arrive from Cloudflare through the main website's tunnel, or from this
 # server itself on the loopback port. Values written ${WSO_...} are filled in when
@@ -38,6 +39,12 @@ map $cookie_wso_lang $wso_root_lang {
 limit_req_zone $wso_client_ip zone=wso_code:10m rate=20r/m;
 limit_req_zone $wso_client_ip zone=wso_api:10m  rate=30r/s;
 limit_req_zone $wso_client_ip zone=wso_site:10m rate=10r/s;
+# Only what is sent counts, not the page with the form.
+map $request_method $wso_sender {
+    POST    $wso_client_ip;
+    default '';
+}
+limit_req_zone $wso_sender zone=wso_report:10m rate=6r/m;
 limit_req_zone $wso_client_ip zone=wso_picture:10m rate=100r/s;
 limit_req_status 429;
 
@@ -77,18 +84,34 @@ server {
 
     resolver 127.0.0.11 valid=10s ipv6=off;
     set $wso_api http://wso-api:3000;
+    set $wso_engine http://wso-engine:3000;
     set $wso_upstream_host $host;
     limit_req zone=wso_site burst=40 nodelay;
 
     # The other headers, the content policy among them, come with the page from the API.
     add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
 
+    error_page 429 = @busy;
+    location @busy {
+        default_type "text/plain; charset=utf-8";
+        add_header Cache-Control "no-store" always;
+        add_header Retry-After "60" always;
+        return 429 'ஒரு நிமிடம் கழித்து மீண்டும் முயற்சியுங்கள். Please try again in a minute.';
+    }
     error_page 502 503 504 = @away;
     location @away {
         default_type "text/plain; charset=utf-8";
         add_header Cache-Control "no-store" always;
         add_header Retry-After "30" always;
         return 503 'சிறிது நேரம் கழித்து மீண்டும் பாருங்கள். Please try again in a moment.';
+    }
+
+    location ~ "^/(ta|en)/report(/sent)?$" {
+        client_max_body_size 16k;
+        limit_req zone=wso_report burst=4 nodelay;
+        limit_req zone=wso_site burst=40 nodelay;
+        include /etc/nginx/snippets/wso-proxy.conf;
+        proxy_pass $wso_engine;
     }
 
     # Each address a site has is named here. Nothing else of the API can be reached through a shop's host.

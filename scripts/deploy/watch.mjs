@@ -8,7 +8,7 @@
  *   --no-public                                       do not ask the public address (a tile that has none)
  *   --test                                            send one message, to see that it arrives
  *
- * Looks at: the tile's five services, how often each was started again, the public address, and the room on the disks of
+ * Looks at: the tile's six services, how often each was started again, the public address, and the room on the disks of
  * the database and of the backups. Messages go to a Telegram bot when the settings file names one (WSO_ALERT_TELEGRAM_TOKEN and
  * WSO_ALERT_TELEGRAM_CHAT); without them they are only printed. A message names services and never a shop or a person.
  * It cannot report that the whole server is down: only something outside the server can (OD-021).
@@ -68,7 +68,7 @@ if (list.status !== 0) problems.docker = 'Docker does not answer';
 else {
   const ids = list.stdout.split('\n').filter(Boolean);
   const containers = ids.length ? JSON.parse(docker('inspect', ...ids).stdout || '[]') : [];
-  for (const service of ['gateway', 'web', 'api', 'postgres', 'backup']) {
+  for (const service of ['gateway', 'web', 'api', 'engine', 'postgres', 'backup']) {
     const c = containers.find((x) => x.Config.Labels['com.docker.compose.service'] === service);
     if (!c) problems[service] = `${service} is not there`;
     else {
@@ -78,6 +78,10 @@ else {
     }
   }
 }
+// How many reports of websites wait for a person (ADR-053): their number, and nothing of what they say.
+const asked = docker('exec', `${id}-postgres-1`, 'psql', '-U', 'wso_owner', '-d', 'webshopify_one', '-Atc', 'SELECT count(*) FROM sites.report WHERE handled_at IS NULL');
+const waiting = Number(asked.stdout);
+if (asked.status === 0 && waiting > 0) problems.reports = `reports of a website wait to be read: ${waiting}`;
 if (!args.includes('--no-public')) {
   const host = settings.WSO_PUBLIC_HOST || 'one.webshopify.in';
   const answer = await fetch(`https://${host}/api/v1/health/ready`, { signal: AbortSignal.timeout(10_000) }).then((r) => (r.ok ? null : `answers ${r.status}`), () => 'does not answer');

@@ -66,5 +66,6 @@ export const EXPORTED: readonly ExportTable[] = [
 export const NOT_EXPORTED: Readonly<Record<string, string>> = {
   'core.device_session': 'Only hashes of the secrets counters sign in with',
   'core.terminal_registration': 'Only hashes of one-time codes',
+  'sites.report': 'What visitors reported to Webshopify India about the website, with the names and numbers they gave in confidence',
   'core.export_ticket': 'Only hashes of the tickets for these downloads; that they were made is in the audit log',
 };

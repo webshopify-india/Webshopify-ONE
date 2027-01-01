@@ -38,12 +38,14 @@ const WORDS = {
     days: ['திங்கள்', 'செவ்வாய்', 'புதன்', 'வியாழன்', 'வெள்ளி', 'சனி', 'ஞாயிறு'],
     hours: 'திறக்கும் நேரம்', closed: 'விடுமுறை', today: 'இன்று', where: 'முகவரி', call: 'அழைக்க', whatsapp: 'WhatsApp-இல் கேளுங்கள்', hello: 'வணக்கம், உங்கள் இணையதளத்தைப் பார்த்தேன்.',
     items: 'பொருட்கள்', other: 'மற்றவை', taxes: 'விலைகளில் எல்லா வரிகளும் அடங்கும்.', mrp: 'MRP', skip: 'பொருட்களுக்குச் செல்ல', toOther: 'English', contact: 'தொடர்பு',
+    report: 'இந்த இணையதளத்தைப் பற்றிப் புகார்',
     missing: 'இந்த முகவரியில் இணையதளம் இல்லை', missingText: 'முகவரியைச் சரிபார்க்கவும்.',
   },
   en: {
     days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
     hours: 'Opening hours', closed: 'Closed', today: 'Today', where: 'Address', call: 'Call', whatsapp: 'Ask on WhatsApp', hello: 'Hello, I saw your website.',
     items: 'Items', other: 'Other', taxes: 'Prices include all taxes.', mrp: 'MRP', skip: 'Skip to the items', toOther: 'தமிழ்', contact: 'Contact',
+    report: 'Report this website',
     missing: 'There is no website at this address', missingText: 'Please check the address.',
   },
 } as const;
@@ -67,7 +69,8 @@ ul{list-style:none;margin:0;padding:0}li{display:flex;flex-wrap:wrap;justify-con
 li img{width:72px;height:72px;object-fit:contain;flex:0 0 auto;background:#f6f9f8;border-radius:6px}li .n{flex:1 1 8em}li .price{margin-left:auto}.photo{display:block;width:100%;height:auto;max-height:440px;object-fit:cover;border-radius:10px;margin-top:28px}
 .price{text-align:right;white-space:nowrap;font-weight:600;font-variant-numeric:tabular-nums}.price small{display:block;font-weight:400}small,.note{color:#52605d;font-size:15px}.note{margin:12px 0 0}
 @media(min-width:760px){ul{columns:2;column-gap:48px}li{break-inside:avoid}}
-@media print{.acts,.top{display:none}}
+footer{border-top:1px solid #d5dfdd;padding-top:12px;padding-bottom:28px;font-size:15px}footer a{display:inline-block;padding:10px 0}
+@media print{footer,.acts,.top{display:none}}
 `.trim();
 
 /** The one style the page's policy lets through, named by its content. Nothing else may load, run or be sent. */
@@ -169,7 +172,8 @@ ${about ? `<p class="lines about">${esc(about)}</p>\n` : ''}${whatsapp || call ?
 <div class="in facts">
 <section><h2>${w.hours}</h2><table class="hours"><tbody>${site.hours.map((h, i) => `<tr${i === today ? ' class="now"' : ''}><th scope="row">${w.days[i]}${i === today ? ` (${w.today})` : ''}</th><td>${h ? `${clock(h.open, lang)} – ${clock(h.close, lang)}` : w.closed}</td></tr>`).join('')}</tbody></table>${note ? `<p class="note">${esc(note)}</p>` : ''}</section>
 ${address ? `<section><h2>${w.where}</h2><p class="lines">${esc(address)}</p></section>\n` : ''}</div>
-${items.length ? `<section class="in items" id="items"><h2>${w.items}</h2>${site.showPrices ? `<p class="note">${w.taxes}</p>` : ''}${[...groups].map(([g, list]) => `${named ? `<h3>${esc(g)}</h3>` : ''}<ul>${list.map(row).join('')}</ul>`).join('')}</section>\n` : ''}</main>`,
+${items.length ? `<section class="in items" id="items"><h2>${w.items}</h2>${site.showPrices ? `<p class="note">${w.taxes}</p>` : ''}${[...groups].map(([g, list]) => `${named ? `<h3>${esc(g)}</h3>` : ''}<ul>${list.map(row).join('')}</ul>`).join('')}</section>\n` : ''}</main>
+<footer class="in"><a href="${origin ? `/${lang}/report` : '#'}" rel="nofollow">${w.report}</a></footer>`,
   );
 }
 

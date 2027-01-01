@@ -23,8 +23,9 @@ type TextField = 'name' | 'nameTa' | 'about' | 'aboutTa' | 'address' | 'addressT
 
       @if (view(); as v) {
         <section class="ws-card ws-stack" aria-labelledby="w-state">
-          <h2 id="w-state" data-testid="site-state">{{ t(v.publishedAt ? (v.changed ? 'website.state.changed' : 'website.state.live') : 'website.state.none') }}</h2>
-          @if (v.publishedAt && v.zone) { <p><a [href]="'https://' + v.slug + '.' + v.zone + '/'" target="_blank" rel="noopener">{{ v.slug }}.{{ v.zone }}</a></p> }
+          <h2 id="w-state" data-testid="site-state">{{ t(v.blocked ? 'website.state.blocked' : v.publishedAt ? (v.changed ? 'website.state.changed' : 'website.state.live') : 'website.state.none') }}</h2>
+          @if (v.blocked) { <p data-testid="site-blocked">{{ t('website.blocked', { why: v.blocked }) }}</p> }
+          @if (v.publishedAt && v.zone && !v.blocked) { <p><a [href]="'https://' + v.slug + '.' + v.zone + '/'" target="_blank" rel="noopener">{{ v.slug }}.{{ v.zone }}</a></p> }
           @if (!v.zone) { <p data-testid="site-not-open">{{ t('website.notOpen') }}</p> }
           @if (v.demo) { <p class="ws-help">{{ t('website.demo') }}</p> }
           @if (dirty()) { <p class="ws-help">{{ t('website.saveFirst') }}</p> }
@@ -36,7 +37,7 @@ type TextField = 'name' | 'nameTa' | 'about' | 'aboutTa' | 'address' | 'addressT
             </div>
           } @else {
             <div class="ws-row">
-              @if (!v.publishedAt || v.changed) { <button type="button" class="ws-btn ws-btn--primary" [disabled]="busy() || dirty() || !v.zone || !v.saved" (click)="publish()">{{ t(v.publishedAt ? 'website.publishAgain' : 'website.publish') }}</button> }
+              @if (!v.publishedAt || v.changed) { <button type="button" class="ws-btn ws-btn--primary" [disabled]="busy() || dirty() || !v.zone || !v.saved || v.blocked !== null" (click)="publish()">{{ t(v.publishedAt ? 'website.publishAgain' : 'website.publish') }}</button> }
               @if (v.publishedAt) { <button type="button" class="ws-btn ws-btn--ghost" [disabled]="busy()" (click)="asking.set(true)">{{ t('website.unpublish') }}</button> }
             </div>
           }

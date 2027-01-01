@@ -8,15 +8,15 @@
     "build": {
       "executor": "nx:run-commands",
       "cache": true,
-      "inputs": ["{projectRoot}/**/*"],
+      "inputs": ["{projectRoot}/**/*", "{workspaceRoot}/scripts/rust/cargo.mjs"],
       "outputs": ["{workspaceRoot}/dist/apps/pictures"],
-      "options": { "command": "node apps/pictures/run.mjs build" }
+      "options": { "command": "node scripts/rust/cargo.mjs pictures build" }
     },
     "test": {
       "executor": "nx:run-commands",
       "cache": true,
-      "inputs": ["{projectRoot}/**/*"],
-      "options": { "command": "node apps/pictures/run.mjs test" }
+      "inputs": ["{projectRoot}/**/*", "{workspaceRoot}/scripts/rust/cargo.mjs"],
+      "options": { "command": "node scripts/rust/cargo.mjs pictures test" }
     }
   }
 }

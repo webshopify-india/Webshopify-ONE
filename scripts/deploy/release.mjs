@@ -68,7 +68,7 @@ if (spawnSync('docker', ['network', 'inspect', edge], { stdio: 'ignore' }).statu
   process.exit(2);
 }
 
-const services = ['gateway', 'web', 'api', 'backup'];
+const services = ['gateway', 'web', 'api', 'engine', 'backup'];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const gatewayHealthy = () =>
   spawnSync('docker', [...compose, 'ps', '--format', 'json', 'gateway'], { cwd: root, encoding: 'utf8' })
