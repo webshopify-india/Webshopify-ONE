@@ -29,6 +29,12 @@ pub struct Who {
     /// The answer to what was asked besides; no where nothing was.
     #[serde(default)]
     pub also: bool,
+    /// Where it was asked for a branch: the ones a list may show; none named means every one.
+    #[serde(default)]
+    pub branches: Option<Vec<String>>,
+    /// The value of the setting that was asked for.
+    #[serde(default)]
+    pub setting: serde_json::Value,
 }
 
 /// What one of the shop's own codes names: an item by its number on the scale, or by a barcode or an SKU.
@@ -85,6 +91,21 @@ impl Api {
     pub async fn member(&self, also: &str, from: &HeaderMap) -> Result<Result<Who, Answer>, Failed> {
         let answer = self.ask(Method::GET, &format!("/may?also={also}"), &passed(from), Body::empty()).await?;
         Ok(if answer.status == StatusCode::OK { Ok(serde_json::from_slice(&answer.body)?) } else { Err(answer) })
+    }
+
+    /// The same for what is kept by branch (ADR-058): `branch` is the one named, or empty. Somebody who does not work there is
+    /// refused by the API. `setting` is one of the shop's settings that the answer depends on, or empty.
+    pub async fn member_at(&self, also: &str, branch: &str, setting: &str, from: &HeaderMap) -> Result<Result<Who, Answer>, Failed> {
+        let answer = self.ask(Method::GET, &format!("/may?also={also}&at={branch}{}{setting}", if setting.is_empty() { "" } else { "&setting=" }), &passed(from), Body::empty()).await?;
+        if answer.status != StatusCode::OK {
+            return Ok(Err(answer));
+        }
+        // An answer that says nothing about branches is not one that allows them all.
+        let said: serde_json::Value = serde_json::from_slice(&answer.body)?;
+        if said.get("branches").is_none() {
+            return Err("the API did not say which branches".into());
+        }
+        Ok(Ok(serde_json::from_value(said)?))
     }
 
     /// What a code stands for under the shop's own scheme. Somebody who is not signed in learns nothing, and is refused when

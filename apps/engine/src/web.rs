@@ -1,7 +1,7 @@
 //! What is asked from outside, through the gateway.
 
 use crate::page::{self, Filled, Lang, POLICY, REASONS, Wrong};
-use crate::{Failed, api, catalogue, db, gallery, order, orders, pictures, site, text};
+use crate::{Failed, api, catalogue, db, gallery, order, orders, pictures, site, stock, text};
 use axum::extract::{DefaultBodyLimit, Form, Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
@@ -55,6 +55,12 @@ pub fn router(parts: Parts) -> Router {
         .route("/api/v1/catalogue/categories", get(catalogue::categories))
         .route("/api/v1/catalogue/products", get(catalogue::products))
         .route("/api/v1/catalogue/products/{id}", get(catalogue::one))
+        .route("/api/v1/inventory/levels", get(stock::levels))
+        .route("/api/v1/inventory/low-stock", get(stock::low))
+        .route("/api/v1/inventory/exceptions", get(stock::below_zero))
+        .route("/api/v1/inventory/movements", get(stock::movements))
+        .route("/api/v1/inventory/batches", get(stock::batches))
+        .route("/api/v1/inventory/expiry", get(stock::expiry))
         .route("/api/v1/site", get(site::view).put(site::save).layer(DefaultBodyLimit::max(64 * 1024)))
         .route("/api/v1/site/preview", get(site::preview))
         .route("/api/v1/site/items", get(site::items).put(site::show).layer(DefaultBodyLimit::max(64 * 1024)))
@@ -259,7 +265,7 @@ mod tests {
     }
 
     async fn gone(db: &Client, shop: &Shop) {
-        for of in ["sites.shop_order_line", "sites.shop_order", "sites.picture", "catalogue.variant", "catalogue.product", "core.subscription", "sites.report", "sites.address", "sites.site", "core.audit_log"] {
+        for of in ["inventory.stock_movement", "inventory.batch_stock", "inventory.stock_snapshot", "inventory.batch", "inventory.location", "core.branch", "sites.shop_order_line", "sites.shop_order", "sites.picture", "catalogue.variant", "catalogue.product", "core.subscription", "sites.report", "sites.address", "sites.site", "core.audit_log"] {
             db.execute(&format!("DELETE FROM {of} WHERE org_id = $1::text::uuid"), &[&shop.org]).await.unwrap();
         }
         db.execute("DELETE FROM core.organisation WHERE id = $1::text::uuid", &[&shop.org]).await.unwrap();
@@ -278,12 +284,22 @@ mod tests {
     async fn api_of(read_only: String) -> String {
         async fn who(method: axum::http::Method, headers: HeaderMap, State(read_only): State<String>, axum::extract::RawQuery(q): axum::extract::RawQuery) -> Response {
             let Some(org) = headers.get("x-org-id").and_then(|v| v.to_str().ok()) else { return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ "message": "Sign in required" }))).into_response() };
-            assert!(matches!(q.as_deref(), Some("do=sites.site.manage" | "do=sites.order.manage" | "also=catalogue.cost.view")));
+            let q = q.unwrap_or_default();
+            assert!(matches!(&*q, "do=sites.site.manage" | "do=sites.order.manage" | "also=catalogue.cost.view") || q.starts_with("also=catalogue.cost.view&at="), "{q}");
             assert!(!headers.contains_key("content-type"), "only credentials are passed on");
             if method == "POST" && org == read_only {
                 return (StatusCode::FORBIDDEN, Json(serde_json::json!({ "code": "ACCOUNT_READ_ONLY" }))).into_response();
             }
-            Json(serde_json::json!({ "orgId": org, "userId": null, "also": headers.get("authorization").is_some_and(|v| v == "Bearer sees costs") })).into_response()
+            let mut answer = serde_json::json!({ "orgId": org, "userId": null, "also": headers.get("authorization").is_some_and(|v| v == "Bearer sees costs") });
+            // Kept by branch: everywhere, at the one that is named, or nowhere; one the caller does not work at is refused.
+            if let Some(at) = q.split("&at=").nth(1).map(|at| at.split('&').next().unwrap()) {
+                if at == "00000000-0000-4000-8000-000000000000" {
+                    return (StatusCode::FORBIDDEN, Json(serde_json::json!({ "code": "BRANCH_NOT_ALLOWED" }))).into_response();
+                }
+                answer["branches"] = if headers.contains_key("cookie") { serde_json::json!([]) } else if at.is_empty() { serde_json::Value::Null } else { serde_json::json!([at]) };
+                answer["setting"] = 30.into();
+            }
+            Json(answer).into_response()
         }
         // What the shop's own codes name: scale code 7, or the item a label was printed for.
         async fn reading(axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>) -> Json<serde_json::Value> {
@@ -380,6 +396,85 @@ mod tests {
         assert_eq!(found("2100007012509").await, [&*dal]);
         assert_eq!(found("W1*sku-toor dal*Q1").await, [&*dal]);
         assert!(found("2100009012509").await.is_empty());
+        gone(&db, &shop).await;
+        gone(&db, &other).await;
+    }
+
+    #[tokio::test]
+    async fn a_member_reads_the_stock_of_their_own_branches_and_its_cost_only_where_they_may() {
+        let Some(db) = owner().await else { return };
+        let (shop, other) = (made(&db, "Stock One", false).await, made(&db, "Stock Two", false).await);
+        let id = async |of: &str, with: &[&(dyn tokio_postgres::types::ToSql + Sync)]| db.query_one(of, with).await.unwrap().get::<_, String>(0);
+        let product_id = product(&db, &shop.org, "Milk").await;
+        let milk = id("UPDATE catalogue.variant SET reorder_level = 8 WHERE product_id = $1::text::uuid RETURNING id::text", &[&product_id]).await;
+        let theirs = id("SELECT id::text FROM catalogue.variant WHERE product_id = $1::text::uuid", &[&product(&db, &other.org, "Milk").await]).await;
+        // Two branches: 9 in the first, of which 4 are in a batch past its date and 3 in one near it; 2 too few in the second.
+        let mut branches = vec![];
+        for (prefix, on) in [("AA", "9"), ("BB", "-2")] {
+            let branch = id("INSERT INTO core.branch (org_id, code, name, state_code, place_of_supply, invoice_prefix) VALUES ($1::text::uuid, $2, $2, '33', '33', $2) RETURNING id::text", &[&shop.org, &prefix]).await;
+            let place = id("INSERT INTO inventory.location (org_id, branch_id, name, type, is_default) VALUES ($1::text::uuid, $2::text::uuid, 'Floor', 'floor', true) RETURNING id::text", &[&shop.org, &branch]).await;
+            db.execute("INSERT INTO inventory.stock_snapshot (org_id, location_id, variant_id, qty_on_hand) VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::numeric)", &[&shop.org, &place, &milk, &on]).await.unwrap();
+            branches.push((branch, place));
+        }
+        for (no, days, on) in [("OLD", -1, "4"), ("NEAR", 5, "3")] {
+            let batch = id("INSERT INTO inventory.batch (org_id, variant_id, batch_no, expiry_date, cost_price) VALUES ($1::text::uuid, $2::text::uuid, $3, (now() AT TIME ZONE 'Asia/Kolkata')::date + $4::int, 37.43) RETURNING id::text", &[&shop.org, &milk, &no, &days]).await;
+            db.execute("INSERT INTO inventory.batch_stock (org_id, location_id, variant_id, batch_id, qty_on_hand) VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid, $5::text::numeric)", &[&shop.org, &branches[0].1, &milk, &batch, &on]).await.unwrap();
+        }
+        db.execute("INSERT INTO inventory.stock_movement (org_id, branch_id, location_id, variant_id, qty_delta, unit_id, reason) SELECT $1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid, 9, id, 'opening' FROM catalogue.unit WHERE code = 'KG' AND org_id IS NULL", &[&shop.org, &branches[0].0, &branches[0].1, &milk]).await.unwrap();
+        let app = router(parts(&api_of(String::new()).await));
+        let read = async |path: String, org: Option<&str>, with: &[(&'static str, &'static str)]| {
+            let mut request = Request::builder().uri(format!("/api/v1/inventory/{path}")).header("host", "one.webshopify.in");
+            for (name, value) in org.map(|org| ("x-org-id", org)).into_iter().chain(with.iter().copied()) {
+                request = request.header(name, value);
+            }
+            let (head, body) = app.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap().into_parts();
+            (head.status.as_u16(), serde_json::from_slice::<serde_json::Value>(&body.collect().await.unwrap().to_bytes()).unwrap_or_default())
+        };
+        let (me, costs) = (Some(&*shop.org), &[("authorization", "Bearer sees costs")][..]);
+        let (first, second) = (&branches[0].0, &branches[1].0);
+        let roads = ["levels".to_owned(), "low-stock".into(), "exceptions".into(), format!("movements?variantId={milk}"), format!("batches?variantId={milk}"), "expiry".into()];
+        for road in &roads {
+            assert_eq!(read(road.clone(), None, costs).await.0, 401, "{road}");
+            assert_eq!(read(road.clone(), me, costs).await.0, 200, "{road}");
+            let at = |branch: &str| format!("{road}{}branchId={branch}", if road.contains('?') { "&" } else { "?" });
+            assert_eq!(read(at("x"), me, costs).await.0, 400, "{road}");
+            assert_eq!(read(at("00000000-0000-4000-8000-000000000000"), me, costs).await.1["code"], "BRANCH_NOT_ALLOWED", "{road}");
+        }
+
+        // By branch and altogether; somebody who works nowhere sees none of it.
+        let on = async |path: String, with| read(path, me, with).await.1.pointer("/0/onHand").and_then(serde_json::Value::as_f64);
+        assert_eq!([on("levels".into(), &[]).await, on(format!("levels?branchId={first}"), &[]).await, on(format!("levels?branchId={second}"), &[]).await], [Some(7.0), Some(9.0), Some(-2.0)]);
+        let nowhere = &[("cookie", "nowhere")][..];
+        assert_eq!(on("levels".into(), nowhere).await, Some(0.0));
+        for path in [format!("movements?variantId={milk}"), "exceptions".into()] {
+            assert_eq!(read(path, me, nowhere).await.1, serde_json::json!([]));
+        }
+        assert_eq!(read("expiry".into(), me, nowhere).await.1["rows"], serde_json::json!([]));
+        assert_eq!(read(format!("batches?variantId={milk}"), me, nowhere).await.1["batches"], serde_json::json!([]));
+        let level = read(format!("levels?q=milk&branchId={first}"), me, &[]).await.1[0].clone();
+        assert_eq!([&level["expiredOnHand"], &level["expiringOnHand"], &level["batches"], &level["low"]].map(|v| v.to_string()), ["4.0", "3.0", "2", "false"]);
+        for (path, rows) in [("low-stock".to_owned(), 1), (format!("low-stock?branchId={first}"), 0), ("exceptions".into(), 0), (format!("exceptions?branchId={second}"), 1), ("levels?q=%5C".into(), 0)] {
+            assert_eq!(read(path.clone(), me, &[]).await.1.as_array().unwrap().len(), rows, "{path}");
+        }
+        assert_eq!(read(format!("movements?variantId={milk}"), me, &[]).await.1[0]["qtyText"], "+9");
+
+        // What has expired is told of and never suggested; the rest comes from what has no batch, and then is short.
+        let view = read(format!("batches?variantId={milk}&branchId={first}&qty=6"), me, costs).await.1;
+        assert_eq!([&view["plan"]["take"][0]["batchNo"], &view["plan"]["expired"][0]["batchNo"], &view["batches"][0]["costPrice"]], [&serde_json::json!("NEAR"), &serde_json::json!("OLD"), &serde_json::json!(37.43)]);
+        assert_eq!([&view["plan"]["fromWithoutBatch"], &view["plan"]["short"]].map(|v| v.as_f64()), [Some(2.0), Some(1.0)]);
+        assert_eq!(read(format!("batches?variantId={milk}&qty=0"), me, costs).await.0, 400);
+        let list = read("expiry".into(), me, costs).await.1;
+        assert_eq!([&list["expired"]["value"], &list["expiring"]["value"]].map(|v| v.as_f64()), [Some(149.72), Some(112.29)]);
+        // Who may not see a cost, sees none, nor what it could be worked back from.
+        for path in ["expiry".to_owned(), format!("batches?variantId={milk}&qty=6")] {
+            let bare = read(path, me, &[]).await.1.to_string();
+            assert!(["37.43", "149.72", "112.29", "\"unvalued\":0"].iter().all(|told| !bare.contains(told)), "{bare}");
+        }
+        assert_eq!(read("expiry?withinDays=4".into(), me, &[]).await.1["rows"].as_array().unwrap().len(), 1);
+        assert_eq!(read("expiry?withinDays=731".into(), me, &[]).await.0, 400);
+        // Another shop's item is not there.
+        assert_eq!(read(format!("batches?variantId={theirs}"), me, costs).await.1["code"], "PRODUCT_NOT_FOUND");
+        assert_eq!(read(format!("movements?variantId={theirs}"), me, costs).await.1, serde_json::json!([]));
         gone(&db, &shop).await;
         gone(&db, &other).await;
     }

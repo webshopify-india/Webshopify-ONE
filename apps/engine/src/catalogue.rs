@@ -3,42 +3,24 @@
 
 use crate::gallery::{away_as, is_uuid, refused};
 use crate::web::Parts;
-use crate::{Failed, api, db};
+use crate::{Failed, api, db::reading};
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use deadpool_postgres::Transaction;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
 /// Who sees what an item cost (OD-034).
-const COST: &str = "catalogue.cost.view";
+pub const COST: &str = "catalogue.cost.view";
 
 fn away(why: Failed) -> Response {
     away_as(why, "the catalogue", "AWAY", "This does not work right now")
 }
 
 /// As JavaScript writes a date: in UTC, to the thousandth of a second.
-const AT: &str = "'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'";
-
-/// Every member and every counter of a shop may read its items. What is read, is read as that shop.
-macro_rules! member {
-    ($parts:ident, $headers:ident, |$who:ident, $tx:ident| $work:block) => {{
-        let $who = match $parts.api.member(COST, &$headers).await {
-            Ok(Ok(who)) => who,
-            Ok(Err(no)) => return (no.status, [(header::CONTENT_TYPE, "application/json; charset=utf-8")], no.body).into_response(),
-            Err(why) => return away(why),
-        };
-        let work = async {
-            let mut client = $parts.pool.get().await?;
-            let $tx = db::begin_as(&mut client, &$who.org, $who.user.as_deref().unwrap_or("")).await?;
-            let answer: Response = $work;
-            Ok::<_, Failed>(answer)
-        };
-        work.await.unwrap_or_else(away)
-    }};
-}
+pub const AT: &str = "'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'";
 
 /// One column of JSON texts, as a list.
 async fn list(tx: &Transaction<'_>, of: &str) -> Result<Vec<Value>, Failed> {
@@ -47,7 +29,7 @@ async fn list(tx: &Transaction<'_>, of: &str) -> Result<Vec<Value>, Failed> {
 
 /// The platform's units and the shop's own.
 pub async fn units(State(parts): State<Parts>, headers: HeaderMap) -> Response {
-    member!(parts, headers, |_who, tx| {
+    reading!(parts, parts.api.member(COST, &headers), |_who, tx| {
         let of = format!("SELECT jsonb_build_object('id', id, 'orgId', org_id, 'code', code, 'name', name, 'nameTa', name_ta, 'decimals', decimals, 'createdAt', to_char(created_at AT TIME ZONE 'UTC', {AT}))::text FROM catalogue.unit ORDER BY code");
         Json(list(&tx, &of).await?).into_response()
     })
@@ -55,7 +37,7 @@ pub async fn units(State(parts): State<Parts>, headers: HeaderMap) -> Response {
 
 /// Tax classes with the history of their rates, and the rate in force today.
 pub async fn tax_classes(State(parts): State<Parts>, headers: HeaderMap) -> Response {
-    member!(parts, headers, |_who, tx| {
+    reading!(parts, parts.api.member(COST, &headers), |_who, tx| {
         let of = format!(
             "SELECT jsonb_build_object('id', c.id, 'code', c.code, 'name', c.name, 'nameTa', c.name_ta, 'platform', c.org_id IS NULL, 'ratePercent', {RATE},
                 'rates', coalesce((SELECT jsonb_agg(jsonb_build_object('ratePercent', r.rate_percent, 'cessPercent', r.cess_percent, 'effectiveFrom', r.effective_from, 'effectiveTo', r.effective_to, 'source', r.source) ORDER BY r.effective_from, r.id) FROM tax.tax_rate r WHERE r.tax_class_id = c.id), '[]'::jsonb))::text
@@ -69,7 +51,7 @@ pub async fn tax_classes(State(parts): State<Parts>, headers: HeaderMap) -> Resp
 const RATE: &str = "(SELECT r.rate_percent FROM tax.tax_rate r WHERE r.tax_class_id = c.id AND r.effective_from <= (now() AT TIME ZONE 'UTC')::date AND (r.effective_to IS NULL OR r.effective_to >= (now() AT TIME ZONE 'UTC')::date) ORDER BY r.effective_from DESC LIMIT 1)";
 
 pub async fn categories(State(parts): State<Parts>, headers: HeaderMap) -> Response {
-    member!(parts, headers, |_who, tx| {
+    reading!(parts, parts.api.member(COST, &headers), |_who, tx| {
         let of = format!(
             "SELECT jsonb_build_object('id', id, 'orgId', org_id, 'parentId', parent_id, 'name', name, 'nameTa', name_ta, 'sort', sort, 'createdAt', to_char(created_at AT TIME ZONE 'UTC', {AT}), 'updatedAt', to_char(updated_at AT TIME ZONE 'UTC', {AT}), 'deletedAt', NULL)::text
              FROM catalogue.category WHERE deleted_at IS NULL ORDER BY sort, name"
@@ -109,12 +91,22 @@ const TYPED: &str = "p.id IN (
 
 const ITEMS_MOST: f64 = 200.0;
 
+/// How many rows were asked for: 50 when none were, and never more than `cap`.
+pub fn most(asked: Option<&String>, cap: f64) -> i64 {
+    asked.and_then(|l| l.trim().parse::<f64>().ok()).filter(|l| l.is_finite() && *l != 0.0).unwrap_or(50.0).clamp(1.0, cap) as i64
+}
+
+/// What was typed, without the blanks around it.
+pub fn typed(q: Option<&String>) -> &str {
+    q.map_or("", |q| q.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}'))
+}
+
 /// By a part of the name in either language, the beginning of the SKU or a whole barcode; nothing typed lists by name. One of
 /// the shop's own codes that carry a weight, a price or a label's facts finds the item it was printed for.
 pub async fn products(State(parts): State<Parts>, headers: HeaderMap, Query(query): Query<HashMap<String, String>>) -> Response {
-    let typed = query.get("q").map_or("", |q| q.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')).to_owned();
+    let typed = typed(query.get("q")).to_owned();
     let words: String = typed.chars().filter(|c| !matches!(c, '%' | '_')).collect();
-    let most = query.get("limit").and_then(|l| l.trim().parse::<f64>().ok()).filter(|l| l.is_finite() && *l != 0.0).unwrap_or(50.0).clamp(1.0, ITEMS_MOST) as i64;
+    let most = most(query.get("limit"), ITEMS_MOST);
     // Only codes that could be the shop's own are asked about: what they mean is the API's to say.
     let own = (words.len() == 13 && words.bytes().all(|b| b.is_ascii_digit())).then_some(&words).or_else(|| typed.starts_with("W1*").then_some(&typed));
     let named = match own {
@@ -124,7 +116,7 @@ pub async fn products(State(parts): State<Parts>, headers: HeaderMap, Query(quer
             Err(why) => return away(why),
         },
     };
-    member!(parts, headers, |who, tx| {
+    reading!(parts, parts.api.member(COST, &headers), |who, tx| {
         let rows = if words.is_empty() {
             tx.query(&items("true", "$2"), &[&who.also, &most]).await?
         } else {
@@ -136,10 +128,14 @@ pub async fn products(State(parts): State<Parts>, headers: HeaderMap, Query(quer
     })
 }
 
+pub fn no_uuid(what: &str) -> Response {
+    (StatusCode::BAD_REQUEST, Json(json!({ "message": format!("{what} must be a UUID"), "error": "Bad Request", "statusCode": 400 }))).into_response()
+}
+
 pub async fn one(State(parts): State<Parts>, headers: HeaderMap, Path(id): Path<String>) -> Response {
-    member!(parts, headers, |who, tx| {
+    reading!(parts, parts.api.member(COST, &headers), |who, tx| {
         if !is_uuid(&id) {
-            return Ok((StatusCode::BAD_REQUEST, Json(json!({ "message": "product id must be a UUID", "error": "Bad Request", "statusCode": 400 }))).into_response());
+            return Ok(no_uuid("product id"));
         }
         match tx.query_opt(&items("p.id = $2::text::uuid", "1"), &[&who.also, &id]).await? {
             Some(r) => Json(serde_json::from_str::<Value>(r.get(0))?).into_response(),

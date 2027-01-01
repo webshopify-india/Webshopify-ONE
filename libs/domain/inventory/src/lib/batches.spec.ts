@@ -1,30 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, daysUntil, expiryState, fefoOrder, isCalendarDay, planFefo, todayInIndia, withoutBatch, type BatchOnHand } from './batches';
+import { addDays, fefoOrder, isCalendarDay, planFefo, todayInIndia, withoutBatch, type BatchOnHand } from './batches';
 
 const batch = (batchId: string, expiryDate: string | null, onHand: number, createdAt = '2027-01-01T00:00:00Z'): BatchOnHand => ({ batchId, expiryDate, onHand, createdAt });
 
-describe('expiry of a batch', () => {
-  it('counts whole days: 0 on the expiry date, negative once it has passed, across months and leap days', () => {
-    expect(daysUntil('2027-03-10', '2027-03-10')).toBe(0);
-    expect(daysUntil('2027-03-11', '2027-03-10')).toBe(1);
-    expect(daysUntil('2027-03-09', '2027-03-10')).toBe(-1);
-    expect(daysUntil('2027-03-01', '2027-02-28')).toBe(1);
-    expect(daysUntil('2028-03-01', '2028-02-28')).toBe(2); // 2028 is a leap year
-    expect(daysUntil('2028-01-01', '2027-01-01')).toBe(365);
+describe('days on the shop’s calendar', () => {
+  it('goes over months and leap days', () => {
     expect(addDays('2027-12-31', 1)).toBe('2028-01-01');
     expect(addDays('2028-03-01', -1)).toBe('2028-02-29');
-  });
-
-  it('may be sold on its expiry date and is expired from the next day', () => {
-    expect(expiryState('2027-03-10', '2027-03-10', 30)).toEqual({ state: 'expiring', daysLeft: 0 });
-    expect(expiryState('2027-03-10', '2027-03-11', 30)).toEqual({ state: 'expired', daysLeft: -1 });
-  });
-
-  it('is "expiring" within the shop’s number of days, "fresh" beyond it, and has no state without a date', () => {
-    expect(expiryState('2027-04-09', '2027-03-10', 30)).toEqual({ state: 'expiring', daysLeft: 30 });
-    expect(expiryState('2027-04-10', '2027-03-10', 30)).toEqual({ state: 'fresh', daysLeft: 31 });
-    expect(expiryState('2027-04-10', '2027-03-10', 60)).toEqual({ state: 'expiring', daysLeft: 31 });
-    expect(expiryState(null, '2027-03-10', 30)).toEqual({ state: 'no_date', daysLeft: null });
   });
 
   it('takes today from India’s calendar, not the server’s', () => {

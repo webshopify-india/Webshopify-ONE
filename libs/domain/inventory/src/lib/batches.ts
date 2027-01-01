@@ -1,15 +1,13 @@
 /**
- * Batches and expiry (F-INV-005, AC-INV-004, ADR-017): when a batch counts as
- * expired or near its date, the order batches are used in, and which batches
- * a quantity should come from. Pure, shared by the API and later the counter,
- * which has to answer the same questions with no connection.
+ * Batches and expiry (F-INV-005, AC-INV-004, ADR-017): the order batches are
+ * used in, and which batches a quantity should come from. Pure, for writing
+ * bills. Whether a batch is expired or near its date is told by the engine,
+ * which reads the stock (ADR-058) and keeps the same order: `apps/engine/src/stock.rs`.
  *
  * Dates are calendar days as `YYYY-MM-DD`, in the shop's own time (India).
  * A batch may be sold on its expiry date and counts as expired from the next day.
  */
 import { roundQty } from './adjustment';
-
-export type ExpiryState = 'no_date' | 'expired' | 'expiring' | 'fresh';
 
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -33,26 +31,9 @@ export function todayInIndia(now: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(now);
 }
 
-/** Whole days from `today` to `expiryDate`: 0 on the expiry date itself, negative once it has passed. */
-export function daysUntil(expiryDate: string, today: string): number {
-  return Math.round(dayNumber(expiryDate) - dayNumber(today));
-}
-
 /** The day `days` after `day` (before it when negative). */
 export function addDays(day: string, days: number): string {
   return new Date((dayNumber(day) + days) * 86_400_000).toISOString().slice(0, 10);
-}
-
-/**
- * Where a batch stands today. `alertDays` is how far ahead the shop wants to
- * be told (its setting `inventory.expiry_alert_days`): a batch that expires
- * today or within that many days is "expiring".
- */
-export function expiryState(expiryDate: string | null, today: string, alertDays: number): { state: ExpiryState; daysLeft: number | null } {
-  if (!expiryDate) return { state: 'no_date', daysLeft: null };
-  const daysLeft = daysUntil(expiryDate, today);
-  if (daysLeft < 0) return { state: 'expired', daysLeft };
-  return { state: daysLeft <= alertDays ? 'expiring' : 'fresh', daysLeft };
 }
 
 export interface BatchOnHand {

@@ -84,12 +84,13 @@ jobs:
         run: pnpm exec playwright test --config apps/admin-web-e2e/playwright.config.mts
       - name: The billing counter's own window, by keyboard (WSO-006)
         # Electron's program is fetched here and nowhere else: no install and no image downloads it.
-        # The built API runs beside it: one scenario makes a shop there and joins its counter (WSO-052).
+        # The built API runs beside it: one scenario makes a shop there and joins its counter (WSO-052). Stock is read from the engine (ADR-058).
         run: |
           node node_modules/electron/install.js
           PORT=3078 node dist/apps/api/main.js > /tmp/api-3078.log 2>&1 &
-          timeout 60 sh -c 'until curl -sf -o /dev/null http://127.0.0.1:3078/api/v1/health; do sleep 1; done'
-          WSO_API=http://127.0.0.1:3078 xvfb-run -a pnpm exec playwright test --config apps/pos-desktop/playwright.config.mts
+          PORT=3091 API_URL=http://127.0.0.1:3078 dist/apps/engine/engine > /tmp/engine-3091.log 2>&1 &
+          timeout 60 sh -c 'until curl -sf -o /dev/null http://127.0.0.1:3078/api/v1/health && curl -sf -o /dev/null http://127.0.0.1:3091/health; do sleep 1; done'
+          WSO_API=http://127.0.0.1:3078 WSO_ENGINE=http://127.0.0.1:3091 xvfb-run -a pnpm exec playwright test --config apps/pos-desktop/playwright.config.mts
       - name: Stock figures against the ledger, after everything the suites wrote (ISS-050)
         # Every item's on-hand, every batch's figure and every transfer, compared with the ledger rows behind them. Read-only.
         run: node scripts/db/check-figures.mjs

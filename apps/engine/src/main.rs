@@ -24,6 +24,7 @@ mod page;
 mod pictures;
 mod site;
 mod site_page;
+mod stock;
 mod text;
 mod web;
 

@@ -323,6 +323,11 @@ if (flag('sign-in')) {
       // Written by the API and read by the engine, under the same address (ADR-057).
       const [readBack, listed, nobody] = await Promise.all([request(`/api/v1/catalogue/products/${item?.id}`, shop), request('/api/v1/catalogue/products?q=tile', shop), request('/api/v1/catalogue/products')]);
       check('an item is written by the API and read by the engine, and by nobody who is not signed in', json(readBack)?.variant?.sellingPrice === 10 && json(listed)?.[0]?.id === item?.id && nobody.status === 401, `${readBack.status} ${listed.status} ${nobody.status}`);
+      // The same for its stock, and for what an entry leaves behind (ADR-058).
+      const branchId = json(await request('/api/v1/branches', shop))?.branches?.[0]?.id, variantId = item?.variant?.id;
+      const entered = await request('/api/v1/inventory/adjustments', { ...shop, method: 'POST', body: { branchId, variantId, reason: 'opening', quantity: 7 } });
+      const [levels, ledger, noStock] = await Promise.all([request(`/api/v1/inventory/levels?branchId=${branchId}`, shop), request(`/api/v1/inventory/movements?variantId=${variantId}`, shop), request('/api/v1/inventory/levels')]);
+      check('stock is entered through the API and read by the engine, and by nobody who is not signed in', entered.status === 201 && json(levels)?.find?.((l) => l.variantId === variantId)?.onHand === 7 && json(ledger)?.[0]?.qtyText === '+7' && noStock.status === 401, `${entered.status} ${levels.status} ${ledger.status} ${noStock.status}`);
       await request('/api/v1/site/items', { ...shop, method: 'PUT', body: { shown: true, all: true } });
       const unknown = await request(`/api/v1/site/gallery/${item?.id}`);
       check('the engine asks the API who somebody is, and refuses a stranger', unknown.status === 401, `${unknown.status} ${unknown.text.slice(0, 120)}`);
