@@ -3861,7 +3861,28 @@ describe.skipIf(!hasDb)('API end to end', () => {
     }
   });
 
-  it('puts pictures on a shop\'s website: made small, seen under its own host only, gone with the item or the site, and taken away with all data (ADR-051, WSO-075)', async () => {
+  it('tells another program of the tile who somebody is and whether they may, and nobody anything about others (ADR-054)', async () => {
+    const auth = { authorization: `Bearer ${(await signIn(`9${String((Number(suffix) + 75) % 100_000_000).padStart(8, '0')}5`)).token}` };
+    const orgId = ((await call('POST', '/organisations', { legalName: 'May', tradeName: 'May', gstScheme: 'unregistered', ownerName: 'Devi' }, auth)).json['organisation'] as Json)['id'] as string;
+    const ask = (method: 'GET' | 'POST', of: string, headers: Record<string, string>) => call(method, `/may?do=${of}`, undefined, headers);
+    expect((await ask('GET', 'sites.site.manage', auth)).json).toEqual({ orgId, userId: expect.any(String) });
+    expect((await ask('POST', 'sites.site.manage', auth)).status).toBe(200);
+    expect((await ask('GET', 'sites.site.manage', {})).status).toBe(401);
+    expect((await ask('GET', 'sites.site.manage', { ...auth, 'x-org-id': '00000000-0000-4000-8000-000000000000' })).status).toBe(403);
+    expect((await ask('GET', "x'; DROP", auth)).status).toBe(400);
+    const owner = new pg.Client({ connectionString: process.env['DATABASE_OWNER_URL'] });
+    await owner.connect();
+    try {
+      await owner.query(`UPDATE core.subscription SET period_start = now() - interval '6 days', period_end = now() - interval '1 day', access_until = now() - interval '1 day' WHERE org_id = $1`, [orgId]);
+      expect([(await ask('GET', 'sites.site.manage', auth)).status, (await ask('POST', 'sites.site.manage', auth)).json['code']]).toEqual([200, 'ACCOUNT_READ_ONLY']);
+      await owner.query(`UPDATE core.membership SET role = 'cashier' WHERE org_id = $1`, [orgId]);
+      expect((await ask('GET', 'sites.site.manage', auth)).status).toBe(403);
+    } finally {
+      await owner.end();
+    }
+  });
+
+  it('puts pictures on a shop\'s website: made small, seen under its own host only, gone with the item or the site, and taken away with all data (ADR-051, ADR-054)', async () => {
     const shopOf = async (n: number, name: string) => {
       const auth = { authorization: `Bearer ${(await signIn(`9${String((Number(suffix) + n) % 100_000_000).padStart(8, '0')}4`)).token}` };
       const made = await call('POST', '/organisations', { legalName: name, tradeName: name, gstScheme: 'unregistered', ownerName: 'Devi', defaultLanguage: 'en' }, auth);
@@ -3882,26 +3903,25 @@ describe.skipIf(!hasDb)('API end to end', () => {
     expect((await put('/site/picture', Buffer.from('<svg onload=alert(1)>'), a.auth)).json['code']).toBe('PICTURE_UNKNOWN');
     expect((await put('/site/picture', Buffer.alloc(2 * 1024 * 1024 + 1), a.auth)).status).toBe(413);
     expect((await put('/site/picture', Buffer.from('{}'), a.auth, 'application/json')).json['code']).toBe('PICTURE_UNKNOWN');
-    expect((await put(`/site/items/${rice}/picture`, red, b.auth)).json['code']).toBe('PRODUCT_NOT_FOUND');
-    expect((await put(`/site/items/${smoke}/picture`, red, a.auth)).json['code']).toBe('SITE_ITEM_KEPT_OFF');
     expect((await put('/site/picture', red, {})).status).toBe(401);
 
     expect((await put('/site/picture', red, a.auth)).json['picture']).toMatch(/^data:image\/webp;base64,/);
     // Several at once: each waits its turn and none is lost.
-    const many = await Promise.all([rice, dal, rice, dal, rice].map((id) => put(`/site/items/${id}/picture`, red, a.auth)));
-    expect(many.map((m) => m.status)).toEqual([200, 200, 200, 200, 200]);
+    expect((await Promise.all([1, 2, 3, 4, 5].map(() => put('/site/picture', red, a.auth)))).map((m) => m.status)).toEqual([200, 200, 200, 200, 200]);
     await call('PUT', '/site/items', { shown: true, all: true }, a.auth);
     const details = (await call('GET', '/site', undefined, a.auth)).json['details'] as Json;
     await call('PUT', '/site', { slug, details: { ...details, phone: '04522345678' } }, a.auth);
-    const preview = (await call('GET', '/site/preview', undefined, a.auth)).json['html'] as string;
-    expect(preview.match(/src="data:image\/webp/g)).toHaveLength(3);
-    expect(preview).not.toContain('/p/');
-
     const owner = new pg.Client({ connectionString: process.env['DATABASE_OWNER_URL'] });
     await owner.connect();
     try {
-      const { rows } = await owner.query<{ product_id: string | null; key: string; width: number; height: number }>('SELECT product_id, key, width, height FROM sites.picture WHERE org_id = $1', [a.orgId]);
-      expect(rows).toHaveLength(3);
+      // Those of items are added by the engine (ADR-054); here they are put where it puts them. Rice has two, and one that may not be shown has one.
+      const add = (id: string, position: number) => owner.query(`INSERT INTO sites.picture (org_id, product_id, position, key, width, height, tiny, small, large) SELECT org_id, $2, $3::int, replace(gen_random_uuid()::text, '-', ''), 320, 213, tiny, small, CASE WHEN $3::int = 1 THEN large END FROM sites.picture WHERE org_id = $1 AND product_id IS NULL`, [a.orgId, id, position]);
+      for (const [id, at] of [[rice, 1], [rice, 0], [dal, 0], [smoke, 0]] as const) await add(id, at);
+      const preview = (await call('GET', '/site/preview', undefined, a.auth)).json['html'] as string;
+      expect(preview.match(/src="data:image\/webp/g)).toHaveLength(3);
+      expect(preview).not.toContain('/p/');
+      const { rows } = await owner.query<{ product_id: string | null; key: string; width: number; height: number }>('SELECT product_id, key, width, height FROM sites.picture WHERE org_id = $1 ORDER BY position', [a.orgId]);
+      expect(rows).toHaveLength(5);
       const keyOf = (id: string | null) => rows.find((r) => r.product_id === id) as (typeof rows)[number];
       expect([keyOf(null).width, keyOf(null).height, keyOf(rice).width, keyOf(rice).height]).toEqual([900, 600, 320, 213]);
       const at = (id: string | null, size = 's') => `p/${keyOf(id).key}-${size}`;
@@ -3913,19 +3933,29 @@ describe.skipIf(!hasDb)('API end to end', () => {
       expect(html).toContain(`src="/p/${keyOf(rice).key}-s.webp"`);
       const seen = await get(host, at(null, 'l'));
       expect([seen.statusCode, seen.headers['content-type'], seen.headers['cache-control'], seen.rawPayload.toString('latin1', 8, 12)]).toEqual([200, 'image/webp', 'public, max-age=86400, immutable', 'WEBP']);
-      // An item has no large one; no other host, and no other name, has any.
+      // An item's own page, as the engine asks for it: by any of its pictures, in order, and nothing a visitor may not know.
+      const second = rows.find((r) => r.product_id === rice && r.key !== keyOf(rice).key) as (typeof rows)[number];
+      expect(html).toContain(`<a class="own" href="/en/item/${keyOf(rice).key}">`);
+      const itemPage = await get(host, `item/en/${second.key}`);
+      expect(JSON.parse(itemPage.body)).toEqual({
+        lang: 'en', shop: 'Picture One', name: 'Rice', price: expect.stringContaining('₹60 / '), mrp: null, taxes: 'Prices include all taxes.', ask: null, back: '/',
+        pictures: [{ small: `/p/${keyOf(rice).key}-s.webp`, large: null, width: 320, height: 213 }, { small: `/p/${second.key}-s.webp`, large: `/p/${second.key}-l.webp`, width: 320, height: 213 }],
+      });
+      for (const [h, p] of [[host, `item/en/${keyOf(smoke).key}`], [host, `item/en/${keyOf(null).key}`], [host, `item/hi/${second.key}`], ['localhost', `item/en/${second.key}`]]) expect([h, p, (await get(h, p)).statusCode]).toEqual([h, p, 404]);
+      // An item's older picture has no large one; no other host, and no other name, has any.
       for (const [h, p] of [[host, at(rice, 'l')], [host, 'p/x'], [host, `p/${'0'.repeat(32)}-s`], ['nobody.sites.test', at(null)], ['localhost', at(null)]]) expect([h, p, (await get(h, p)).statusCode]).toEqual([h, p, 404]);
       // Hidden, or become something that may not be shown: its picture goes too.
       await call('PUT', '/site/items', { shown: false, ids: [dal] }, a.auth);
       expect((await get(host, at(dal))).statusCode).toBe(404);
       await call('PATCH', `/catalogue/products/${rice}`, { name: 'Beedi' }, a.auth);
       expect((await get(host, at(rice))).statusCode).toBe(404);
+      expect((await get(host, `item/en/${second.key}`)).statusCode).toBe(404);
 
       // All data to take away: the pictures as files.
       const ticket = (await call('POST', '/exports', {}, a.auth)).json['ticket'];
       const zip = unzipped((await app.inject({ method: 'POST', url: '/api/v1/exports/file', payload: { ticket } as Json })).rawPayload);
       const listed = JSON.parse(zip['json/sites.picture.json']) as Array<{ id: string; tiny?: unknown }>;
-      expect(listed).toHaveLength(3);
+      expect(listed).toHaveLength(5);
       for (const p of listed) expect([p.tiny, zip[`pictures/${p.id}.webp`].slice(8, 12)]).toEqual([undefined, 'WEBP']);
 
       expect((await call('DELETE', '/site/picture', undefined, a.auth)).json).toEqual({ picture: null });

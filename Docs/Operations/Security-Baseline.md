@@ -111,6 +111,7 @@ SB-28 looks for known shapes. It is a net, not a proof: a secret of an unknown s
 | SB-43 | No known advisory against a Rust package of the picture program | `node scripts/security/crates.mjs` in CI: every package of `Cargo.lock` is asked for at osv.dev |
 | SB-44 | A picture from a person is read only in a process of its own, without the API's settings, for ten seconds at most, and only files made anew are kept | `apps/pictures` with its tests (damaged files, enormous claims, notes of a camera); "puts pictures on a shop's website" in the API suite; `smoke --sign-in` in the tile |
 | SB-45 | What a visitor reported about a shop cannot be read by the application, and only the platform's people can close a website or open it again | The rights of migration 0033; the engine's tests try each forbidden thing as the application's role; `smoke --sign-in` closes a site in the tile |
+| SB-46 | The engine lets nobody change anything whom the API would not: it asks for each request, passes on credentials only, and hands a refusal through | The engine's tests against a stand-in of the API; "tells another program of the tile" in the API suite; `smoke --sign-in` in the tile |
 
 ## 8. Backups
 

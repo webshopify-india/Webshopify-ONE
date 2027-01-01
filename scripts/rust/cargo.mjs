@@ -9,7 +9,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const [name, what] = process.argv.slice(2);
 if (!['engine', 'pictures'].includes(name) || !['build', 'test'].includes(what)) throw new Error('engine or pictures, then build or test');
 const target = path.join(root, 'tmp/rust', name);
-const r = spawnSync('cargo', [what, '--release', '--locked', '--manifest-path', path.join(root, 'apps', name, 'Cargo.toml')], {
+// Gives way to everything else on a shared machine, and takes two processors at most; in CI the machine is its own.
+const gentle = process.env.CI ? ['cargo'] : ['nice', '-n', '15', 'cargo'];
+const r = spawnSync(gentle[0], [...gentle.slice(1), what, ...(process.env.CI ? [] : ['--jobs', '2']), '--release', '--locked', '--manifest-path', path.join(root, 'apps', name, 'Cargo.toml')], {
   stdio: 'inherit',
   env: { ...process.env, CARGO_HOME: path.join(root, 'tmp/rust/cargo'), CARGO_TARGET_DIR: target },
 });

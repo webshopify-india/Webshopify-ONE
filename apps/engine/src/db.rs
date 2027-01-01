@@ -26,6 +26,13 @@ pub async fn begin<'a>(client: &'a mut Object, org: &str, slug: &str) -> Result<
     Ok(tx)
 }
 
+/// For somebody of the shop who is signed in, as the API was asked.
+pub async fn begin_as<'a>(client: &'a mut Object, org: &str, user: &str) -> Result<Transaction<'a>, tokio_postgres::Error> {
+    let tx = begin(client, org, "").await?;
+    tx.execute("SELECT set_config('app.user_id', $1, true)", &[&user]).await?;
+    Ok(tx)
+}
+
 pub struct Site {
     pub org: String,
     pub name: String,

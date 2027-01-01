@@ -18,7 +18,7 @@ ARG POSTGRES_IMAGE=postgres:18.7-alpine
 ARG PNPM_VERSION=10.33.2
 # Of the same Debian as the Node image: what it builds runs there.
 ARG RUST_IMAGE=rust:1.97-slim-bookworm
-# Builds a program that needs nothing beside it: its image holds that one file.
+# Builds programs that need nothing beside them: their image holds those files and no other.
 ARG RUST_STATIC_IMAGE=rust:1.97-alpine
 
 # ---- Toolchain ---------------------------------------------------------------
@@ -48,6 +48,7 @@ RUN pnpm nx run-many -t build --projects=api,admin-web
 
 # ---- The program that makes pictures smaller (ADR-051) --------------------------
 FROM ${RUST_IMAGE} AS pictures
+ENV CARGO_BUILD_JOBS=2
 WORKDIR /pictures
 COPY apps/pictures/Cargo.toml apps/pictures/Cargo.lock ./
 COPY apps/pictures/src ./src
@@ -85,18 +86,29 @@ CMD ["node", "main.js"]
 
 # ---- Engine ------------------------------------------------------------------
 FROM ${RUST_STATIC_IMAGE} AS engine-build
+# Other people work on the server that builds this.
+ENV CARGO_BUILD_JOBS=2
 RUN apk add --no-cache musl-dev
 WORKDIR /engine
 COPY apps/engine/Cargo.toml apps/engine/Cargo.lock ./
 COPY apps/engine/src ./src
 RUN --mount=type=cache,id=wso-cargo-static,target=/usr/local/cargo/registry \
     cargo build --release --locked
+# The picture program once more, as one file that needs nothing beside it: the engine starts it (ADR-051, ADR-054).
+WORKDIR /pictures
+COPY apps/pictures/Cargo.toml apps/pictures/Cargo.lock ./
+COPY apps/pictures/src ./src
+RUN --mount=type=cache,id=wso-cargo-static,target=/usr/local/cargo/registry \
+    cargo build --release --locked
 
 FROM scratch AS engine
 ARG APP_VERSION=dev
 ENV PORT=3000 \
+    API_URL=http://wso-api:3000 \
+    PICTURES_BIN=/pictures \
     APP_VERSION=${APP_VERSION}
 COPY --from=engine-build /engine/target/release/engine /engine
+COPY --from=engine-build /pictures/target/release/pictures /pictures
 # Nobody: there is no list of users in this image.
 USER 65534:65534
 EXPOSE 3000

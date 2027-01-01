@@ -66,6 +66,29 @@ export interface SiteItem {
 
 /** More than this is not put on one page. */
 export const SITE_ITEMS_MAX = 500;
+/** The pictures of one item, the first one first. Answered by the engine (ADR-054). */
+export interface SiteGallery {
+  pictures: Array<{ key: string; /** Very small, as an address that carries it. */ picture: string }>;
+}
+
+/** One item on a page of its own, in the words of one language. Asked for by the engine; nothing in it a visitor may not know. */
+export interface SiteItemPage {
+  lang: 'ta' | 'en';
+  shop: string;
+  name: string;
+  /** "₹62.50 / Kilogram"; null where the shop shows no prices. */
+  price: string | null;
+  mrp: string | null;
+  taxes: string | null;
+  /** To ask about this item by WhatsApp. */
+  ask: { href: string; label: string } | null;
+  /** Where the list is. */
+  back: string;
+  pictures: Array<{ small: string; large: string | null; width: number; height: number }>;
+}
+
+/** Pictures of one item. */
+export const SITE_ITEM_PICTURES_MAX = 5;
 /** Items with a picture, in one shop. */
 export const SITE_PICTURES_MAX = 300;
 /** What is sent of a picture; the browser makes a photo smaller before. */

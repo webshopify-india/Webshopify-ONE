@@ -27,6 +27,6 @@ Status: Accepted by the owner (OD-036, 2027-01-01); how it is done is proposed h
 
 A way for visitors to report a shop's website or a picture on it (ADR-051, what is left): small, new, and needed before the sites are open to everybody. It brought the service, its place in the tile and the fences of the database.
 
-**Not proven yet: point 4's sign-in.** A visitor signs in nowhere, so the service does not know people so far. The first feature for shop owners in Rust has to bring that, and must not write the rules of sign-in a second time.
+Point 4's sign-in was proven by the second (WSO-078, ADR-054): the engine asks the API who somebody is and what they may do.
 
 Written twice so far: which addresses a shop can have, and how a host names a shop. Both tests hold the same examples.

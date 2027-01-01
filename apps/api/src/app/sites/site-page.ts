@@ -1,4 +1,4 @@
-import type { SiteDetails } from '@webshopify-one/contracts';
+import type { SiteDetails, SiteItemPage } from '@webshopify-one/contracts';
 import { createHash } from 'node:crypto';
 
 /**
@@ -37,14 +37,14 @@ const WORDS = {
   ta: {
     days: ['திங்கள்', 'செவ்வாய்', 'புதன்', 'வியாழன்', 'வெள்ளி', 'சனி', 'ஞாயிறு'],
     hours: 'திறக்கும் நேரம்', closed: 'விடுமுறை', today: 'இன்று', where: 'முகவரி', call: 'அழைக்க', whatsapp: 'WhatsApp-இல் கேளுங்கள்', hello: 'வணக்கம், உங்கள் இணையதளத்தைப் பார்த்தேன்.',
-    items: 'பொருட்கள்', other: 'மற்றவை', taxes: 'விலைகளில் எல்லா வரிகளும் அடங்கும்.', mrp: 'MRP', skip: 'பொருட்களுக்குச் செல்ல', toOther: 'English', contact: 'தொடர்பு',
+    ask: 'வணக்கம், இந்தப் பொருளைப் பற்றிக் கேட்க விரும்புகிறேன்:', items: 'பொருட்கள்', other: 'மற்றவை', taxes: 'விலைகளில் எல்லா வரிகளும் அடங்கும்.', mrp: 'MRP', skip: 'பொருட்களுக்குச் செல்ல', toOther: 'English', contact: 'தொடர்பு',
     report: 'இந்த இணையதளத்தைப் பற்றிப் புகார்',
     missing: 'இந்த முகவரியில் இணையதளம் இல்லை', missingText: 'முகவரியைச் சரிபார்க்கவும்.',
   },
   en: {
     days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
     hours: 'Opening hours', closed: 'Closed', today: 'Today', where: 'Address', call: 'Call', whatsapp: 'Ask on WhatsApp', hello: 'Hello, I saw your website.',
-    items: 'Items', other: 'Other', taxes: 'Prices include all taxes.', mrp: 'MRP', skip: 'Skip to the items', toOther: 'தமிழ்', contact: 'Contact',
+    ask: 'Hello, I would like to ask about this item:', items: 'Items', other: 'Other', taxes: 'Prices include all taxes.', mrp: 'MRP', skip: 'Skip to the items', toOther: 'தமிழ்', contact: 'Contact',
     report: 'Report this website',
     missing: 'There is no website at this address', missingText: 'Please check the address.',
   },
@@ -66,7 +66,7 @@ h1{font-size:clamp(30px,7vw,48px);line-height:1.25;margin:12px 0 8px}h2{font-siz
 table{border-collapse:collapse;width:100%}.hours th{font-weight:400;text-align:left;padding:5px 12px 5px 0}.hours td{text-align:right;white-space:nowrap;padding:5px 0;font-variant-numeric:tabular-nums}.hours .now *{font-weight:700}
 .items{border-top:1px solid #d5dfdd;padding-top:36px;padding-bottom:56px}
 ul{list-style:none;margin:0;padding:0}li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;padding:11px 0;border-bottom:1px solid #e5ecea}
-li img{width:72px;height:72px;object-fit:contain;flex:0 0 auto;background:#f6f9f8;border-radius:6px}li .n{flex:1 1 8em}li .price{margin-left:auto}.photo{display:block;width:100%;height:auto;max-height:440px;object-fit:cover;border-radius:10px;margin-top:28px}
+li img{width:72px;height:72px;object-fit:contain;flex:0 0 auto;background:#f6f9f8;border-radius:6px}li .n{flex:1 1 8em}.own{display:flex;align-items:flex-start;gap:16px;flex:1 1 8em;min-height:44px}li .price{margin-left:auto}.photo{display:block;width:100%;height:auto;max-height:440px;object-fit:cover;border-radius:10px;margin-top:28px}
 .price{text-align:right;white-space:nowrap;font-weight:600;font-variant-numeric:tabular-nums}.price small{display:block;font-weight:400}small,.note{color:#52605d;font-size:15px}.note{margin:12px 0 0}
 @media(min-width:760px){ul{columns:2;column-gap:48px}li{break-inside:avoid}}
 footer{border-top:1px solid #d5dfdd;padding-top:12px;padding-bottom:28px;font-size:15px}footer a{display:inline-block;padding:10px 0}
@@ -149,13 +149,17 @@ export function sitePage({ site, items, picture, lang, origin, listed, now }: Pa
     );
   }
 
-  const whatsapp = site.whatsapp ? `<a class="act main" href="https://wa.me/91${site.whatsapp}?text=${encodeURIComponent(w.hello)}" rel="noopener">${w.whatsapp}</a>` : '';
+  const whatsapp = site.whatsapp ? `<a class="act main" href="${asking(site, w.hello)}" rel="noopener">${w.whatsapp}</a>` : '';
   const call = site.phone ? `<a class="act" href="tel:${esc(site.phone.replace(/[^0-9+]/g, ''))}">${w.call}: ${esc(site.phone)}</a>` : '';
   const row = (i: PageItem): string => {
-    const price = site.showPrices ? `<span class="price">${rupees(i.price)} / ${esc(pick(i.unit, i.unitTa) as string)}${i.mrp !== null && i.mrp > i.price ? `<small>${w.mrp} ${rupees(i.mrp)}</small>` : ''}</span>` : '';
+    const { price: amount, mrp } = priced(site, i, lang);
+    const price = amount ? `<span class="price">${esc(amount)}${mrp ? `<small>${esc(mrp)}</small>` : ''}</span>` : '';
     // The name stands beside it: to a screen reader the picture says nothing more.
     const shown = i.picture ? `<img src="${esc(i.picture)}" alt="" width="72" height="72" loading="lazy" decoding="async">` : '';
-    return `<li>${shown}<span class="n">${esc(pick(i.name, i.nameTa) as string)}</span>${price}</li>`;
+    const text = `${shown}<span class="n">${esc(pick(i.name, i.nameTa) as string)}</span>`;
+    // With a picture it has a page of its own, named by that picture.
+    const key = /^\/p\/([0-9a-f]{32})-s\.webp$/.exec(i.picture ?? '')?.[1];
+    return `<li>${key ? `<a class="own" href="/${lang}/item/${key}">${text}</a>` : text}${price}</li>`;
   };
   const photo = picture ? `<img class="photo" src="${esc(picture.small)}"${picture.large ? ` srcset="${esc(picture.small)} 640w, ${esc(picture.large)} 1280w" sizes="(min-width: 960px) 920px, 100vw"` : ''} alt="${esc(name)}" width="${picture.width}" height="${picture.height}" fetchpriority="high">\n` : '';
   // A single nameless group needs no heading of its own.
@@ -175,6 +179,23 @@ ${address ? `<section><h2>${w.where}</h2><p class="lines">${esc(address)}</p></s
 ${items.length ? `<section class="in items" id="items"><h2>${w.items}</h2>${site.showPrices ? `<p class="note">${w.taxes}</p>` : ''}${[...groups].map(([g, list]) => `${named ? `<h3>${esc(g)}</h3>` : ''}<ul>${list.map(row).join('')}</ul>`).join('')}</section>\n` : ''}</main>
 <footer class="in"><a href="${origin ? `/${lang}/report` : '#'}" rel="nofollow">${w.report}</a></footer>`,
   );
+}
+
+type Priced = Pick<PageItem, 'name' | 'nameTa' | 'unit' | 'unitTa' | 'price' | 'mrp'>;
+
+/** The price as it is said everywhere on the site; none where the shop shows none. */
+const priced = (site: SiteDetails, i: Priced, lang: SiteLang): { price: string | null; mrp: string | null } =>
+  site.showPrices ? { price: `${rupees(i.price)} / ${(lang === 'ta' ? i.unitTa : null) ?? i.unit}`, mrp: i.mrp !== null && i.mrp > i.price ? `${WORDS[lang].mrp} ${rupees(i.mrp)}` : null } : { price: null, mrp: null };
+
+const asking = (site: SiteDetails, words: string): string | null => (site.whatsapp ? `https://wa.me/91${site.whatsapp}?text=${encodeURIComponent(words)}` : null);
+
+/** An item for a page of its own, which the engine writes (ADR-054). */
+export function itemPage(site: SiteDetails, item: Priced, lang: SiteLang, pictures: SiteItemPage['pictures']): SiteItemPage {
+  const w = WORDS[lang];
+  const ta = lang === 'ta';
+  const name = (ta ? item.nameTa : null) ?? item.name;
+  const href = asking(site, `${w.ask} ${name}`);
+  return { lang, shop: (ta ? site.nameTa : null) ?? site.name, name, ...priced(site, item, lang), taxes: site.showPrices ? w.taxes : null, ask: href ? { href, label: w.whatsapp } : null, back: pathOf(site, lang), pictures };
 }
 
 /** For an address without a site: the same words whether it never was one, was taken down or belongs to an ended demo. */

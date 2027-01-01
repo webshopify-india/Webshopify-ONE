@@ -909,12 +909,19 @@ for (const lang of LANGS) {
         // In its own shape.
         expect(await page.getByTestId('site-photo').evaluate((el: HTMLImageElement) => Math.abs(el.clientWidth / el.clientHeight - el.naturalWidth / el.naturalHeight))).toBeLessThan(0.02);
         await expect(frame.locator('img.photo')).toBeVisible();
-        const second = page.locator('.items li').nth(1);
-        await choose(second.getByRole('button', { name: t('website.photoChoose') }), photo);
-        await expect(second.locator('img')).toBeVisible();
+        // Two pictures for an item; the second put first, both on a page of its own (ADR-054).
+        const second = page.locator('.items > li').nth(1);
+        await second.getByRole('button', { name: t('website.pictures') }).click();
+        const laid = second.locator('.gallery figure');
+        await choose(second.getByRole('button', { name: t('website.photoChoose'), exact: true }), photo);
+        await expect(laid).toHaveCount(1);
+        await choose(second.getByRole('button', { name: t('website.photoChoose'), exact: true }), photo.replace('-en', '-ta'));
+        await expect(laid).toHaveCount(2);
+        const added = await laid.nth(1).locator('img').getAttribute('src');
+        await laid.nth(1).getByRole('button', { name: t('website.pictureMakeFirst') }).click();
+        await expect(laid.first().locator('img')).toHaveAttribute('src', added as string);
         await expect(frame.locator('li img')).toHaveCount(1);
-        await choose(second.getByRole('button', { name: t('website.photoOther') }), photo);
-        await expect(second.locator('img')).toBeVisible();
+        await page.locator('.items').screenshot({ path: test.info().outputPath(`67-website-gallery-${lang}.png`) });
         // The preview is styled under this page's own policy, and what was typed as markup is words.
         expect(await frame.locator('.act.main').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(11, 95, 88)');
         await page.getByRole('button', { name: 'English', exact: true }).last().click();
@@ -939,7 +946,8 @@ for (const lang of LANGS) {
           site.on('console', (m) => void (m.type() === 'error' && blocked.push(m.text())));
           await site.route(`https://${slug}.sites.test/**`, async (route) => {
             const path = new URL(route.request().url()).pathname.slice(1).replace(/\.webp$/, '') || 'root';
-            const answer = await page.request.get(`http://127.0.0.1:3077/api/v1/site-page/${path}`, { headers: { host: `${slug}.sites.test` } });
+            // As the gateway does: an item's own page is the engine's.
+            const answer = await page.request.get(/^(ta|en)\/item\//.test(path) ? `http://127.0.0.1:3090/${path}` : `http://127.0.0.1:3077/api/v1/site-page/${path}`, { headers: { host: `${slug}.sites.test` } });
             await route.fulfill({ status: answer.status(), headers: answer.headers(), body: await answer.body() });
           });
           const answer = await site.goto(`https://${slug}.sites.test/`);
@@ -960,6 +968,14 @@ for (const lang of LANGS) {
             await site.setViewportSize({ width: 390, height: 844 });
             if (spoken === first) await site.getByRole('link', { name: first === 'ta' ? 'English' : 'தமிழ்' }).click();
           }
+          await site.locator('li a.own').click();
+          await expect(site.locator('.pics img')).toHaveCount(2);
+          for (const img of await site.locator('.pics img').all()) {
+            await img.scrollIntoViewIfNeeded();
+            await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBeGreaterThan(300);
+          }
+          await expectNoSidewaysScroll(site);
+          await site.screenshot({ path: test.info().outputPath(`68-shop-item-${lang}.png`), fullPage: true });
           expect(blocked).toEqual([]);
 
           // Taken down by the platform: the owner reads why.

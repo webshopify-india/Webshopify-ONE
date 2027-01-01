@@ -1,4 +1,5 @@
-//! The server side of new features (ADR-052). First of them: a visitor reports a shop's website (ADR-053).
+//! The server side of new features (ADR-052): a visitor reports a shop's website (ADR-053); the pictures of an item, and its
+//! own page (ADR-054).
 //!
 //! `engine`                              serves, on PORT
 //! `engine check`                        is the program beside this one ready? For the container's health check
@@ -9,9 +10,12 @@
 //!
 //! The last four need DATABASE_OWNER_URL and are for the people who run the platform, not for the service.
 
+mod api;
 mod db;
+mod gallery;
 mod operator;
 mod page;
+mod pictures;
 mod text;
 mod web;
 
@@ -63,10 +67,12 @@ fn keep_awake() {
 async fn serve() -> Result<(), Failed> {
     let pool = db::pool(&std::env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is not set")?)?;
     let zone = text::zone(std::env::var("SITES_ZONE").ok().as_deref());
+    let setting = |name: &str, otherwise: &str| std::env::var(name).unwrap_or_else(|_| otherwise.to_owned());
+    let parts = web::Parts { pool, zone, api: api::Api::new(setting("API_URL", "http://127.0.0.1:3077")), pictures: pictures::Pictures::new(setting("PICTURES_BIN", "dist/apps/pictures/pictures")) };
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port())).await?;
     keep_awake();
-    web::log(serde_json::json!({ "event": "started", "port": port(), "zone": zone }));
-    axum::serve(listener, web::router(pool, zone)).with_graceful_shutdown(ended()).await?;
+    web::log(serde_json::json!({ "event": "started", "port": port(), "zone": parts.zone }));
+    axum::serve(listener, web::router(parts)).with_graceful_shutdown(ended()).await?;
     Ok(())
 }
 
