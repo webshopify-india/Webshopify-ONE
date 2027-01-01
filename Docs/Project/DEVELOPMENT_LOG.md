@@ -8,7 +8,7 @@ Entries are newest first. Record meaningful changes, decisions, deviations, bloc
 
 - **An import of 2,000 items takes about a second**, a tenth of before. The rows are gone through in memory and written together; what comes out is the same.
 - **The owner decided: new features are built in Rust** (OD-036). How, and what stays: ADR-052.
-- Pull request #92 was merged on the owner's word. No migration here.
+- Pull request #92 was merged and released on the owner's word (`d6921aa`). No migration here.
 
 ## 2027-01-01 — Pictures, and Rust where it helps (WSO-075)
 
