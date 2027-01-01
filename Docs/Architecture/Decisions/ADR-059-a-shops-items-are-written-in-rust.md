@@ -18,7 +18,7 @@ Status: Accepted · Date: 2027-01-02 · Deciders: Founder (OD-036; the new order
 
 ## Measured
 
-MEASURED
+On the company's server, with other work going on, in milliseconds: a file of 2,000 rows 930 to 1,271 before and 670 to 1,084 now; a new item 29 before and 22 now; a change 20 before and 21 now.
 
 ## Next
 
