@@ -34,6 +34,32 @@ pub fn words(text: &str, most: usize, lines: bool) -> Option<String> {
     (plain.chars().count() <= most).then(|| plain.to_owned())
 }
 
+/// Ten digits of an Indian mobile number, however they were written.
+pub fn mobile(text: &str) -> Option<String> {
+    let plain: String = text.chars().filter(|c| !matches!(c, ' ' | '-')).collect();
+    let ten = plain.strip_prefix("+91").or_else(|| plain.strip_prefix("91").filter(|r| r.len() == 10)).or_else(|| plain.strip_prefix('0')).unwrap_or(&plain);
+    (ten.len() == 10 && ten.bytes().all(|b| b.is_ascii_digit()) && ten.as_bytes()[0] >= b'6').then(|| ten.to_owned())
+}
+
+/// "1234567.50" as ₹12,34,567.50; whole rupees without paise, as on the shop's list.
+pub fn rupees(amount: &str) -> String {
+    let (whole, paise) = amount.split_once('.').unwrap_or((amount, "00"));
+    let (front, last) = whole.split_at(whole.len().saturating_sub(3));
+    let mut out = String::from("₹");
+    for (i, c) in front.chars().enumerate() {
+        out.push(c);
+        if (front.len() - i) % 2 == 1 {
+            out.push(',');
+        }
+    }
+    out.push_str(last);
+    if paise != "00" {
+        out.push('.');
+        out.push_str(paise);
+    }
+    out
+}
+
 pub fn escaped(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -69,6 +95,23 @@ mod tests {
         assert_eq!(zone(Some(" Sites.Test ")).as_deref(), Some("sites.test"));
         for z in [None, Some(""), Some("sites.invalid"), Some("a b.in"), Some("in"), Some("x..in")] {
             assert_eq!(zone(z), None, "{z:?}");
+        }
+    }
+
+    #[test]
+    fn reads_a_mobile_number() {
+        for n in ["9876543210", "+91 98765-43210", "919876543210", "09876543210"] {
+            assert_eq!(mobile(n).as_deref(), Some("9876543210"), "{n}");
+        }
+        for n in ["", "12345", "5876543210", "98765432101", "98765x3210", "௯876543210"] {
+            assert_eq!(mobile(n), None, "{n}");
+        }
+    }
+
+    #[test]
+    fn writes_rupees() {
+        for (a, b) in [("0.00", "₹0"), ("62.50", "₹62.50"), ("999.00", "₹999"), ("1234.00", "₹1,234"), ("1234567.05", "₹12,34,567.05"), ("100000.00", "₹1,00,000")] {
+            assert_eq!(rupees(a), b);
         }
     }
 

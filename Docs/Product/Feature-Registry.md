@@ -135,11 +135,11 @@ IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in t
 | ID | Feature | Release | Priority | AC |
 | --- | --- | --- | --- | --- |
 | F-STORE-001 | Catalogue projection from inventory with visibility and online price. Visibility built in WSO-073, at the shop's price | R1 | P0 | AC-STORE-001 |
-| F-STORE-002 | Cart and checkout | R1 | P0 | AC-STORE-002 |
+| F-STORE-002 | Cart and checkout. Without an account or payment, built in WSO-079 (ADR-055) | R1 | P0 | AC-STORE-002 |
 | F-STORE-003 | Shopper accounts by phone OTP and guest checkout | R1 | P0 | AC-STORE-002 |
-| F-STORE-004 | Store pickup and local delivery with service area and slots | R1 | P0 | AC-STORE-003 |
+| F-STORE-004 | Store pickup and local delivery with service area and slots. Pickup without slots built in WSO-079 | R1 | P0 | AC-STORE-003 |
 | F-STORE-005 | Online payment (UPI and cards) with webhook verification; cash on delivery | R1 | P0 | AC-PAY-003 |
-| F-STORE-006 | Order management in admin and POS | R1 | P0 | AC-STORE-004 |
+| F-STORE-006 | Order management in admin and POS. In the admin built in WSO-079 | R1 | P0 | AC-STORE-004 |
 | F-STORE-007 | Availability rules: safety stock, reservations, stale-data protection | R1 | P0 | AC-STORE-005 |
 | F-STORE-008 | Order status notifications (SMS or WhatsApp link) | R1 | P1 | — |
 | F-STORE-009 | Google Merchant Center product feed | R1.x | P2 | — |

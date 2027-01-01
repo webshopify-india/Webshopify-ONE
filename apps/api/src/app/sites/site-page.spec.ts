@@ -10,7 +10,7 @@ const site: SiteDetails = {
   phone: '0452 234 5678', whatsapp: '9876543210', hours: [day, day, day, day, day, day, null], hoursNote: null, hoursNoteTa: null, showPrices: true,
 };
 const item: PageItem = { name: 'Ponni Rice', nameTa: 'பொன்னி அரிசி', group: 'Rice', groupTa: 'அரிசி', unit: 'Kilogram', unitTa: 'கிலோ', price: 62.5, mrp: 70, picture: null };
-const page = (over: Partial<Parameters<typeof sitePage>[0]> = {}) => sitePage({ site, items: [item], picture: null, lang: 'ta', origin: 'https://murugan.sites.test', listed: true, now: new Date('2027-01-01T20:00:00Z'), ...over });
+const page = (over: Partial<Parameters<typeof sitePage>[0]> = {}) => sitePage({ site, items: [item], orders: false, picture: null, lang: 'ta', origin: 'https://murugan.sites.test', listed: true, now: new Date('2027-01-01T20:00:00Z'), ...over });
 
 describe('the page of a shop website (ADR-049)', () => {
   it('speaks the language asked for and falls back to the other where a text is missing', () => {

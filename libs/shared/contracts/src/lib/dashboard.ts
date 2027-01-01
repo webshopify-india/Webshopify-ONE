@@ -11,6 +11,8 @@ export interface Dashboard {
   stock: { /** At or below the level the shop set. */ low: number; negative: number; /** The emptiest of the low ones first. */ items: Array<{ variantId: string; name: string; nameTa: string | null; unit: string; onHand: number; reorderLevel: number }> } | null;
   /** What all customers together owe, at whichever branch. */
   kadan: { customers: number; amount: number } | null;
+  /** Orders of the website that wait for the shop's answer, and those taken and not yet fetched. */
+  orders: { waiting: number; taken: number } | null;
 }
 
 export interface DashboardSales {

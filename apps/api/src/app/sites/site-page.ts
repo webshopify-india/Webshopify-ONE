@@ -1,4 +1,5 @@
-import type { SiteDetails, SiteItemPage } from '@webshopify-one/contracts';
+import { SITE_ORDER_LINES_MAX, type SiteDetails, type SiteGoods, type SiteItemPage, type SitePriceProblem, type SitePriced } from '@webshopify-one/contracts';
+import type { BillLineInput, BillTotals } from '@webshopify-one/pos/bill';
 import { createHash } from 'node:crypto';
 
 /**
@@ -24,6 +25,8 @@ export interface PageItem {
 export interface PageInput {
   site: SiteDetails;
   items: PageItem[];
+  /** The shop takes orders on its website now. */
+  orders: boolean;
   picture: { small: string; large: string | null; width: number; height: number } | null;
   lang: SiteLang;
   /** https://murugan.example.in, without a slash at the end; null in the owner's preview. */
@@ -37,14 +40,14 @@ const WORDS = {
   ta: {
     days: ['திங்கள்', 'செவ்வாய்', 'புதன்', 'வியாழன்', 'வெள்ளி', 'சனி', 'ஞாயிறு'],
     hours: 'திறக்கும் நேரம்', closed: 'விடுமுறை', today: 'இன்று', where: 'முகவரி', call: 'அழைக்க', whatsapp: 'WhatsApp-இல் கேளுங்கள்', hello: 'வணக்கம், உங்கள் இணையதளத்தைப் பார்த்தேன்.',
-    ask: 'வணக்கம், இந்தப் பொருளைப் பற்றிக் கேட்க விரும்புகிறேன்:', items: 'பொருட்கள்', other: 'மற்றவை', taxes: 'விலைகளில் எல்லா வரிகளும் அடங்கும்.', mrp: 'MRP', skip: 'பொருட்களுக்குச் செல்ல', toOther: 'English', contact: 'தொடர்பு',
+    order: 'ஆர்டர் செய்ய', ask: 'வணக்கம், இந்தப் பொருளைப் பற்றிக் கேட்க விரும்புகிறேன்:', items: 'பொருட்கள்', other: 'மற்றவை', taxes: 'விலைகளில் எல்லா வரிகளும் அடங்கும்.', mrp: 'MRP', skip: 'பொருட்களுக்குச் செல்ல', toOther: 'English', contact: 'தொடர்பு',
     report: 'இந்த இணையதளத்தைப் பற்றிப் புகார்',
     missing: 'இந்த முகவரியில் இணையதளம் இல்லை', missingText: 'முகவரியைச் சரிபார்க்கவும்.',
   },
   en: {
     days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
     hours: 'Opening hours', closed: 'Closed', today: 'Today', where: 'Address', call: 'Call', whatsapp: 'Ask on WhatsApp', hello: 'Hello, I saw your website.',
-    ask: 'Hello, I would like to ask about this item:', items: 'Items', other: 'Other', taxes: 'Prices include all taxes.', mrp: 'MRP', skip: 'Skip to the items', toOther: 'தமிழ்', contact: 'Contact',
+    order: 'Order', ask: 'Hello, I would like to ask about this item:', items: 'Items', other: 'Other', taxes: 'Prices include all taxes.', mrp: 'MRP', skip: 'Skip to the items', toOther: 'தமிழ்', contact: 'Contact',
     report: 'Report this website',
     missing: 'There is no website at this address', missingText: 'Please check the address.',
   },
@@ -98,7 +101,7 @@ export const pathOf = (site: Pick<SiteDetails, 'lang'>, lang: SiteLang): string 
 const shell = (lang: SiteLang, head: string, body: string): string =>
   `<!doctype html>\n<html lang="${lang}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<meta name="color-scheme" content="light">\n<link rel="icon" href="data:,">\n${head}\n<style>${STYLE}</style>\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
 
-export function sitePage({ site, items, picture, lang, origin, listed, now }: PageInput): string {
+export function sitePage({ site, orders, items, picture, lang, origin, listed, now }: PageInput): string {
   const w = WORDS[lang];
   const other: SiteLang = lang === 'ta' ? 'en' : 'ta';
   const pick = (en: string | null, ta: string | null): string | null => (lang === 'ta' ? (ta ?? en) : (en ?? ta));
@@ -150,6 +153,7 @@ export function sitePage({ site, items, picture, lang, origin, listed, now }: Pa
   }
 
   const whatsapp = site.whatsapp ? `<a class="act main" href="${asking(site, w.hello)}" rel="noopener">${w.whatsapp}</a>` : '';
+  const order = orders && items.length ? `<a class="act main" href="/${lang}/order" rel="nofollow">${w.order}</a>` : '';
   const call = site.phone ? `<a class="act" href="tel:${esc(site.phone.replace(/[^0-9+]/g, ''))}">${w.call}: ${esc(site.phone)}</a>` : '';
   const row = (i: PageItem): string => {
     const { price: amount, mrp } = priced(site, i, lang);
@@ -171,7 +175,7 @@ export function sitePage({ site, items, picture, lang, origin, listed, now }: Pa
     `${items.length ? `<a class="skip" href="#items">${w.skip}</a>\n` : ''}<header><div class="in">
 <div class="top"><a href="${origin ? pathOf(site, other) : '#'}" lang="${other}" hreflang="${other}">${w.toOther}</a></div>
 <h1>${esc(name)}</h1>
-${about ? `<p class="lines about">${esc(about)}</p>\n` : ''}${whatsapp || call ? `<div class="acts">${whatsapp}${call}</div>\n` : ''}${photo}</div></header>
+${about ? `<p class="lines about">${esc(about)}</p>\n` : ''}${order || whatsapp || call ? `<div class="acts">${order}${order ? whatsapp.replace('act main', 'act') : whatsapp}${call}</div>\n` : ''}${photo}</div></header>
 <main>
 <div class="in facts">
 <section><h2>${w.hours}</h2><table class="hours"><tbody>${site.hours.map((h, i) => `<tr${i === today ? ' class="now"' : ''}><th scope="row">${w.days[i]}${i === today ? ` (${w.today})` : ''}</th><td>${h ? `${clock(h.open, lang)} – ${clock(h.close, lang)}` : w.closed}</td></tr>`).join('')}</tbody></table>${note ? `<p class="note">${esc(note)}</p>` : ''}</section>
@@ -196,6 +200,60 @@ export function itemPage(site: SiteDetails, item: Priced, lang: SiteLang, pictur
   const name = (ta ? item.nameTa : null) ?? item.name;
   const href = asking(site, `${w.ask} ${name}`);
   return { lang, shop: (ta ? site.nameTa : null) ?? site.name, name, ...priced(site, item, lang), taxes: site.showPrices ? w.taxes : null, ask: href ? { href, label: w.whatsapp } : null, back: pathOf(site, lang), pictures };
+}
+
+export interface OrderItem extends Omit<PageItem, 'picture'> {
+  id: string;
+  /** Of its unit: none for pieces. */
+  decimals: number;
+}
+
+export function goodsPage(site: SiteDetails, items: readonly OrderItem[], lang: SiteLang): SiteGoods {
+  const ta = lang === 'ta';
+  return {
+    shop: (ta ? site.nameTa : null) ?? site.name,
+    back: pathOf(site, lang),
+    items: items.map((i) => ({ id: i.id, name: (ta ? i.nameTa : null) ?? i.name, group: (ta ? i.groupTa : null) ?? i.group ?? WORDS[lang].other, price: priced(site, i, lang).price, unit: (ta ? i.unitTa : null) ?? i.unit, step: i.decimals > 0 ? '0.05' : '1' })),
+  };
+}
+
+/** At most this much of one item: more is a matter for the telephone. */
+const QTY_MOST_MILLI = 999_000;
+
+export function pricedOrder(site: SiteDetails, items: readonly OrderItem[], lang: SiteLang, asked: readonly unknown[], totals: (lines: BillLineInput[]) => BillTotals): SitePriced {
+  const ta = lang === 'ta';
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const wanted = new Map<string, number>();
+  let problem: SitePriceProblem | null = null;
+  for (const a of asked) {
+    const { id, qty } = (a ?? {}) as { id?: unknown; qty?: unknown };
+    const text = typeof qty === 'string' ? qty.trim().replace(',', '.') : '';
+    if (text === '' || /^0*(\.0*)?$/.test(text)) continue;
+    const item = typeof id === 'string' ? byId.get(id) : undefined;
+    // Sold out of the list, or hidden, since the page was opened.
+    if (!item) problem ??= 'GONE';
+    else if (!/^\d{1,3}(\.\d{1,3})?$/.test(text) || Math.round(Number(text) * 1000) % 10 ** (3 - Math.min(3, item.decimals)) !== 0 || Number(text) * 1000 > QTY_MOST_MILLI) problem ??= 'QTY';
+    else wanted.set(item.id, Math.round(Number(text) * 1000));
+  }
+  if (wanted.size > SITE_ORDER_LINES_MAX) problem ??= 'MANY';
+  if (wanted.size === 0) problem ??= 'EMPTY';
+  const chosen = items.filter((i) => wanted.has(i.id)).slice(0, SITE_ORDER_LINES_MAX);
+  // Prices include the tax; what part of them it is, is the bill's matter at the counter.
+  const sum = totals(chosen.map((i) => ({ variantId: i.id, name: i.name, nameTa: i.nameTa, unit: i.unit, hsnCode: null, qtyMilli: wanted.get(i.id) as number, pricePaise: Math.round(i.price * 100), mrpPaise: null, ratePercent: 0, cessPercent: 0, discountPaise: 0 })));
+  const money = (paise: number) => (paise / 100).toFixed(2);
+  const show = (paise: number) => (site.showPrices ? rupees(paise / 100) : null);
+  return {
+    shop: (ta ? site.nameTa : null) ?? site.name,
+    back: pathOf(site, lang),
+    problem,
+    lines: chosen.map((i, n) => {
+      const qty = String((wanted.get(i.id) as number) / 1000);
+      const total = sum.lines[n].totalPaise;
+      return { id: i.id, name: i.name, nameTa: i.nameTa, unit: i.unit, unitTa: i.unitTa, qty, price: i.price.toFixed(2), total: money(total), shown: { name: (ta ? i.nameTa : null) ?? i.name, qty: `${qty} ${(ta ? i.unitTa : null) ?? i.unit}`, total: show(total) } };
+    }),
+    total: money(sum.grandPaise),
+    shownTotal: show(sum.grandPaise),
+  };
 }
 
 /** For an address without a site: the same words whether it never was one, was taken down or belongs to an ended demo. */
