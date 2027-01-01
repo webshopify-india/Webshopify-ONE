@@ -1,7 +1,7 @@
 //! What is asked from outside, through the gateway.
 
 use crate::page::{self, Filled, Lang, POLICY, REASONS, Wrong};
-use crate::{Failed, api, db, gallery, order, orders, pictures, site, text};
+use crate::{Failed, api, catalogue, db, gallery, order, orders, pictures, site, text};
 use axum::extract::{DefaultBodyLimit, Form, Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
@@ -50,6 +50,11 @@ pub fn router(parts: Parts) -> Router {
         .route("/robots.txt", get(site::robots))
         .route("/sitemap.xml", get(site::sitemap))
         .route("/p/{name}", get(site::picture))
+        .route("/api/v1/catalogue/units", get(catalogue::units))
+        .route("/api/v1/catalogue/tax-classes", get(catalogue::tax_classes))
+        .route("/api/v1/catalogue/categories", get(catalogue::categories))
+        .route("/api/v1/catalogue/products", get(catalogue::products))
+        .route("/api/v1/catalogue/products/{id}", get(catalogue::one))
         .route("/api/v1/site", get(site::view).put(site::save).layer(DefaultBodyLimit::max(64 * 1024)))
         .route("/api/v1/site/preview", get(site::preview))
         .route("/api/v1/site/items", get(site::items).put(site::show).layer(DefaultBodyLimit::max(64 * 1024)))
@@ -273,19 +278,27 @@ mod tests {
     async fn api_of(read_only: String) -> String {
         async fn who(method: axum::http::Method, headers: HeaderMap, State(read_only): State<String>, axum::extract::RawQuery(q): axum::extract::RawQuery) -> Response {
             let Some(org) = headers.get("x-org-id").and_then(|v| v.to_str().ok()) else { return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ "message": "Sign in required" }))).into_response() };
-            assert!(matches!(q.as_deref(), Some("do=sites.site.manage" | "do=sites.order.manage")));
+            assert!(matches!(q.as_deref(), Some("do=sites.site.manage" | "do=sites.order.manage" | "also=catalogue.cost.view")));
             assert!(!headers.contains_key("content-type"), "only credentials are passed on");
             if method == "POST" && org == read_only {
                 return (StatusCode::FORBIDDEN, Json(serde_json::json!({ "code": "ACCOUNT_READ_ONLY" }))).into_response();
             }
-            Json(serde_json::json!({ "orgId": org, "userId": null })).into_response()
+            Json(serde_json::json!({ "orgId": org, "userId": null, "also": headers.get("authorization").is_some_and(|v| v == "Bearer sees costs") })).into_response()
+        }
+        // What the shop's own codes name: scale code 7, or the item a label was printed for.
+        async fn reading(axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>) -> Json<serde_json::Value> {
+            Json(match &*q["code"] {
+                "2100007012509" => serde_json::json!({ "scaleCode": 7, "item": null }),
+                "W1*sku-toor dal*Q1" => serde_json::json!({ "scaleCode": null, "item": "sku-toor dal" }),
+                _ => serde_json::json!({ "scaleCode": null, "item": null }),
+            })
         }
         // The arithmetic of a bill, as far as these tests need it.
         async fn sums(Json(body): Json<serde_json::Value>) -> Json<serde_json::Value> {
             let lines: Vec<i64> = body["lines"].as_array().unwrap().iter().map(|l| (l["qtyMilli"].as_i64().unwrap() * l["pricePaise"].as_i64().unwrap() + 500) / 1000).collect();
             Json(serde_json::json!({ "lines": lines, "total": lines.iter().sum::<i64>() }))
         }
-        let stand_in = Router::new().route("/api/v1/may", get(who).post(who)).route("/api/v1/sums", post(sums)).with_state(read_only);
+        let stand_in = Router::new().route("/api/v1/may", get(who).post(who)).route("/api/v1/sums", post(sums)).route("/api/v1/catalogue/barcode-scheme/reading", get(reading)).with_state(read_only);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let at = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, stand_in).await.unwrap() });
@@ -317,6 +330,58 @@ mod tests {
         let (head, body) = answer.into_parts();
         let body = body.collect().await.unwrap().to_bytes();
         (head.status.as_u16(), serde_json::from_slice(&body).unwrap_or_default())
+    }
+
+    #[tokio::test]
+    async fn a_member_reads_the_items_of_their_own_shop_and_costs_only_where_they_may() {
+        let Some(db) = owner().await else { return };
+        let (shop, other) = (made(&db, "Items One", false).await, made(&db, "Items Two", false).await);
+        let (dal, slash) = (product(&db, &shop.org, "Toor Dal").await, product(&db, &shop.org, "Back\\slash 50%_").await);
+        let theirs = product(&db, &other.org, "Toor Dal").await;
+        db.execute("UPDATE catalogue.variant SET scale_code = 7 WHERE product_id = $1::text::uuid", &[&dal]).await.unwrap();
+        let app = router(parts(&api_of(String::new()).await));
+        let read = async |path: String, org: Option<&str>, costs: bool| {
+            let mut request = Request::builder().uri(format!("/api/v1/catalogue/{path}")).header("host", "one.webshopify.in");
+            if let Some(org) = org {
+                request = request.header("x-org-id", org);
+            }
+            if costs {
+                request = request.header("authorization", "Bearer sees costs");
+            }
+            let (head, body) = app.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap().into_parts();
+            (head.status.as_u16(), serde_json::from_slice::<serde_json::Value>(&body.collect().await.unwrap().to_bytes()).unwrap_or_default())
+        };
+        let me = Some(&*shop.org);
+        let found = async |q: &str| {
+            let (status, items) = read(format!("products?q={}", crate::site_page::in_address(q)), me, false).await;
+            assert_eq!(status, 200, "{q}");
+            items.as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+        };
+
+        for path in ["units", "tax-classes", "categories", "products", &format!("products/{dal}")] {
+            assert_eq!(read(path.to_owned(), None, true).await.0, 401, "{path}");
+            assert_eq!(read(path.to_owned(), me, true).await.0, 200, "{path}");
+        }
+        // A cost is there for who may see it, and null for who may not, in the list as on its own.
+        for (path, at) in [("products?q=toor".to_owned(), "/0/variant/costPrice"), (format!("products/{dal}"), "/variant/costPrice")] {
+            assert_eq!(read(path.clone(), me, true).await.1.pointer(at), Some(&serde_json::json!(41.37)));
+            assert_eq!(read(path, me, false).await.1.pointer(at), Some(&serde_json::Value::Null));
+        }
+        // Another shop's item is not there.
+        assert_eq!(read(format!("products/{theirs}"), me, true).await.1["code"], "PRODUCT_NOT_FOUND");
+        assert_eq!(read("products/none".into(), me, true).await.0, 400);
+        assert_eq!(found("").await.len(), 2);
+        assert_eq!(found(" TOOR ").await, [&*dal]);
+        // What is typed is looked for as it is typed: no sign of it means anything to the database.
+        for q in ["\\", "Back\\s", "50%"] {
+            assert_eq!(found(q).await, [&*slash], "{q}");
+        }
+        assert!(found("'; DROP").await.is_empty());
+        assert_eq!(found("2100007012509").await, [&*dal]);
+        assert_eq!(found("W1*sku-toor dal*Q1").await, [&*dal]);
+        assert!(found("2100009012509").await.is_empty());
+        gone(&db, &shop).await;
+        gone(&db, &other).await;
     }
 
     #[tokio::test]

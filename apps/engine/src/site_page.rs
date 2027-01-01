@@ -158,7 +158,7 @@ fn json(value: &impl serde::Serialize) -> String {
 }
 
 /// A part of an address, as browsers' `encodeURIComponent` writes it.
-fn in_address(text: &str) -> String {
+pub fn in_address(text: &str) -> String {
     let mut out = String::new();
     for b in text.bytes() {
         if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) { out.push(b as char) } else { out.push_str(&format!("%{b:02X}")) }

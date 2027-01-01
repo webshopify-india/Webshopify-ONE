@@ -16,8 +16,10 @@ import pg from 'pg';
 import { billNumber, billTotals, financialYear, type BillLineInput, type BillType } from '@webshopify-one/pos/bill';
 import { CounterStore, sheetOf, ulid, type KeptBill, type KeptCredit } from '@webshopify-one/pos';
 import { publicKeyFrom, readLine, seal, spkiOf } from '@webshopify-one/pos/rescue';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { Writable } from 'node:stream';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -25,6 +27,9 @@ import { EXPORTED, NOT_EXPORTED } from './exports/export-tables';
 import { fastifyOptions, installRequestHooks } from './observability/fastify-setup';
 
 const hasDb = Boolean(process.env['DATABASE_URL']);
+
+/** What the gateway leads to the engine (ADR-057): the suite asks the engine for it too, built beside the API. */
+const READ_BY_ENGINE = /^\/catalogue\/(units|tax-classes|categories|products(\/[^/?]+)?)(\?|$)/;
 
 /** The files of a zip, by its own list at the end. */
 function unzipped(file: Buffer): Record<string, string> {
@@ -40,6 +45,8 @@ function unzipped(file: Buffer): Record<string, string> {
 
 describe.skipIf(!hasDb)('API end to end', () => {
   let app: NestFastifyApplication;
+  let engine: ChildProcess | undefined;
+  let engineUrl = '';
   /** Every log line the API writes during the suite, for the observability assertions. */
   const logLines: string[] = [];
   const logSink = new Writable({
@@ -54,6 +61,11 @@ describe.skipIf(!hasDb)('API end to end', () => {
 
   type Json = Record<string, unknown>;
   const call = async (method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, body?: unknown, headers: Record<string, string> = {}) => {
+    if (method === 'GET' && READ_BY_ENGINE.test(url)) {
+      const read = await fetch(`${engineUrl}/api/v1${url}`, { headers });
+      const text = await read.text();
+      return { status: read.status, json: (text ? JSON.parse(text) : {}) as Json, headers: Object.fromEntries(read.headers) as Record<string, string | string[] | undefined> };
+    }
     const response = await app.inject({ method, url: `/api/v1${url}`, payload: body as Json | undefined, headers });
     const json: Json = response.body ? (JSON.parse(response.body) as Json) : {};
     return { status: response.statusCode, json, headers: response.headers };
@@ -83,9 +95,25 @@ describe.skipIf(!hasDb)('API end to end', () => {
     installRequestHooks(app.getHttpAdapter().getInstance());
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
+    await app.listen(0, '127.0.0.1');
+    const program = resolve(import.meta.dirname, '../../../../dist/apps/engine/engine');
+    if (!existsSync(program)) throw new Error('The engine is not built: pnpm nx build engine');
+    const port = await new Promise<number>((done) => {
+      const probe = createServer().listen(0, '127.0.0.1', () => {
+        const { port: free } = probe.address() as { port: number };
+        probe.close(() => done(free));
+      });
+    });
+    engineUrl = `http://127.0.0.1:${port}`;
+    engine = spawn(program, [], { env: { ...process.env, PORT: String(port), API_URL: await app.getUrl() }, stdio: 'ignore' });
+    for (let tries = 0; (await fetch(`${engineUrl}/health`).then((r) => r.status, () => 0)) !== 200; tries += 1) {
+      if (tries > 100) throw new Error('The engine does not answer');
+      await new Promise((later) => setTimeout(later, 100));
+    }
   }, 60_000);
 
   afterAll(async () => {
+    engine?.kill();
     await app?.close();
   });
 
@@ -2630,9 +2658,9 @@ describe.skipIf(!hasDb)('API end to end', () => {
     const countId = count.json['id'] as string;
     expect((await call('PUT', `/inventory/counts/${countId}/lines`, { variantId: milkVariant, batchId, countedQty: 6 }, auth)).status).toBe(200);
 
-    // Every GET road of the two controllers, read from their source: a new one has to be given its address here.
+    // Every GET road of the two controllers and of the engine's catalogue, read from their source: a new one has to be given its address here.
     const address: Record<string, string> = {
-      units: '', 'tax-classes': '', categories: '', products: '?q=Milk', 'barcode-scheme': '', scan: '?code=8901030895494', 'products/:id': milkId,
+      units: '', 'tax-classes': '', categories: '', products: '?q=Milk', 'barcode-scheme': '', 'barcode-scheme/reading': '?code=8901030895494', scan: '?code=8901030895494', 'products/:id': milkId,
       levels: `?branchId=${main}`, movements: `?variantId=${milkVariant}&branchId=${main}`, batches: `?variantId=${milkVariant}&branchId=${main}`, expiry: `?branchId=${main}`,
       'low-stock': `?branchId=${main}`, exceptions: `?branchId=${main}`, counts: `?branchId=${main}`, 'counts/:id': countId, transfers: `?branchId=${main}`,
       'transfers/destinations': `?fromBranchId=${main}`, 'transfers/:id': sent.json['id'] as string,
@@ -2644,6 +2672,14 @@ describe.skipIf(!hasDb)('API end to end', () => {
         return `/${name}/${road.includes(':id') ? road.replace(':id', address[road]) : road + address[road]}`;
       }),
     );
+    const engineRoads = [...readFileSync(resolve(__dirname, '../../../engine/src/web.rs'), 'utf8').split('#[cfg(test)]')[0].matchAll(/\.route\("\/api\/v1\/catalogue\/([^"]+)", get\(/g)].map(([, road]) => road.replace('{id}', ':id'));
+    expect(engineRoads).toHaveLength(5);
+    for (const road of engineRoads) {
+      expect(Object.keys(address), `an address for GET catalogue/${road} of the engine`).toContain(road);
+      const asked = `/catalogue/${road.includes(':id') ? road.replace(':id', address[road]) : road + address[road]}`;
+      expect(READ_BY_ENGINE.test(asked), asked).toBe(true);
+      roads.push(asked);
+    }
     /** The names under which an answer holds an amount at cost that is not null. */
     const costsIn = (node: unknown, out = new Set<string>()): Set<string> => {
       if (Array.isArray(node)) for (const n of node) costsIn(n, out);
@@ -3730,7 +3766,12 @@ describe.skipIf(!hasDb)('API end to end', () => {
     const auth = { authorization: `Bearer ${(await signIn(`9${String((Number(suffix) + 75) % 100_000_000).padStart(8, '0')}5`)).token}` };
     const orgId = ((await call('POST', '/organisations', { legalName: 'May', tradeName: 'May', gstScheme: 'unregistered', ownerName: 'Devi' }, auth)).json['organisation'] as Json)['id'] as string;
     const ask = (method: 'GET' | 'POST', of: string, headers: Record<string, string>) => call(method, `/may?do=${of}`, undefined, headers);
-    expect((await ask('GET', 'sites.site.manage', auth)).json).toEqual({ orgId, userId: expect.any(String) });
+    expect((await ask('GET', 'sites.site.manage', auth)).json).toEqual({ orgId, userId: expect.any(String), also: false });
+    // Without a permission: any member; and what the answer depends on besides (ADR-057).
+    expect((await call('GET', '/may?also=catalogue.cost.view', undefined, auth)).json).toEqual({ orgId, userId: expect.any(String), also: true });
+    expect((await call('GET', '/may?also=catalogue.cost.view', undefined, {})).status).toBe(401);
+    expect((await call('GET', '/may?also=x', undefined, auth)).status).toBe(400);
+    expect((await call('POST', '/may', undefined, auth)).status).toBe(400);
     expect((await ask('POST', 'sites.site.manage', auth)).status).toBe(200);
     expect((await ask('GET', 'sites.site.manage', {})).status).toBe(401);
     expect((await ask('GET', 'sites.site.manage', { ...auth, 'x-org-id': '00000000-0000-4000-8000-000000000000' })).status).toBe(403);
@@ -3742,6 +3783,7 @@ describe.skipIf(!hasDb)('API end to end', () => {
       expect([(await ask('GET', 'sites.site.manage', auth)).status, (await ask('POST', 'sites.site.manage', auth)).json['code']]).toEqual([200, 'ACCOUNT_READ_ONLY']);
       await owner.query(`UPDATE core.membership SET role = 'cashier' WHERE org_id = $1`, [orgId]);
       expect((await ask('GET', 'sites.site.manage', auth)).status).toBe(403);
+      expect((await call('GET', '/may?also=catalogue.cost.view', undefined, auth)).json['also']).toBe(false);
     } finally {
       await owner.end();
     }

@@ -8,7 +8,6 @@ import {
   aboveMrp,
   parseImportRows,
   product,
-  readScan,
   taxClass,
   taxRate,
   unit,
@@ -20,7 +19,7 @@ import {
 } from '@webshopify-one/catalogue';
 import { withTenant, type DbHandle, type TenantContext, type Tx } from '@webshopify-one/core';
 import { rateOn, type TaxRateRow } from '@webshopify-one/tax';
-import { and, asc, eq, exists, ilike, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { randomInt } from 'node:crypto';
 import { PermissionsService } from '../auth/permissions.service';
 import { DB } from '../db/db.module';
@@ -93,39 +92,7 @@ export class CatalogueService {
     private readonly audit: AuditService,
   ) {}
 
-  // ---- reference data ---------------------------------------------------------
-
-  /** Platform units plus the organisation's own. */
-  units(ctx: TenantContext) {
-    return withTenant(this.handle.db, ctx, (tx) => tx.select().from(unit).orderBy(asc(unit.code)));
-  }
-
-  /** Tax classes with their rate history and the rate in force today. */
-  async taxClasses(ctx: TenantContext) {
-    return withTenant(this.handle.db, ctx, async (tx) => {
-      const classes = await tx.select().from(taxClass).orderBy(asc(taxClass.code));
-      const rates = await tx.select().from(taxRate);
-      const rows = this.rateRows(classes, rates);
-      const day = today();
-      return classes.map((c) => ({
-        id: c.id,
-        code: c.code,
-        name: c.name,
-        nameTa: c.nameTa,
-        platform: c.orgId === null,
-        ratePercent: rateOn(rows, c.code, day)?.ratePercent ?? null,
-        rates: rates
-          .filter((r) => r.taxClassId === c.id)
-          .map((r) => ({ ratePercent: Number(r.ratePercent), cessPercent: Number(r.cessPercent), effectiveFrom: r.effectiveFrom, effectiveTo: r.effectiveTo, source: r.source })),
-      }));
-    });
-  }
-
-  categories(ctx: TenantContext) {
-    return withTenant(this.handle.db, ctx, (tx) =>
-      tx.select().from(category).where(and(eq(category.orgId, ctx.orgId), isNull(category.deletedAt))).orderBy(asc(category.sort), asc(category.name)),
-    );
-  }
+  // ---- groups ------------------------------------------------------------------
 
   async createCategory(ctx: TenantContext, body: Record<string, unknown>) {
     await this.permissions.require(ctx, MANAGE);
@@ -142,52 +109,6 @@ export class CatalogueService {
   }
 
   // ---- products -------------------------------------------------------------------
-
-  /**
-   * Search by name in either language, SKU prefix or exact barcode; empty query
-   * lists by name. One of the shop's barcodes that carry a weight or a price
-   * finds the item it was printed for.
-   */
-  async searchProducts(ctx: TenantContext, query: string | undefined, limit = 50): Promise<ProductView[]> {
-    const typed = (query ?? '').trim();
-    const q = typed.replace(/[%_]/g, '');
-    const take = Math.min(Math.max(Number(limit) || 50, 1), 200);
-    return withTenant(this.handle.db, ctx, async (tx) => {
-      let weighed: SQL | undefined;
-      if (/^\d{13}$/.test(q)) {
-        const reading = readScan(await this.schemeIn(tx, ctx.orgId), q);
-        if (reading.kind === 'weighed') weighed = eq(variant.scaleCode, reading.scaleCode);
-      } else if (typed.startsWith('W1*')) {
-        // The QR code of one of the shop's labels: the item it names, by barcode or by SKU.
-        const reading = readScan(await this.schemeIn(tx, ctx.orgId), typed);
-        if (reading.kind === 'label') {
-          const named = reading.facts.item;
-          weighed = or(exists(tx.select({ one: sql`1` }).from(barcode).where(and(eq(barcode.variantId, variant.id), eq(barcode.code, named)))), sql`upper(${variant.sku}) = ${named.toUpperCase()}`);
-        }
-      }
-      const match = q
-        ? or(
-            ilike(product.name, `%${q}%`),
-            ilike(product.nameTa, `%${q}%`),
-            ilike(variant.sku, `${q}%`),
-            exists(tx.select({ one: sql`1` }).from(barcode).where(and(eq(barcode.variantId, variant.id), eq(barcode.code, q)))),
-            weighed,
-          )
-        : undefined;
-      const rows = await this.baseQuery(tx, ctx.orgId).where(and(eq(product.orgId, ctx.orgId), isNull(product.deletedAt), isNull(variant.deletedAt), match)).orderBy(asc(product.name)).limit(take);
-      return this.views(tx, rows);
-    });
-  }
-
-  async getProduct(ctx: TenantContext, id: string): Promise<ProductView> {
-    if (!UUID.test(id)) throw new BadRequestException('product id must be a UUID');
-    return withTenant(this.handle.db, ctx, async (tx) => {
-      const rows = await this.baseQuery(tx, ctx.orgId).where(and(eq(product.id, id), eq(product.orgId, ctx.orgId), isNull(product.deletedAt), isNull(variant.deletedAt)));
-      const [view] = await this.views(tx, rows);
-      if (!view) throw new NotFoundException({ message: 'Product not found', code: 'PRODUCT_NOT_FOUND' });
-      return view;
-    });
-  }
 
   /** Create a product with its default variant and optional barcode; the body uses the import columns. */
   async createProduct(ctx: TenantContext, body: Record<string, unknown>): Promise<ProductView> {

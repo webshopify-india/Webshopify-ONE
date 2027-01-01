@@ -4,6 +4,14 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2027-01-01 — A shop's items are read in Rust (WSO-081)
+
+- **Units, tax classes, groups and items are read from the engine**, under the addresses they had; changing them stays with the API for now. The gateway tells the two apart by the method.
+- **Measuring found a fault of the first form**: it went through all barcodes of a shop for each item shown. Rewritten; now each kind of question is faster than before.
+- A search with a backslash finds what it names; before it found nothing.
+- The API suite now starts the engine beside it, and reads through it what the API has written.
+- ADR-057, SB-48. No migration. Pull request #97 was merged on the owner's word.
+
 ## 2027-01-01 — The websites of shops in Rust (WSO-080)
 
 - **The first piece that existed has moved**: pages, pictures, and what the owner does with them. The TypeScript is deleted.
