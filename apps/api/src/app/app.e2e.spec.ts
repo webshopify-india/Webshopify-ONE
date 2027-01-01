@@ -3745,16 +3745,16 @@ describe.skipIf(!hasDb)('API end to end', () => {
 
     // Before anything is saved: what the shop has told already, nothing made public.
     const first = await call('GET', '/site', undefined, a.auth);
-    expect(first.json).toMatchObject({ zone: 'sites.test', slug: 'site-one', saved: false, publishedAt: null, demo: true, details: { name: 'Site One', lang: 'en', phone: null, whatsapp: null }, items: { shown: 0, all: 0 } });
+    expect(first.json).toMatchObject({ zone: 'sites.test', slug: 'site-one', saved: false, publishedAt: null, demo: true, details: { name: 'Site One', lang: 'en', phone: null, whatsapp: null }, items: { shown: 0, all: 0, keptOff: 0 } });
     expect((await call('POST', '/site/publish', {}, a.auth)).json['code']).toBe('SITE_NOT_READY');
 
     for (const [name, price] of [['Rice', 60], ['Secret Stock', 999]] as const) expect((await call('POST', '/catalogue/products', { name, selling_price: price, cost_price: 41.37, tax_class: 'NIL' }, a.auth)).status).toBe(201);
     const list = (await call('GET', '/site/items', undefined, a.auth)).json['items'] as Array<{ id: string; name: string; shown: boolean }>;
     expect(list.map((i) => [i.name, i.shown])).toEqual([['Rice', false], ['Secret Stock', false]]);
     const rice = list[0].id;
-    expect((await call('PUT', '/site/items', { shown: true, ids: [rice] }, a.auth)).json).toEqual({ shown: 1, all: 2 });
+    expect((await call('PUT', '/site/items', { shown: true, ids: [rice] }, a.auth)).json).toEqual({ shown: 1, all: 2, keptOff: 0 });
     // Another shop's items are not there to be shown.
-    expect((await call('PUT', '/site/items', { shown: false, ids: [rice] }, b.auth)).json).toEqual({ shown: 0, all: 0 });
+    expect((await call('PUT', '/site/items', { shown: false, ids: [rice] }, b.auth)).json).toEqual({ shown: 0, all: 0, keptOff: 0 });
     expect((await call('GET', '/site/items?q=%25', undefined, a.auth)).json['items']).toEqual([]);
 
     const details = { ...(first.json['details'] as Json), address: null };
@@ -3789,6 +3789,17 @@ describe.skipIf(!hasDb)('API end to end', () => {
     expect(later).toContain('₹64 / ');
     expect(later).not.toContain('New words');
     expect((await call('PUT', '/site', { slug: `${slug}-x`, details }, a.auth)).json['code']).toBe('SITE_ADDRESS_STAYS');
+
+    // What the law keeps off: refused by itself, left out of "all", and gone from the page when an item becomes one (ADR-050).
+    expect((await call('POST', '/catalogue/products', { name: 'Item 7', hsn: '240220', selling_price: 10, tax_class: 'NIL' }, a.auth)).status).toBe(201);
+    const smoke = ((await call('GET', '/site/items?q=Item%207', undefined, a.auth)).json['items'] as Array<{ id: string; keptOff: string }>)[0];
+    expect(smoke.keptOff).toBe('tobacco');
+    expect((await call('PUT', '/site/items', { shown: true, ids: [rice, smoke.id] }, a.auth)).json).toMatchObject({ code: 'SITE_ITEM_KEPT_OFF', reason: 'tobacco' });
+    expect((await call('PUT', '/site/items', { shown: true, all: true }, a.auth)).json).toEqual({ shown: 2, all: 3, keptOff: 1 });
+    expect((await visit(host)).body).not.toContain('Item 7');
+    expect((await call('PATCH', `/catalogue/products/${rice}`, { name: 'Beedi' }, a.auth)).status).toBe(200);
+    expect((await visit(host)).body).not.toContain('Beedi');
+    expect((await call('GET', '/site', undefined, a.auth)).json['items']).toEqual({ shown: 1, all: 3, keptOff: 2 });
 
     // In the database: a visitor's question sees the one address it names and no site; a shop sees only its own.
     const db = createDb(process.env['DATABASE_URL'] as string);

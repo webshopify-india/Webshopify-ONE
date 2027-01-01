@@ -901,6 +901,16 @@ for (const lang of ['ta', 'en'] as const) {
       await find.fill('zzz');
       await keys.press('Enter');
       await expect(told).toHaveText(t('quick.notFound'));
+      // Enter in the same moment as the text, before its list is there: nothing of the list before is taken.
+      await find.fill('Tea 5');
+      await expect(page.getByTestId('quick-found').first()).toBeVisible();
+      await find.evaluate((el: HTMLInputElement) => {
+        el.value = 'zzz';
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.form?.requestSubmit();
+      });
+      await expect(told).toHaveText(t('quick.notFound'));
+      await expect(all).toHaveCount(2);
       expect(await pastTheEdge(page)).toEqual([]);
       if (!process.env['CI']) await page.screenshot({ path: path.join(root, `dist/.playwright/pos-quick-setup-${lang}.png`) });
       await keys.press('Escape');

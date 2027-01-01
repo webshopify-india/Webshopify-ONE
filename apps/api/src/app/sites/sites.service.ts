@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { SITE_ITEMS_MAX, accountAccess, type SiteDetails, type SiteItem, type SiteView } from '@webshopify-one/contracts';
+import { keptOffSite } from '@webshopify-one/catalogue';
+import { SITE_ITEMS_MAX, accountAccess, type SiteCounts, type SiteDetails, type SiteItem, type SiteView } from '@webshopify-one/contracts';
 import { withTenant, withoutTenant, type DbHandle, type TenantContext, type Tx } from '@webshopify-one/core';
 import { sql } from 'drizzle-orm';
 import { PermissionsService } from '../auth/permissions.service';
@@ -81,26 +82,30 @@ export class SitesService {
     });
   }
 
-  async items(ctx: TenantContext, query: string | undefined): Promise<{ items: SiteItem[]; shown: number; all: number }> {
+  async items(ctx: TenantContext, query: string | undefined): Promise<{ items: SiteItem[] } & SiteCounts> {
     await this.permissions.require(ctx, MANAGE);
     const like = `%${(query ?? '').trim().replace(/[\\%_]/g, '\\$&')}%`;
     return withTenant(this.handle.db, ctx, async (tx) => {
       const { rows } = await tx.execute<Row>(sql`
-        SELECT p.id, p.name, p.name_ta, p.online_visible, (SELECT min(v.selling_price) FROM catalogue.variant v WHERE v.org_id = p.org_id AND v.product_id = p.id AND v.deleted_at IS NULL) AS price
+        SELECT p.id, p.name, p.name_ta, p.hsn_code, p.online_visible, (SELECT min(v.selling_price) FROM catalogue.variant v WHERE v.org_id = p.org_id AND v.product_id = p.id AND v.deleted_at IS NULL) AS price
         FROM catalogue.product p WHERE p.org_id = ${ctx.orgId} AND p.deleted_at IS NULL AND (p.name ILIKE ${like} OR p.name_ta ILIKE ${like}) ORDER BY p.name, p.id LIMIT 200`);
-      return { ...(await this.counts(tx, ctx.orgId)), items: rows.map((r) => ({ id: r['id'] as string, name: r['name'] as string, nameTa: r['name_ta'] as string | null, price: Number(r['price']), shown: r['online_visible'] as boolean })) };
+      return { ...(await this.counts(tx, ctx.orgId)), items: rows.map((r) => ({ id: r['id'] as string, name: r['name'] as string, nameTa: r['name_ta'] as string | null, price: Number(r['price']), shown: (r['online_visible'] as boolean) && !kept(r), keptOff: kept(r) })) };
     });
   }
 
-  async show(ctx: TenantContext, body: Record<string, unknown>): Promise<{ shown: number; all: number }> {
+  async show(ctx: TenantContext, body: Record<string, unknown>): Promise<SiteCounts> {
     await this.permissions.require(ctx, MANAGE);
     const { shown, ids, all } = body;
     if (typeof shown !== 'boolean') throw new BadRequestException('shown must be true or false');
     if (all !== true && (!Array.isArray(ids) || ids.length === 0 || ids.length > 500 || ids.some((id) => typeof id !== 'string' || !UUID.test(id)))) throw new BadRequestException('ids must be 1 to 500 product ids');
     return withTenant(this.handle.db, ctx, async (tx) => {
-      const which = all === true ? sql`true` : sql`id IN (${sql.join((ids as string[]).map((id) => sql`${id}::uuid`), sql`, `)})`;
+      const which = all === true ? sql`true` : sql`id = ANY(${uuids(ids as string[])})`;
+      const { rows: asked } = await tx.execute<Row>(sql`SELECT id, name, name_ta, hsn_code FROM catalogue.product WHERE org_id = ${ctx.orgId} AND deleted_at IS NULL AND online_visible <> ${shown} AND ${which} FOR UPDATE`);
+      // All at once leaves them out; one named by itself is refused with the reason.
+      const allowed = shown ? asked.filter((r) => !kept(r)) : asked;
+      if (all !== true && allowed.length < asked.length) throw new ConflictException({ message: 'Goods of this kind may not stand on a website', code: 'SITE_ITEM_KEPT_OFF', reason: kept(asked.find((r) => kept(r)) as Row) });
       // Counters are not told: what they keep of an item does not change by this (0016).
-      const { rows } = await tx.execute<Row>(sql`UPDATE catalogue.product SET online_visible = ${shown}, updated_at = now() WHERE org_id = ${ctx.orgId} AND deleted_at IS NULL AND online_visible <> ${shown} AND ${which} RETURNING id`);
+      const { rows } = await tx.execute<Row>(sql`UPDATE catalogue.product SET online_visible = ${shown}, updated_at = now() WHERE org_id = ${ctx.orgId} AND id = ANY(${uuids(allowed.map((r) => r['id'] as string))}) RETURNING id`);
       if (rows.length) await this.audit.record(tx, ctx, { entity: 'site', entityId: ctx.orgId, action: shown ? 'items_shown' : 'items_hidden', after: { count: rows.length, ids: rows.slice(0, 500).map((r) => r['id']) } });
       return this.counts(tx, ctx.orgId);
     });
@@ -209,22 +214,26 @@ export class SitesService {
     };
   }
 
-  private async counts(tx: Tx, orgId: string): Promise<{ shown: number; all: number }> {
-    const { rows: [r] } = await tx.execute<Row>(sql`SELECT count(*) FILTER (WHERE online_visible)::int AS shown, count(*)::int AS "all" FROM catalogue.product WHERE org_id = ${orgId} AND deleted_at IS NULL`);
-    return { shown: r['shown'] as number, all: r['all'] as number };
+  private async counts(tx: Tx, orgId: string): Promise<SiteCounts> {
+    const { rows } = await tx.execute<Row>(sql`SELECT name, name_ta, hsn_code, online_visible FROM catalogue.product WHERE org_id = ${orgId} AND deleted_at IS NULL`);
+    const free = rows.filter((r) => !kept(r));
+    return { shown: free.filter((r) => r['online_visible']).length, all: rows.length, keptOff: rows.length - free.length };
   }
 
-  /** What a visitor may know of an item, and nothing more: no cost price, no stock, no code. */
+  /**
+   * What a visitor may know of an item, and nothing more: no cost price, no stock, no code. Looked at each time for what
+   * may not be shown, as an item can get another name or code after it was chosen.
+   */
   private async shown(tx: Tx, orgId: string): Promise<PageItem[]> {
     const { rows } = await tx.execute<Row>(sql`
-      SELECT p.name, p.name_ta, c.name AS "group", c.name_ta AS group_ta, u.name AS unit, u.name_ta AS unit_ta, v.selling_price, v.mrp
+      SELECT p.name, p.name_ta, p.hsn_code, c.name AS "group", c.name_ta AS group_ta, u.name AS unit, u.name_ta AS unit_ta, v.selling_price, v.mrp
       FROM catalogue.product p
       JOIN catalogue.variant v ON v.org_id = p.org_id AND v.product_id = p.id AND v.deleted_at IS NULL
       JOIN catalogue.unit u ON u.id = coalesce(v.unit_id, p.base_unit_id)
       LEFT JOIN catalogue.category c ON c.org_id = p.org_id AND c.id = p.category_id AND c.deleted_at IS NULL
       WHERE p.org_id = ${orgId} AND p.online_visible AND p.deleted_at IS NULL
-      ORDER BY c.id IS NULL, c.sort, c.name, p.name, v.id LIMIT ${SITE_ITEMS_MAX}`);
-    return rows.map((r) => ({ name: r['name'] as string, nameTa: r['name_ta'] as string | null, group: r['group'] as string | null, groupTa: r['group_ta'] as string | null, unit: r['unit'] as string, unitTa: r['unit_ta'] as string | null, price: Number(r['selling_price']), mrp: r['mrp'] === null ? null : Number(r['mrp']) }));
+      ORDER BY c.id IS NULL, c.sort, c.name, p.name, v.id`);
+    return rows.filter((r) => !kept(r)).slice(0, SITE_ITEMS_MAX).map((r) => ({ name: r['name'] as string, nameTa: r['name_ta'] as string | null, group: r['group'] as string | null, groupTa: r['group_ta'] as string | null, unit: r['unit'] as string, unitTa: r['unit_ta'] as string | null, price: Number(r['selling_price']), mrp: r['mrp'] === null ? null : Number(r['mrp']) }));
   }
 
   /** A demo's site closes with the demo. A paid shop's stays up while its account is read-only: its customers are not made to pay for a late payment. */
@@ -238,6 +247,10 @@ export class SitesService {
     return { demo, open: (r?.['status'] === 'active' || r?.['status'] === 'read_only') && (!demo || access?.canWrite === true) };
   }
 }
+
+const kept = (r: Row) => keptOffSite({ name: r['name'] as string, nameTa: r['name_ta'] as string | null, hsnCode: r['hsn_code'] as string | null });
+/** Checked or made by the database before: nothing but ids gets here. */
+const uuids = (ids: readonly string[]) => sql`${`{${ids.join(',')}}`}::uuid[]`;
 
 /** The database's name for the rule that was broken, wherever in the chain of causes it stands. */
 function constraintOf(error: unknown): string | undefined {

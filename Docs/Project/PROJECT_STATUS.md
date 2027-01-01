@@ -68,13 +68,13 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 ## Next steps
 
-Tasks in `TASKS.md` on 2026-12-31: 73 in all; 24 completed (confirmed by the owner on 2026-12-30), 36 delivered and waiting for the owner's review, 1 in progress, 1 ready, 7 blocked on a decision or on hardware, 4 in the backlog.
+Tasks in `TASKS.md` on 2026-12-31: 74 in all; 24 completed (confirmed by the owner on 2026-12-30), 37 delivered and waiting for the owner's review, 1 in progress, 1 ready, 7 blocked on a decision or on hardware, 4 in the backlog.
 
 **For the owner, first of all**
 
 - **Choose the domain for shop websites** (OD-011): a name of its own, not under `webshopify.in`. Nothing else keeps shops' websites from going out.
 - **Try the counter** on a Windows PC with a receipt printer: it is the largest part that no person has used yet. The installer is handed over by file, not published.
-- **Confirm the tasks in review** (WSO-048 to WSO-073) and the decisions ADR-024 to ADR-049 behind them.
+- **Confirm the tasks in review** (WSO-048 to WSO-074) and the decisions ADR-024 to ADR-050 behind them.
 - **The accountant** (OD-014): questions 9 to 15 in `Docs/Research/Compliance-Requirements.md` §8 decide how receipts and credit notes look.
 - **A code-signing certificate**, so that Windows stops warning of the installer.
 

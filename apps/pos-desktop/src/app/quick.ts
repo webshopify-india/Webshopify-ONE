@@ -14,7 +14,7 @@ import { QUICK_KEYS, type CounterBridge, type Item, type QuickKey } from '../../
         <h1>{{ t('quick.title') }}</h1>
         <p class="hint">{{ t('quick.how') }}</p>
         <div aria-live="polite">@if (told(); as n) { <div class="ws-banner" [class.ws-banner--error]="n.error" [class.ws-banner--success]="!n.error" data-testid="told">{{ n.text }}</div> }</div>
-        <form (submit)="$event.preventDefault(); add()">
+        <form (submit)="$event.preventDefault(); enter()">
           <div class="field"><label for="quick-find">{{ t('quick.find') }}</label><input id="quick-find" class="ws-input" type="text" autocomplete="off" spellcheck="false" [value]="text()" (input)="search($any($event.target).value)" [attr.aria-controls]="found().length ? 'quick-found' : null" [attr.aria-activedescendant]="found().length ? 'quick-found-' + at() : null" /></div>
           @if (found().length) {
             <ul id="quick-found" class="found" role="listbox" [attr.aria-label]="t('quick.find')">
@@ -62,6 +62,8 @@ export class QuickKeysPage implements OnInit {
   protected readonly at = signal(0);
   protected readonly told = signal<{ error: boolean; text: string } | null>(null);
   private searchNo = 0;
+  /** Settled once the list is that of the text in the field. */
+  private looking: Promise<unknown> = Promise.resolve();
 
   protected t = (key: string, params?: Record<string, string | number>) => translate(posDictionaries, this.lang(), key, params);
   protected inr = (paise: number) => formatInr(paise / 100);
@@ -94,11 +96,18 @@ export class QuickKeysPage implements OnInit {
     const no = ++this.searchNo;
     if (!text.trim()) return this.found.set([]);
     // By name, or by a barcode where it has one.
-    void Promise.all([this.counter.search(text), this.counter.scan(text)]).then(([items, one]) => {
+    this.looking = Promise.all([this.counter.search(text), this.counter.scan(text)]).then(([items, one]) => {
       if (no !== this.searchNo) return;
       this.found.set(one && !items.some((i) => i.variantId === one.variantId) ? [one, ...items] : items);
       this.at.set(0);
     }, () => this.told.set({ error: true, text: this.t('stopped') }));
+  }
+
+  /** Enter may come before the list of the text just typed: it takes nothing from the list before. */
+  protected async enter(): Promise<void> {
+    const no = this.searchNo;
+    await this.looking;
+    if (no === this.searchNo) this.add();
   }
 
   protected add(i = this.at()): void {

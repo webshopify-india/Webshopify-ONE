@@ -20,5 +20,5 @@ Status: Accepted · Date: 2027-01-01 · Deciders: engineering, on the owner's wo
 - Pictures, more pages, templates and blocks (F-SITES-001, 002, 003, 008); the shop's own domain (F-SITES-006); a contact form; changing an address with a redirect; going back to an earlier version.
 - One shop, one page: a shop with several branches writes one address. At most 500 items.
 - Group names made by an import have no Tamil, and stand in English on the Tamil page.
-- Whether some goods may not be advertised on such a page (tobacco, medicines) has not been looked up [UNVERIFIED]; to be settled before the first site is public.
-- Measured with Lighthouse: not yet.
+- Goods that may not be advertised: settled in ADR-050.
+- Measured with Lighthouse 13.9.1 (WSO-074): 50 items, mobile, 100 for performance and accessibility, 92 for SEO, first content after 0.7 s. What SEO misses is a robots.txt that Lighthouse cannot fetch from inside a page with so strict a policy; the file itself is there.
