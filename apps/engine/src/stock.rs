@@ -19,7 +19,7 @@ type Asked = Query<HashMap<String, String>>;
 /// How many days ahead the shop wants to hear about a batch's expiry.
 const ALERT: &str = "inventory.expiry_alert_days";
 /// The day on the shop's calendar. The shops are in India, whatever clock the server keeps.
-const TODAY: &str = "(now() AT TIME ZONE 'Asia/Kolkata')::date";
+pub const TODAY: &str = "(now() AT TIME ZONE 'Asia/Kolkata')::date";
 /// Places of the branches in `$1`, or of every branch.
 const HERE: &str = "(SELECT l.id FROM inventory.location l WHERE $1::text[] IS NULL OR l.branch_id = ANY($1::text[]::uuid[]))";
 const UNIT: &str = "u.code AS unit_code, u.name AS unit_name, u.name_ta AS unit_name_ta, u.decimals";
@@ -29,7 +29,7 @@ fn away(why: Failed) -> Response {
 }
 
 /// What was asked under this name; an empty answer is none.
-fn given<'a>(query: &'a HashMap<String, String>, name: &str) -> Option<&'a str> {
+pub fn given<'a>(query: &'a HashMap<String, String>, name: &str) -> Option<&'a str> {
     query.get(name).map(String::as_str).filter(|v| !v.is_empty())
 }
 
@@ -42,7 +42,7 @@ fn invalid(field: &str, message: &str) -> Response {
     (StatusCode::BAD_REQUEST, Json(json!({ "statusCode": 400, "message": "Validation failed", "errors": [{ "field": field, "message": message }] }))).into_response()
 }
 
-fn qty(milli: i64) -> f64 {
+pub fn qty(milli: i64) -> f64 {
     milli as f64 / 1000.0
 }
 

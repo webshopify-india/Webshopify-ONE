@@ -29,9 +29,9 @@ import { fastifyOptions, installRequestHooks } from './observability/fastify-set
 const hasDb = Boolean(process.env['DATABASE_URL']);
 
 /** What the gateway leads to the engine (ADR-057): the suite asks the engine for it too, built beside the API. */
-const READ_BY_ENGINE = /^\/(catalogue\/(units|tax-classes|categories|products(\/[^/?]+)?)|inventory\/(levels|low-stock|exceptions|movements|batches|expiry))(\?|$)/;
+const READ_BY_ENGINE = /^\/(catalogue\/(units|tax-classes|categories|products(\/[^/?]+)?)|inventory\/(levels|low-stock|exceptions|movements|batches|expiry)|dashboard|ledger\/(day-book|profit))(\?|$)/;
 
-const WRITTEN_BY_ENGINE = /^(POST \/catalogue\/(categories|products|products\/import)|PATCH \/catalogue\/products\/[^/?]+)(\?|$)/;
+const WRITTEN_BY_ENGINE = /^(POST \/(catalogue\/(categories|products|products\/import)|ledger\/(day-book|profit)\/excel)|PATCH \/catalogue\/products\/[^/?]+)(\?|$)/;
 
 /** The files of a zip, by its own list at the end. */
 function unzipped(file: Buffer): Record<string, string> {
@@ -3777,6 +3777,8 @@ describe.skipIf(!hasDb)('API end to end', () => {
     const branchId = ((await call('GET', '/branches', undefined, auth)).json['branches'] as Json[])[0]['id'] as string;
     expect((await call('GET', '/may?at=&setting=inventory.expiry_alert_days', undefined, auth)).json).toMatchObject({ branches: null, setting: 30 });
     expect((await call('GET', `/may?at=${branchId}`, undefined, auth)).json['branches']).toEqual([branchId]);
+    expect((await call('GET', `/may?at=${branchId}&can=ledger.export,sales.bill.view`, undefined, auth)).json).toMatchObject({ everywhere: true, can: ['ledger.export', 'sales.bill.view'] });
+    expect([(await call('GET', '/may?can=x', undefined, auth)).status, (await call('GET', '/may?do=ledger.export,x', undefined, auth)).status]).toEqual([400, 400]);
     expect([(await call('GET', '/may?at=x', undefined, auth)).status, (await call('GET', '/may?setting=x', undefined, auth)).json['code'], (await call('GET', '/may?at=', undefined, {})).status]).toEqual([400, 'UNKNOWN_SETTING', 401]);
     expect((await call('POST', '/may', undefined, auth)).status).toBe(400);
     expect((await ask('POST', 'sites.site.manage', auth)).status).toBe(200);
@@ -3791,6 +3793,9 @@ describe.skipIf(!hasDb)('API end to end', () => {
       await owner.query(`UPDATE core.membership SET role = 'cashier' WHERE org_id = $1`, [orgId]);
       expect((await ask('GET', 'sites.site.manage', auth)).status).toBe(403);
       expect((await call('GET', '/may?also=catalogue.cost.view', undefined, auth)).json['also']).toBe(false);
+      // All of `do` are asked for, and `can` leaves out what they may not.
+      expect((await call('GET', '/may?do=sales.bill.view,catalogue.cost.view', undefined, auth)).status).toBe(403);
+      expect((await call('GET', '/may?can=ledger.export,sales.bill.view', undefined, auth)).json['can']).toEqual(['sales.bill.view']);
     } finally {
       await owner.end();
     }

@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { EXPENSE_CATEGORIES, MONEY_MODES, type DayBook, type DayBookEntry, type DrawerMove } from '@webshopify-one/contracts';
+import { EXPENSE_CATEGORIES, MONEY_MODES } from '@webshopify-one/contracts';
 import { withTenant, type DbHandle, type TenantContext, type Tx } from '@webshopify-one/core';
 import { hasAtMostDecimals, isCalendarDay, todayInIndia } from '@webshopify-one/inventory';
 import { isWords, oneLine } from '@webshopify-one/pos/bill';
@@ -8,9 +8,6 @@ import { PermissionsService } from '../auth/permissions.service';
 import { BranchAccessService } from '../branches/branch-access.service';
 import { DB } from '../db/db.module';
 import { AuditService } from '../platform/audit.service';
-import { xlsx, type Cell } from '../reports/xlsx';
-import { byCategory, byMode } from './day-book';
-import { inBranches, monthEnd, type Span } from './span';
 
 type Row = Record<string, unknown>;
 type Fields = Record<string, unknown>;
@@ -22,8 +19,7 @@ const invalid = (errors: FieldError[]) => new BadRequestException({ message: 'So
 /** The day in India of a moment. */
 const dayOf = (column: SQL) => sql`(${column} AT TIME ZONE 'Asia/Kolkata')::date`;
 
-
-/** The day book: the money of each day, and what the shop spends (ADR-040). Worked out from the documents each time, so that a late bill is in it. */
+/** What the shop spends, and the money of a drawer that is no expense (ADR-040). */
 @Injectable()
 export class LedgerService {
   constructor(
@@ -32,76 +28,6 @@ export class LedgerService {
     private readonly access: BranchAccessService,
     private readonly audit: AuditService,
   ) {}
-
-  async dayBook(ctx: TenantContext, q: { day?: string; branchId?: string }): Promise<DayBook> {
-    await this.permissions.require(ctx, 'ledger.report.view');
-    const day = q.day || todayInIndia();
-    if (!isCalendarDay(day) || day > todayInIndia()) throw new BadRequestException('day must be a calendar day, today or earlier');
-    if (q.branchId && !UUID.test(q.branchId)) throw new BadRequestException('branchId must be a UUID');
-    return withTenant(this.handle.db, ctx, async (tx) => {
-      const everywhere = (await this.access.within(tx, ctx)) === null;
-      const ids = await this.access.within(tx, ctx, q.branchId || undefined);
-      const span = { from: day, to: day, ids };
-      const entries = await this.entries(tx, ctx, span);
-      const mine = inBranches(ids);
-      const { rows: [t] } = await tx.execute<Row>(sql`
-        SELECT (SELECT coalesce(sum(grand_total), 0) FROM sales.bill b WHERE b.org_id = ${ctx.orgId} AND ${mine(sql`b.branch_id`)} AND b.bill_date = ${day}) AS sold,
-               (SELECT count(*)::int FROM sales.bill b WHERE b.org_id = ${ctx.orgId} AND ${mine(sql`b.branch_id`)} AND b.bill_date = ${day} AND (b.shop->>'test')::boolean) AS tests,
-               (SELECT coalesce(sum(grand_total), 0) FROM sales.credit_note n WHERE n.org_id = ${ctx.orgId} AND ${mine(sql`n.branch_id`)} AND n.note_date = ${day}) AS returned,
-               (SELECT coalesce(sum(p.amount), 0) FROM sales.bill b JOIN sales.bill_payment p ON p.org_id = b.org_id AND p.bill_id = b.id WHERE b.org_id = ${ctx.orgId} AND ${mine(sql`b.branch_id`)} AND b.bill_date = ${day} AND p.mode = 'kadan') AS on_kadan,
-               (SELECT coalesce(sum(grand_total), 0) FROM purchase.purchase_bill b WHERE b.org_id = ${ctx.orgId} AND ${mine(sql`b.branch_id`)} AND b.bill_date = ${day} AND b.cancelled_at IS NULL) AS bought,
-               (SELECT coalesce(sum(total), 0) FROM purchase.purchase_return r WHERE r.org_id = ${ctx.orgId} AND ${mine(sql`r.branch_id`)} AND r.return_date = ${day}) AS sent_back`);
-      // Told only to whoever sees the whole shop: it is not of any one branch.
-      const { rows: [none] } = everywhere && ids !== null ? await tx.execute<Row>(sql`
-        SELECT count(*)::int AS n, coalesce(sum(amount), 0) AS amount FROM (
-          SELECT -amount AS amount FROM crm.kadan_entry WHERE org_id = ${ctx.orgId} AND type = 'receipt' AND branch_id IS NULL AND entry_date = ${day}
-          UNION ALL SELECT -p.amount FROM purchase.supplier_payment p LEFT JOIN purchase.purchase_bill b ON b.org_id = p.org_id AND b.id = p.bill_id WHERE p.org_id = ${ctx.orgId} AND coalesce(p.branch_id, b.branch_id) IS NULL AND p.paid_on = ${day}
-        ) x`) : { rows: [{ n: 0, amount: 0 }] };
-      const { rows: silent } = await tx.execute<Row>(sql`
-        SELECT t.code FROM core.terminal t WHERE t.org_id = ${ctx.orgId} AND t.status = 'active' AND ${mine(sql`t.branch_id`)}
-          AND (t.last_sync_at IS NULL OR t.last_sync_at < least(now() - interval '15 minutes', ((${day}::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata'))) ORDER BY t.code`);
-      const month = { from: `${day.slice(0, 7)}-01`, to: monthEnd(day.slice(0, 7)), ids };
-      return {
-        day, branchId: q.branchId || null,
-        trade: { sold: Number(t['sold']), returned: Number(t['returned']), onKadan: Number(t['on_kadan']), bought: Number(t['bought']), sentBack: Number(t['sent_back']) },
-        byMode: byMode(entries), entries, moves: await this.moves(tx, ctx, span),
-        elsewhere: { count: none['n'] as number, amount: Number(none['amount']) },
-        month: byCategory(await this.expenses(tx, ctx, month)), silent: silent.map((s) => s['code'] as string), testBills: t['tests'] as number,
-      };
-    });
-  }
-
-  /** A month for the accountant: each day, each entry, and what was spent on what. */
-  async workbook(ctx: TenantContext, q: { month?: string; branchId?: string }): Promise<{ name: string; file: Buffer }> {
-    await this.permissions.require(ctx, 'ledger.export');
-    const month = q.month || todayInIndia().slice(0, 7);
-    if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month) || month > todayInIndia().slice(0, 7)) throw invalid([{ field: 'month', message: 'A month that has begun, as 2026-12', code: 'MONTH' }]);
-    if (q.branchId && !UUID.test(q.branchId)) throw new BadRequestException('branchId must be a UUID');
-    return withTenant(this.handle.db, ctx, async (tx) => {
-      const span = { from: `${month}-01`, to: monthEnd(month), ids: await this.access.within(tx, ctx, q.branchId || undefined) };
-      const entries = await this.entries(tx, ctx, span), moves = await this.moves(tx, ctx, span);
-      await this.audit.record(tx, ctx, { entity: 'day_book', entityId: q.branchId || ctx.orgId, action: 'exported', after: { month, entries: entries.length } });
-      const date = (d: string) => d.split('-').reverse().join('-');
-      const rupees = (n: number): Cell => ({ paise: Math.round(n * 100) });
-      const col = (title: string, width = 14) => ({ title, width });
-      const about = [`Day book ${month}, ${span.ids === null ? 'the whole shop' : 'one branch or the branches of the person who made this file'}`];
-      const live = entries.filter((e) => e.cancelled === null), used = byMode(live).map((m) => m.mode);
-      const KIND = { sale: 'Sales', return: 'Returned goods', kadan: 'Paid on an account', supplier: 'Paid to a supplier', expense: 'Expense' };
-      const name = (s: string) => s[0].toUpperCase() + s.slice(1);
-      return {
-        name: `Day-book-${month}.xlsx`,
-        file: xlsx([
-          { name: 'Days', notes: about, columns: [col('Date'), ...used.flatMap((m) => [col(`${name(m)} in`), col(`${name(m)} out`)]), col('In'), col('Out'), col('Of that expenses', 18)], rows: [...new Set(live.map((e) => e.date))].sort().map((d) => {
-            const of = live.filter((e) => e.date === d), sums = byMode(of), total = (k: 'in' | 'out') => sums.reduce((n, m) => n + Math.round(m[k] * 100), 0) / 100;
-            return [date(d), ...used.flatMap((m) => { const s = sums.find((x) => x.mode === m); return [rupees(s?.in ?? 0), rupees(s?.out ?? 0)]; }), rupees(total('in')), rupees(total('out')), rupees(byCategory(of).reduce((n, c) => n + c.amount, 0))];
-          }) },
-          { name: 'Entries', notes: about, columns: [col('Date'), col('What', 22), col('Paid by', 10), col('In'), col('Out'), col('Documents', 11), col('Counter', 10), col('Name', 28), col('For', 14), col('Note', 40), col('Cancelled because', 30)], rows: entries.map((e) => [date(e.date), KIND[e.kind], name(e.mode), e.amount > 0 ? rupees(e.amount) : null, e.amount < 0 ? rupees(-e.amount) : null, e.count, e.counter, e.who, e.category && name(e.category), e.note, e.cancelled]) },
-          { name: 'Expenses', notes: about, columns: [col('For', 18), col('Amount')], rows: byCategory(entries).map((c) => [name(c.category), rupees(c.amount)]) },
-          { name: 'Drawer, no expense', notes: [...about, 'Money put into or taken from a drawer that is in none of the sums.'], columns: [col('Date'), col('Counter', 10), col('In'), col('Out'), col('Reason', 40), col('By', 20), col('Decided', 24)], rows: moves.map((m) => [date(m.date), m.counter, m.amount > 0 ? rupees(m.amount) : null, m.amount < 0 ? rupees(-m.amount) : null, m.reason, m.by, m.setAside ? 'No expense' : 'Nobody has said yet']) },
-        ]),
-      };
-    });
-  }
 
   /** Something the shop paid for that is no goods; or, with a move, what the money taken from a drawer was for. */
   async spend(ctx: TenantContext, body: Fields): Promise<{ id: string }> {
@@ -179,47 +105,5 @@ export class LedgerService {
     const { rows: [m] } = await tx.execute<Row>(sql`SELECT m.shift_id, m.line_no, m.amount, m.reason, ${dayOf(sql`m.at`)}::text AS day, s.branch_id FROM sales.cash_move m JOIN sales.shift s ON s.org_id = m.org_id AND s.id = m.shift_id WHERE m.org_id = ${ctx.orgId} AND m.shift_id = ${of.shiftId} AND m.line_no = ${of.line}`);
     if (!m) throw gone;
     return m;
-  }
-
-  private async entries(tx: Tx, ctx: TenantContext, s: Span): Promise<DayBookEntry[]> {
-    const mine = inBranches(s.ids), org = ctx.orgId;
-    const { rows } = await tx.execute<Row>(sql`
-      SELECT 1 AS part, b.bill_date::text AS day, 'sale' AS kind, p.mode, sum(p.amount) AS amount, count(DISTINCT b.id)::int AS count, t.code AS counter, NULL AS who, NULL AS note
-      FROM sales.bill b JOIN sales.bill_payment p ON p.org_id = b.org_id AND p.bill_id = b.id JOIN core.terminal t ON t.id = b.terminal_id
-      WHERE b.org_id = ${org} AND ${mine(sql`b.branch_id`)} AND b.bill_date BETWEEN ${s.from} AND ${s.to} AND p.mode <> 'kadan' GROUP BY 2, 4, 7
-      UNION ALL
-      SELECT 2, n.note_date::text, 'return', n.refund_mode, -sum(n.grand_total), count(*)::int, t.code, NULL, NULL
-      FROM sales.credit_note n JOIN core.terminal t ON t.id = n.terminal_id
-      WHERE n.org_id = ${org} AND ${mine(sql`n.branch_id`)} AND n.note_date BETWEEN ${s.from} AND ${s.to} AND n.refund_mode <> 'kadan' GROUP BY 2, 4, 7
-      UNION ALL
-      SELECT 3, k.entry_date::text, 'kadan', k.mode, -k.amount, NULL, t.code, c.name, k.note
-      FROM crm.kadan_entry k JOIN crm.customer c ON c.org_id = k.org_id AND c.id = k.customer_id LEFT JOIN core.terminal t ON t.id = k.terminal_id
-      WHERE k.org_id = ${org} AND k.type = 'receipt' AND ${mine(sql`k.branch_id`)} AND k.entry_date BETWEEN ${s.from} AND ${s.to}
-      UNION ALL
-      SELECT 4, p.paid_on::text, 'supplier', p.mode, -p.amount, NULL, NULL, x.name, coalesce(p.reference, p.note)
-      FROM purchase.supplier_payment p JOIN purchase.supplier x ON x.org_id = p.org_id AND x.id = p.supplier_id LEFT JOIN purchase.purchase_bill b ON b.org_id = p.org_id AND b.id = p.bill_id
-      WHERE p.org_id = ${org} AND ${mine(sql`coalesce(p.branch_id, b.branch_id)`)} AND p.paid_on BETWEEN ${s.from} AND ${s.to}
-      ORDER BY 2, 1, 7, 4, 8`);
-    const documents = rows.map((r): DayBookEntry => ({ date: r['day'] as string, kind: r['kind'] as DayBookEntry['kind'], mode: r['mode'] as DayBookEntry['mode'], amount: Number(r['amount']), count: r['count'] as number | null, counter: r['counter'] as string | null, who: r['who'] as string | null, note: r['note'] as string | null, category: null, id: null, fromDrawer: false, cancelled: null }));
-    return [...documents, ...(await this.expenses(tx, ctx, s))].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  }
-
-  private async expenses(tx: Tx, ctx: TenantContext, s: Span): Promise<DayBookEntry[]> {
-    const { rows } = await tx.execute<Row>(sql`
-      SELECT e.id, e.spent_on::text AS day, e.category, e.amount, e.mode, e.note, e.cancel_reason, t.code AS counter FROM ledger.expense e
-      LEFT JOIN sales.shift h ON h.org_id = e.org_id AND h.id = e.shift_id LEFT JOIN core.terminal t ON t.id = h.terminal_id
-      WHERE e.org_id = ${ctx.orgId} AND ${inBranches(s.ids)(sql`e.branch_id`)} AND e.spent_on BETWEEN ${s.from} AND ${s.to} ORDER BY e.spent_on, e.created_at, e.id`);
-    return rows.map((r) => ({ date: r['day'] as string, kind: 'expense', mode: r['mode'] as DayBookEntry['mode'], amount: -Number(r['amount']), count: null, counter: r['counter'] as string | null, who: null, note: r['note'] as string | null, category: r['category'] as DayBookEntry['category'], id: r['id'] as string, fromDrawer: r['counter'] !== null, cancelled: r['cancel_reason'] as string | null }));
-  }
-
-  private async moves(tx: Tx, ctx: TenantContext, s: Span): Promise<DrawerMove[]> {
-    const { rows } = await tx.execute<Row>(sql`
-      SELECT m.shift_id, m.line_no, m.at, ${dayOf(sql`m.at`)}::text AS day, m.by_name, m.amount, m.reason, t.code AS counter, a.set_at IS NOT NULL AS aside
-      FROM sales.cash_move m JOIN sales.shift h ON h.org_id = m.org_id AND h.id = m.shift_id JOIN core.terminal t ON t.id = h.terminal_id
-      LEFT JOIN ledger.move_set_aside a ON a.org_id = m.org_id AND a.shift_id = m.shift_id AND a.line_no = m.line_no
-      WHERE m.org_id = ${ctx.orgId} AND ${inBranches(s.ids)(sql`h.branch_id`)} AND m.at >= (${s.from}::date::timestamp AT TIME ZONE 'Asia/Kolkata') AND m.at < ((${s.to}::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')
-        AND NOT EXISTS (SELECT 1 FROM ledger.expense e WHERE e.org_id = m.org_id AND e.shift_id = m.shift_id AND e.line_no = m.line_no AND e.cancelled_at IS NULL)
-      ORDER BY m.at, m.shift_id, m.line_no`);
-    return rows.map((r) => ({ shiftId: r['shift_id'] as string, line: r['line_no'] as number, date: r['day'] as string, at: new Date(r['at'] as string).toISOString(), counter: r['counter'] as string, by: r['by_name'] as string | null, amount: Number(r['amount']), reason: r['reason'] as string, setAside: r['aside'] as boolean }));
   }
 }

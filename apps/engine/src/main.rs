@@ -23,12 +23,14 @@ mod order_page;
 mod orders;
 mod page;
 mod pictures;
+mod reports;
 mod rows;
 mod site;
 mod site_page;
 mod stock;
 mod text;
 mod web;
+mod xlsx;
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};

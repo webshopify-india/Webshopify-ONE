@@ -34,14 +34,16 @@ map $cookie_wso_lang $wso_root_lang {
     default $wso_browser_lang;
 }
 
-# A shop's items are read and written by the engine, its stock is read there, and the API has the rest, under the same
-# addresses (ADR-057 to ADR-059).
-map "$request_method $uri" $wso_items {
+# A shop's items are read and written by the engine, its stock and its reports are read there, and the API has the rest,
+# under the same addresses (ADR-057 to ADR-060).
+map "$request_method $uri" $wso_moved {
     default http://wso-api:3000;
     "~^(GET|HEAD) /api/v1/catalogue/(units|tax-classes|categories|products(/[^/]+)?)$" http://wso-engine:3000;
     "~^POST /api/v1/catalogue/(categories|products|products/import)$" http://wso-engine:3000;
     "~^PATCH /api/v1/catalogue/products/[^/]+$" http://wso-engine:3000;
     "~^(GET|HEAD) /api/v1/inventory/(levels|low-stock|exceptions|movements|batches|expiry)$" http://wso-engine:3000;
+    "~^(GET|HEAD) /api/v1/(dashboard|ledger/(day-book|profit))$" http://wso-engine:3000;
+    "~^POST /api/v1/ledger/(day-book|profit)/excel$" http://wso-engine:3000;
 }
 
 # Floods are slowed here before they reach the API. Per visitor address.
@@ -207,7 +209,7 @@ server {
         include /etc/nginx/snippets/wso-proxy.conf;
         proxy_hide_header Cache-Control;
         add_header Cache-Control "no-store" always;
-        proxy_pass $wso_items;
+        proxy_pass $wso_moved;
     }
     error_page 429 = @too_many;
     location @too_many {
