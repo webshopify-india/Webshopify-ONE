@@ -877,6 +877,17 @@ for (const lang of LANGS) {
         await expect(page.getByTestId('site-items')).not.toContainText(t('website.itemsCount', { shown: 0, all: 0 }));
         await expect(frame.getByText('₹').first()).toBeVisible();
         await expect(frame.getByText(off, { exact: true })).toHaveCount(0);
+        // Goods the law keeps off: named with the reason, and not to be ticked (ADR-050).
+        await page.route('**/api/v1/site/items?**', async (route) => {
+          const response = await route.fetch(), found = (await response.json()) as { items: object[] };
+          await route.fulfill({ response, json: { ...found, items: [{ id: '00000000-0000-4000-8000-000000000001', name: 'Cigarettes', nameTa: 'சிகரெட்', price: 10, shown: false, keptOff: 'tobacco' }, ...found.items] } });
+        });
+        await page.getByLabel(t('website.find'), { exact: true }).fill(' ');
+        const shut = page.locator('.items li', { hasText: t('website.off.tobacco') });
+        await expect(shut.getByRole('checkbox')).toBeDisabled();
+        await shut.scrollIntoViewIfNeeded();
+        await page.locator('.items').screenshot({ path: test.info().outputPath(`65-website-kept-off-${lang}.png`) });
+        await page.unroute('**/api/v1/site/items?**');
         // The preview is styled under this page's own policy, and what was typed as markup is words.
         expect(await frame.locator('.act.main').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(11, 95, 88)');
         await page.getByRole('button', { name: 'English', exact: true }).last().click();

@@ -99,14 +99,16 @@ type TextField = 'name' | 'nameTa' | 'about' | 'aboutTa' | 'address' | 'addressT
           <h2 id="w-items">{{ t('website.items') }}</h2>
           <p role="status" data-testid="site-items">{{ t('website.itemsCount', { shown: v.items.shown, all: v.items.all }) }} @if (v.items.shown > max) { {{ t('website.itemsMax', { max }) }} }</p>
           <p class="ws-help">{{ t('website.itemsHelp') }}</p>
+          @if (v.items.keptOff) { <p class="ws-help" data-testid="site-kept-off">{{ t('website.keptOff', { count: v.items.keptOff }) }}</p> }
+          <p class="ws-help">{{ t('website.yourWords') }}</p>
           <div class="ws-row">
-            <button type="button" class="ws-btn ws-btn--secondary" [disabled]="busy() || v.items.shown === v.items.all" (click)="show({ shown: true, all: true })">{{ t('website.showAll') }}</button>
+            <button type="button" class="ws-btn ws-btn--secondary" [disabled]="busy() || v.items.shown === v.items.all - v.items.keptOff" (click)="show({ shown: true, all: true })">{{ t('website.showAll') }}</button>
             <button type="button" class="ws-btn ws-btn--ghost" [disabled]="busy() || !v.items.shown" (click)="show({ shown: false, all: true })">{{ t('website.hideAll') }}</button>
           </div>
           <div class="ws-field"><label class="ws-label" for="w-find">{{ t('website.find') }}</label><input id="w-find" class="ws-input" type="search" [value]="query()" (input)="find(value($event))" /></div>
           <ul class="items">
             @for (i of items(); track i.id) {
-              <li><label class="tick"><input type="checkbox" [checked]="i.shown" (change)="show({ shown: $any($event.target).checked, ids: [i.id] })" /> <span>{{ i18n.lang() === 'ta' ? i.nameTa || i.name : i.name }}</span></label><span class="num">{{ inr(i.price) }}</span></li>
+              <li><label class="tick"><input type="checkbox" [checked]="i.shown" [disabled]="i.keptOff !== null" [attr.aria-describedby]="i.keptOff ? 'w-off-' + i.id : null" (change)="show({ shown: $any($event.target).checked, ids: [i.id] })" /> <span>{{ i18n.lang() === 'ta' ? i.nameTa || i.name : i.name }}@if (i.keptOff) { <small class="ws-help" [id]="'w-off-' + i.id">{{ t('website.off.' + i.keptOff) }}</small> }</span></label><span class="num">{{ inr(i.price) }}</span></li>
             } @empty { <li>{{ t('website.noItems') }}</li> }
           </ul>
           @if (items().length === 200) { <p class="ws-help">{{ t('website.firstOnly') }}</p> }
@@ -141,6 +143,7 @@ type TextField = 'name' | 'nameTa' | 'about' | 'aboutTa' | 'address' | 'addressT
     .tick input { width: 20px; height: 20px; flex: 0 0 auto; }
     .items { list-style: none; margin: 0; padding: 0; max-height: 440px; overflow-y: auto; border-block: 1px solid var(--border); }
     .items li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 44px; padding-right: var(--space-3); border-bottom: 1px solid var(--border); }
+    .items small { display: block; }
     .frame { width: 100%; height: 640px; border: 1px solid var(--border); border-radius: var(--radius-md); background: #fff; }
   `,
 })

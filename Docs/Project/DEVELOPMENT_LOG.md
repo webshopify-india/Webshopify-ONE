@@ -4,6 +4,13 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2027-01-01 — What may not stand on a shop's website (WSO-074)
+
+- **The Acts were read**, and tobacco, infant food, alcohol and medicines are kept off the page, with the reason under each item (ADR-050).
+- **Measured**: 100 for performance on a phone as Lighthouse plays it, 2.9 kB sent for 50 items.
+- **A failed check on `main` was a real fault**, in the counter's quick keys, and is repaired (ISS-087).
+- Pull request #90 was merged on the owner's word. No migration here.
+
 ## 2027-01-01 — The shop's own website, first version (WSO-073)
 
 - **One page for each shop**, in Tamil and English: name, hours, address, phone, WhatsApp, and the items the owner ticks, with their prices. Written, looked at and published from the new page "Website".

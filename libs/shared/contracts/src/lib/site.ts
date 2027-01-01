@@ -38,7 +38,14 @@ export interface SiteView {
   changed: boolean;
   /** In a demo the site asks search engines to leave it out, and closes with the demo. */
   demo: boolean;
-  items: { shown: number; all: number };
+  items: SiteCounts;
+}
+
+export interface SiteCounts {
+  shown: number;
+  all: number;
+  /** Of `all`, those that may not stand on a website. */
+  keptOff: number;
 }
 
 export interface SiteItem {
@@ -47,6 +54,8 @@ export interface SiteItem {
   nameTa: string | null;
   price: number;
   shown: boolean;
+  /** Why it cannot be shown: the law keeps such goods off (ADR-050). */
+  keptOff: 'tobacco' | 'infant' | 'alcohol' | 'medicine' | null;
 }
 
 /** More than this is not put on one page. */
