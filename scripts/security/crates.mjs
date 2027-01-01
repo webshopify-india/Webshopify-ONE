@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Known advisories against the Rust packages of apps/pictures (SB-41): asks osv.dev, which carries RustSec's list, for each
+ * Known advisories against the Rust packages of apps/pictures (SB-43): asks osv.dev, which carries RustSec's list, for each
  * package and version of Cargo.lock. Any advisory fails, unless it is named below with its reason.
  */
 import { readFileSync } from 'node:fs';

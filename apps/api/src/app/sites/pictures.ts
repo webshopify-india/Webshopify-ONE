@@ -47,7 +47,7 @@ export class Pictures {
   }
 
   private run(file: Buffer, sizes: readonly string[]): Promise<Buffer> {
-    return new Promise((done, fail) => {
+    return new Promise((done, reject) => {
       // Nothing of this process's settings is passed on: no password is where a stranger's file is read.
       const child = spawn(this.program, [...sizes], { env: {}, stdio: ['pipe', 'pipe', 'pipe'], timeout: LONGEST_MS, killSignal: 'SIGKILL' });
       const out: Buffer[] = [];
@@ -55,7 +55,7 @@ export class Pictures {
       let said = '';
       const away = (why: string) => {
         this.log.error({ message: 'a picture could not be made', why });
-        fail(new HttpException({ message: 'Pictures cannot be made right now', code: 'PICTURES_AWAY' }, 503));
+        reject(new HttpException({ message: 'Pictures cannot be made right now', code: 'PICTURES_AWAY' }, 503));
       };
       child.on('error', (error) => away(error.message));
       child.stdout.on('data', (part: Buffer) => {
@@ -68,8 +68,8 @@ export class Pictures {
       child.stdin.on('error', () => undefined);
       child.on('close', (code, signal) => {
         if (code === 0) return done(Buffer.concat(out));
-        if (code === 2) return fail(new BadRequestException({ message: 'Not a picture that can be read: JPEG, PNG or WebP', code: 'PICTURE_UNKNOWN' }));
-        if (code === 3) return fail(new BadRequestException({ message: 'The picture is too large', code: 'PICTURE_TOO_LARGE' }));
+        if (code === 2) return reject(new BadRequestException({ message: 'Not a picture that can be read: JPEG, PNG or WebP', code: 'PICTURE_UNKNOWN' }));
+        if (code === 3) return reject(new BadRequestException({ message: 'The picture is too large', code: 'PICTURE_TOO_LARGE' }));
         away(`ended with ${code ?? signal}: ${said}`);
       });
       child.stdin.end(file);

@@ -1,6 +1,6 @@
 # Where Rust would help, measured
 
-Date: 2027-01-01 · Asked by the owner · Status: a proposal; the owner decides
+Date: 2027-01-01 · Asked by the owner · Status: the owner chose Rust for pictures on 2027-01-01; built (WSO-075, ADR-051)
 
 Measured on the company's server (Intel Core i7-7700K, Linux, Node 22.24.0, Rust 1.97.1), which had other work at the same time. Figures are the middle of several runs; they compare, they do not say how fast a shop's PC is.
 

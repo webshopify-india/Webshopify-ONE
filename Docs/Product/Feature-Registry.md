@@ -125,7 +125,7 @@ IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in t
 | F-SITES-005 | Platform subdomain at signup. Built in WSO-073; waits for the domain (OD-011) | R1 | P0 | AC-SITES-004 |
 | F-SITES-006 | Custom domain connection with ownership verification and automatic SSL | R1 | P0 | AC-SITES-005 |
 | F-SITES-007 | Contact form and WhatsApp enquiry with spam protection | R1 | P0 | AC-SITES-006 |
-| F-SITES-008 | Media library with image optimisation | R1 | P1 | AC-SITES-001 |
+| F-SITES-008 | Media library with image optimisation. One picture of the shop and one for each item built in WSO-075 (ADR-051) | R1 | P1 | AC-SITES-001 |
 | F-SITES-009 | Publish, preview and rollback | R1 | P1 | — |
 | F-SITES-010 | Food ordering templates | R2 | P0 | — |
 | F-SITES-011 | Room booking templates and booking engine | R3 | P0 | — |

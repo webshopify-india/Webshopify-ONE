@@ -132,7 +132,7 @@ As built by WSO-038 (migration `0008_purchases.sql`, ADR-015). Purchase document
 
 ### sites and store
 
-Built in migration 0031: `sites.site` (one for each shop: draft and published texts) and `sites.address` (the slug). What follows is the plan.
+Built in migration 0031: `sites.site` (one for each shop: draft and published texts) and `sites.address` (the slug); in 0032 `sites.picture`. What follows is the plan.
 
 - `site` (id, org_id, slug, template_id, name, settings jsonb, published_version_id)
 - `domain` (id, org_id, site_id, hostname, kind `platform|custom`, cf_custom_hostname_id, ownership_status, ssl_status, is_primary, verified_at)
