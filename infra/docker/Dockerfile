@@ -15,6 +15,8 @@ ARG NGINX_IMAGE=nginx:1.28-alpine
 # Same version as the database service of the tile: pg_dump and pg_restore must match the server.
 ARG POSTGRES_IMAGE=postgres:18.7-alpine
 ARG PNPM_VERSION=10.33.2
+# Of the same Debian as the Node image: what it builds runs there.
+ARG RUST_IMAGE=rust:1.97-slim-bookworm
 
 # ---- Toolchain ---------------------------------------------------------------
 FROM ${NODE_IMAGE} AS toolchain
@@ -41,6 +43,14 @@ COPY . .
 # package.json and a pruned lockfile that list only the packages the bundle loads.
 RUN pnpm nx run-many -t build --projects=api,admin-web
 
+# ---- The program that makes pictures smaller (ADR-051) --------------------------
+FROM ${RUST_IMAGE} AS pictures
+WORKDIR /pictures
+COPY apps/pictures/Cargo.toml apps/pictures/Cargo.lock ./
+COPY apps/pictures/src ./src
+RUN --mount=type=cache,id=wso-cargo,target=/usr/local/cargo/registry \
+    cargo build --release --locked
+
 # ---- API: production dependencies only ---------------------------------------
 FROM toolchain AS api-deps
 WORKDIR /app
@@ -61,6 +71,8 @@ ENV NODE_ENV=production \
 WORKDIR /app
 COPY --from=api-deps /app/node_modules ./node_modules
 COPY --from=build /repo/dist/apps/api/ ./
+COPY --from=pictures /pictures/target/release/pictures ./pictures
+ENV PICTURES_BIN=/app/pictures
 # The migration step runs from this image: same code, same driver.
 COPY scripts/db/migrate.mjs scripts/db/ensure-roles.mjs ./scripts/db/
 COPY infra/db/migrations ./infra/db/migrations

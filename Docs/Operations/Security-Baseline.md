@@ -108,6 +108,8 @@ SB-28 looks for known shapes. It is a net, not a proof: a secret of an unknown s
 | SB-33 | No known advisory rated high or critical against a package that runs in production | `pnpm audit --prod --audit-level high` in CI |
 | SB-34 | No known critical advisory against the build and test tools | `pnpm audit --dev --audit-level critical` in CI |
 | SB-35 | The API image holds the API's own packages and nothing from the build tools | The image build stops if a package the bundle needs is missing (`infra/docker/check-bundle-modules.cjs`); the tile job starts the image |
+| SB-41 | No known advisory against a Rust package of the picture program | `node scripts/security/crates.mjs` in CI: every package of `Cargo.lock` is asked for at osv.dev |
+| SB-42 | A picture from a person is read only in a process of its own, without the API's settings, for ten seconds at most, and only files made anew are kept | `apps/pictures` with its tests (damaged files, enormous claims, notes of a camera); "puts pictures on a shop's website" in the API suite; `smoke --sign-in` in the tile |
 
 ## 8. Backups
 

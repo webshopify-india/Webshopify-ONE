@@ -1,4 +1,5 @@
 import { LogController, type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import { SITE_PICTURE_BYTES_MAX } from '@webshopify-one/contracts';
 import { openRequestContext } from '../tenant/tenant-context';
 import { LOG_REDACT_PATHS, REQUEST_ID_HEADER, requestIdFrom } from './request-id';
 
@@ -28,13 +29,14 @@ export function fastifyOptions(options: FastifySetupOptions = {}): FastifyServer
   };
 }
 
-/** Per-request hooks: open the principal store and return the request id to the caller. */
+/** Per-request hooks: open the principal store and return the request id to the caller. Pictures arrive as they are. */
 export function installRequestHooks(instance: FastifyInstance): void {
   instance.addHook('onRequest', (request, reply, done) => {
     openRequestContext();
     reply.header(REQUEST_ID_HEADER, request.id);
     done();
   });
+  instance.addContentTypeParser(['image/jpeg', 'image/png', 'image/webp'], { parseAs: 'buffer', bodyLimit: SITE_PICTURE_BYTES_MAX }, (_request, body, done) => done(null, body));
 }
 
 /** Add tenant context to the request's log bindings once the guard knows who is calling. */

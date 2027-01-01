@@ -38,6 +38,7 @@ map $cookie_wso_lang $wso_root_lang {
 limit_req_zone $wso_client_ip zone=wso_code:10m rate=20r/m;
 limit_req_zone $wso_client_ip zone=wso_api:10m  rate=30r/s;
 limit_req_zone $wso_client_ip zone=wso_site:10m rate=10r/s;
+limit_req_zone $wso_client_ip zone=wso_picture:10m rate=100r/s;
 limit_req_status 429;
 
 # No query strings in the log: they can carry what a person typed.
@@ -95,6 +96,8 @@ server {
     location = /ta { set $wso_page ta; include /etc/nginx/snippets/wso-proxy.conf; proxy_pass $wso_api/api/v1/site-page/$wso_page; }
     location = /en { set $wso_page en; include /etc/nginx/snippets/wso-proxy.conf; proxy_pass $wso_api/api/v1/site-page/$wso_page; }
     location = /robots.txt { set $wso_page robots.txt; include /etc/nginx/snippets/wso-proxy.conf; proxy_pass $wso_api/api/v1/site-page/$wso_page; }
+    # Many at once when a page opens, and small.
+    location ~ "^/p/([0-9a-f]{32}-[sl])\.webp$" { set $wso_page $1; limit_req zone=wso_picture burst=400 nodelay; include /etc/nginx/snippets/wso-proxy.conf; proxy_pass $wso_api/api/v1/site-page/p/$wso_page; }
     location = /sitemap.xml { set $wso_page sitemap.xml; include /etc/nginx/snippets/wso-proxy.conf; proxy_pass $wso_api/api/v1/site-page/$wso_page; }
     location / { set $wso_page none; include /etc/nginx/snippets/wso-proxy.conf; proxy_pass $wso_api/api/v1/site-page/$wso_page; }
 }

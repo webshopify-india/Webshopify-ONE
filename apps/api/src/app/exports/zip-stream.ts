@@ -3,8 +3,8 @@ import { crc32, createDeflateRaw } from 'node:zlib';
 
 export interface ZipEntry {
   name: string;
-  /** Its text, a piece at a time, asked for only when the pieces before it have gone out. */
-  text: () => AsyncIterable<string> | Iterable<string>;
+  /** Its text, or its bytes where it is no text, a piece at a time, asked for only when the pieces before it have gone out. */
+  text: () => AsyncIterable<string | Buffer> | Iterable<string | Buffer>;
 }
 
 /** Beyond this a zip needs a longer form of its fields, which this one does not write. */
@@ -29,7 +29,7 @@ export async function* zipped(entries: AsyncIterable<ZipEntry> | Iterable<ZipEnt
     let sum = 0, raw = 0, packed = 0;
     const plain = async function* () {
       for await (const piece of entry.text()) {
-        const bytes = Buffer.from(piece, 'utf8');
+        const bytes = typeof piece === 'string' ? Buffer.from(piece, 'utf8') : piece;
         sum = crc32(bytes, sum);
         raw += bytes.length;
         yield bytes;

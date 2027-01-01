@@ -1,8 +1,9 @@
-import { Body, Controller, Get, HttpCode, Module, Param, Post, Put, Query, Req, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Module, Param, Post, Put, Query, Req, Res } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { Public } from '../auth/public.decorator';
 import { AllowWhenReadOnly } from '../subscriptions/allow-read-only.decorator';
 import { requireTenant } from '../tenant/tenant-context';
+import { Pictures } from './pictures';
 import { PAGE_POLICY } from './site-page';
 import { SitesService } from './sites.service';
 
@@ -38,6 +39,27 @@ export class SiteController {
     return this.sites.show(requireTenant(), body ?? {});
   }
 
+  /** The body is the picture itself. */
+  @Put('picture')
+  setPicture(@Body() file: unknown) {
+    return this.sites.setPicture(requireTenant(), null, file);
+  }
+
+  @Delete('picture')
+  dropPicture() {
+    return this.sites.dropPicture(requireTenant(), null);
+  }
+
+  @Put('items/:id/picture')
+  setItemPicture(@Param('id') id: string, @Body() file: unknown) {
+    return this.sites.setPicture(requireTenant(), id, file);
+  }
+
+  @Delete('items/:id/picture')
+  dropItemPicture(@Param('id') id: string) {
+    return this.sites.dropPicture(requireTenant(), id);
+  }
+
   @Post('publish')
   @HttpCode(200)
   publish() {
@@ -58,6 +80,20 @@ export class SiteController {
 export class SitePageController {
   constructor(private readonly sites: SitesService) {}
 
+  /** Kept by browsers for a day: the name belongs to one picture for ever, and one taken down should be gone before long. */
+  @Public()
+  @AllowWhenReadOnly()
+  @Get('p/:name')
+  async picture(@Param('name') name: string, @Req() request: FastifyRequest, @Res() reply: FastifyReply): Promise<void> {
+    const file = await this.sites.visitPicture(request.headers.host, name);
+    void reply
+      .status(file ? 200 : 404)
+      .header('content-type', file ? 'image/webp' : 'text/plain; charset=utf-8')
+      .header('x-content-type-options', 'nosniff')
+      .header('cache-control', file ? 'public, max-age=86400, immutable' : 'no-store')
+      .send(file ?? 'Not found');
+  }
+
   @Public()
   @AllowWhenReadOnly()
   @Get(':page')
@@ -75,5 +111,5 @@ export class SitePageController {
   }
 }
 
-@Module({ controllers: [SiteController, SitePageController], providers: [SitesService] })
+@Module({ controllers: [SiteController, SitePageController], providers: [SitesService, Pictures] })
 export class SitesModule {}

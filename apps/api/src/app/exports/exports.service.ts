@@ -113,6 +113,8 @@ export class ExportsService {
     yield* this.table(client, 'tax.tax_rate', await this.columns(client, 'tax.tax_rate', []), 'EXISTS (SELECT 1 FROM tax.tax_class c WHERE c.id = t.tax_class_id AND (c.org_id = $1 OR c.org_id IS NULL))', orgId, count, []);
     const files: Array<{ table: string; rows: number }> = [];
     for (const table of EXPORTED) yield* this.table(client, table.name, await this.columns(client, table.name, table.omit ?? []), whose(table), orgId, count, files);
+    const { rows: pictures } = await client.query<Row>('SELECT id FROM sites.picture WHERE org_id = $1 ORDER BY id', [orgId]);
+    for (const { id } of pictures) yield { name: `pictures/${id}.webp`, text: async function* () { yield (await client.query<{ file: Buffer }>('SELECT coalesce(large, small) AS file FROM sites.picture WHERE org_id = $1 AND id = $2', [orgId, id])).rows[0].file; } };
     yield { name: 'manifest.json', text: () => [`${JSON.stringify({ made, organisation: orgId, complete: true, tables: files }, null, 1)}\n`] };
   }
 
@@ -183,6 +185,7 @@ All data of your shop, as it was at ${made}.
 csv/   One file for each table, for Excel or LibreOffice. Text that begins with = + - or @ has a ' before it, so that a
        spreadsheet does not take it for a formula. An empty cell is "not given"; "" is an empty text.
 json/  The same tables, exactly as they are, for another program.
+pictures/  The pictures of your website; sites.picture says which item each belongs to.
 manifest.json  How many rows each table has. If it is missing, the download broke off.
 
 Amounts are rupees, times are given with their zone. An "id" in one table is the "..._id" in another: sales.bill_line
@@ -194,6 +197,7 @@ These files hold names and phone numbers of customers. Keep them safe, and delet
 
 csv/   ஒவ்வோர் அட்டவணைக்கும் ஒரு கோப்பு; Excel அல்லது LibreOffice-ல் திறக்கலாம்.
 json/  அதே அட்டவணைகள், வேறு மென்பொருளுக்கு.
+pictures/  உங்கள் இணையதளத்தின் படங்கள்; எது எந்தப் பொருளுக்கு என்று sites.picture சொல்லும்.
 manifest.json  ஒவ்வொன்றிலும் எத்தனை வரிகள் என்று இருக்கும். இது இல்லையென்றால் பதிவிறக்கம் பாதியில் நின்றுவிட்டது.
 
 பாதுகாப்புக்காக PIN, உள்நுழைவுக் குறியீடுகள், கவுண்டர் ரகசியங்கள் இதில் இல்லை.
