@@ -318,6 +318,15 @@ if (flag('sign-in')) {
       check('what the shop wrote stays words, under a policy that lets nothing run', ta.text.includes('1 &#60;b&#62;Main') && !ta.text.includes('<b>Main') && header(ta, 'content-security-policy').includes("default-src 'none'") && !header(ta, 'content-security-policy').includes('unsafe'), header(ta, 'content-security-policy'));
       check('it is kept for a minute and sets no cookie', header(ta, 'cache-control') === 'public, max-age=60' && !ta.headers['set-cookie'], `${header(ta, 'cache-control')}`);
       check('robots.txt and the sitemap are its own, and the application is not there', robotsFile.status === 200 && map.status === 200 && map.text.includes(slug) && app.status === 404, `${robotsFile.status} ${map.status} ${app.status}`);
+      // An item with a picture: sent to the engine with the session the API gave, and read on a page of its own (ADR-054).
+      const item = json(await request('/api/v1/catalogue/products', { ...shop, method: 'POST', body: { name: 'Tile item', selling_price: 10, tax_class: 'NIL' } }));
+      await request('/api/v1/site/items', { ...shop, method: 'PUT', body: { shown: true, all: true } });
+      const unknown = await request(`/api/v1/site/gallery/${item?.id}`);
+      check('the engine asks the API who somebody is, and refuses a stranger', unknown.status === 401, `${unknown.status} ${unknown.text.slice(0, 120)}`);
+      const laid = await fetch(new URL(`/api/v1/site/gallery/${item?.id}`, base), { method: 'POST', headers: { cookie: session, 'content-type': 'image/png' }, body: pixel });
+      const key = (await laid.json().catch(() => null))?.pictures?.[0]?.key;
+      const own = await request(`/ta/item/${key}`, host);
+      check('a picture of an item is kept by the engine, and the item has a page of its own', laid.status === 200 && own.status === 200 && own.text.includes(`/p/${key}-l.webp`) && own.text.includes('Tile item'), `${laid.status} ${key} ${own.status}`);
       // A visitor reports it: the form and the answer come from the engine (ADR-052, ADR-053).
       const form = await request('/ta/report', host);
       check('a visitor can report the website, on a page under a policy that lets nothing run', form.status === 200 && /<form method="post" action="\/ta\/report">/.test(form.text) && header(form, 'content-security-policy').includes("default-src 'none'"), `${form.status}`);

@@ -4,6 +4,13 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2027-01-01 — Several pictures for an item (WSO-078)
+
+- **Up to five pictures, in an order**, and a page for each item that has one. The second feature in Rust.
+- **The engine asks the API who is signed in**, so that the rules of signing in stand once (ADR-054).
+- **The owner asked to spare the server.** A release now waits until nobody else builds there, images are built one after the other, Rust takes two processors, and the large checks run on GitHub.
+- Migration 0034. Pull request #94 was merged and released on the owner's word (`89c1f76`).
+
 ## 2027-01-01 — A visitor can report a website (WSO-077)
 
 - **The first feature in Rust**: a small service, `apps/engine`, beside the API in the same tile. 1.3 MB of memory.

@@ -42,11 +42,12 @@ main{max-width:640px;margin:0 auto;padding:24px 20px 56px}a{color:#0b5f58}h1{fon
 fieldset{border:0;margin:24px 0;padding:0}legend,.l{display:block;font-weight:600;margin-bottom:6px;padding:0}.r{display:flex;gap:12px;align-items:flex-start;padding:10px 0;min-height:44px}.r input{width:20px;height:20px;margin:4px 0 0;flex:0 0 auto}
 textarea,.t{display:block;width:100%;font:inherit;padding:10px 12px;border:1px solid #6b7a77;border-radius:8px;background:#fff;color:inherit}.f{margin:20px 0}.h{color:#52605d;font-size:15px;margin:4px 0 0}
 button{font:inherit;font-weight:600;min-height:48px;padding:8px 24px;border:0;border-radius:8px;background:#0b5f58;color:#fff}:focus-visible{outline:3px solid #0b5f58;outline-offset:3px}
-.e{border-left:4px solid #b3261e;background:#fdf1f0;padding:12px 16px}.x{position:absolute;left:-9999px}"#;
+.e{border-left:4px solid #b3261e;background:#fdf1f0;padding:12px 16px}.x{position:absolute;left:-9999px}
+.pics{display:grid;gap:12px;margin:20px 0}.pics img{display:block;width:100%;height:auto;border-radius:10px;background:#f6f9f8}.p{font-size:22px;font-weight:600;margin:4px 0 0}.b{display:inline-flex;align-items:center;min-height:48px;padding:8px 20px;border-radius:8px;background:#0b5f58;color:#fff;font-weight:600;text-decoration:none}"#;
 
 /// The form goes back to where it came from, one style is let through by its content, and nothing else happens.
 pub static POLICY: LazyLock<String> = LazyLock::new(|| {
-    format!("default-src 'none'; style-src 'sha256-{}'; img-src data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'", BASE64_STANDARD.encode(Sha256::digest(STYLE)))
+    format!("default-src 'none'; style-src 'sha256-{}'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'", BASE64_STANDARD.encode(Sha256::digest(STYLE)))
 });
 
 fn shell(lang: Lang, title: &str, body: &str) -> String {
@@ -109,6 +110,67 @@ pub fn form(site: &Site, lang: Lang, filled: &Filled) -> String {
         send = say("புகாரை அனுப்பு", "Send the report"),
     );
     shell(lang, title, &body)
+}
+
+/// What the API says of an item (`SiteItemPage` in the contracts).
+#[derive(serde::Deserialize)]
+pub struct Item {
+    lang: String,
+    shop: String,
+    name: String,
+    price: Option<String>,
+    mrp: Option<String>,
+    taxes: Option<String>,
+    ask: Option<Ask>,
+    back: String,
+    pictures: Vec<Picture>,
+}
+
+#[derive(serde::Deserialize)]
+struct Ask {
+    href: String,
+    label: String,
+}
+
+#[derive(serde::Deserialize)]
+struct Picture {
+    small: String,
+    large: Option<String>,
+    width: u32,
+    height: u32,
+}
+
+pub fn item(i: &Item) -> String {
+    let lang = Lang::of(&i.lang).unwrap_or(Lang::En);
+    let pictures: String = i
+        .pictures
+        .iter()
+        .enumerate()
+        .map(|(n, p)| {
+            let small = escaped(&p.small);
+            let set = p.large.as_ref().map_or(String::new(), |l| format!(" srcset=\"{small} 320w, {} 1280w\" sizes=\"(min-width: 640px) 600px, 100vw\"", escaped(l)));
+            // The first is what one came for; the others wait until they are near.
+            let when = if n == 0 { "fetchpriority=\"high\"" } else { "loading=\"lazy\"" };
+            format!("<img src=\"{small}\"{set} alt=\"{} {}\" width=\"{}\" height=\"{}\" {when}>\n", escaped(&i.name), n + 1, p.width, p.height)
+        })
+        .collect();
+    let line = |class: &str, text: &Option<String>| text.as_ref().map_or(String::new(), |t| format!("<p class=\"{class}\">{}</p>\n", escaped(t)));
+    let ask = i.ask.as_ref().map_or(String::new(), |a| format!("<p><a class=\"b\" href=\"{}\" rel=\"noopener\">{}</a></p>\n", escaped(&a.href), escaped(&a.label)));
+    shell(
+        lang,
+        &format!("{} – {}", i.name, i.shop),
+        &format!(
+            "<p><a href=\"{}\">← {}</a></p>\n<h1>{}</h1>\n{}{}{}<div class=\"pics\">\n{pictures}</div>\n{ask}<p class=\"h\"><a href=\"/{}/report\" rel=\"nofollow\">{}</a></p>",
+            escaped(&i.back),
+            escaped(&i.shop),
+            escaped(&i.name),
+            line("p", &i.price),
+            line("h", &i.mrp),
+            line("h", &i.taxes),
+            lang.code(),
+            lang.say("இந்த இணையதளத்தைப் பற்றிப் புகார்", "Report this website"),
+        ),
+    )
 }
 
 pub fn sent(lang: Lang) -> String {

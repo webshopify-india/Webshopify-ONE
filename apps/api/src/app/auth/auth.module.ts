@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
+import { MayController } from './may.controller';
 import { AuthController } from './auth.controller';
 import { AuthGuard } from './auth.guard';
 import { AuthService } from './auth.service';
@@ -9,7 +10,7 @@ import { PermissionsService } from './permissions.service';
 
 @Global()
 @Module({
-  controllers: [AuthController],
+  controllers: [AuthController, MayController],
   providers: [
     {
       provide: OTP_SENDER,

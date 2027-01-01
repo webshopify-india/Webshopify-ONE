@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Module, Param, Post, Put, Query, Req, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Module, NotFoundException, Param, Post, Put, Query, Req, Res } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { Public } from '../auth/public.decorator';
 import { AllowWhenReadOnly } from '../subscriptions/allow-read-only.decorator';
@@ -42,22 +42,12 @@ export class SiteController {
   /** The body is the picture itself. */
   @Put('picture')
   setPicture(@Body() file: unknown) {
-    return this.sites.setPicture(requireTenant(), null, file);
+    return this.sites.setPicture(requireTenant(), file);
   }
 
   @Delete('picture')
   dropPicture() {
-    return this.sites.dropPicture(requireTenant(), null);
-  }
-
-  @Put('items/:id/picture')
-  setItemPicture(@Param('id') id: string, @Body() file: unknown) {
-    return this.sites.setPicture(requireTenant(), id, file);
-  }
-
-  @Delete('items/:id/picture')
-  dropItemPicture(@Param('id') id: string) {
-    return this.sites.dropPicture(requireTenant(), id);
+    return this.sites.dropPicture(requireTenant());
   }
 
   @Post('publish')
@@ -79,6 +69,16 @@ export class SiteController {
 @Controller('site-page')
 export class SitePageController {
   constructor(private readonly sites: SitesService) {}
+
+  /** What the engine writes on an item's own page (ADR-054). The gateway leads nobody here. */
+  @Public()
+  @AllowWhenReadOnly()
+  @Get('item/:lang/:key')
+  async item(@Param('lang') lang: string, @Param('key') key: string, @Req() request: FastifyRequest) {
+    const found = await this.sites.visitItem(request.headers.host, key, lang);
+    if (!found) throw new NotFoundException('Not found');
+    return found;
+  }
 
   /** Kept by browsers for a day: the name belongs to one picture for ever, and one taken down should be gone before long. */
   @Public()

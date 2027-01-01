@@ -1,7 +1,7 @@
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { keptOffSite } from '@webshopify-one/catalogue';
-import { SITE_ITEMS_MAX, SITE_PICTURES_MAX, accountAccess, type SiteCounts, type SiteDetails, type SiteItem, type SiteView } from '@webshopify-one/contracts';
+import { SITE_ITEMS_MAX, accountAccess, type SiteCounts, type SiteDetails, type SiteItem, type SiteItemPage, type SiteView } from '@webshopify-one/contracts';
 import { withTenant, withoutTenant, type DbHandle, type TenantContext, type Tx } from '@webshopify-one/core';
 import { sql } from 'drizzle-orm';
 import { randomBytes } from 'node:crypto';
@@ -10,7 +10,7 @@ import { DB } from '../db/db.module';
 import { AuditService } from '../platform/audit.service';
 import { Pictures } from './pictures';
 import { parseDetails, parseSlug, slugFrom, slugOfHost, zoneOf } from './site-input';
-import { missingPage, robots, sitePage, sitemap, type PageInput, type PageItem, type SiteLang } from './site-page';
+import { itemPage, missingPage, robots, sitePage, sitemap, type PageInput, type PageItem, type SiteLang } from './site-page';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MANAGE = 'sites.site.manage';
@@ -92,7 +92,7 @@ export class SitesService {
     return withTenant(this.handle.db, ctx, async (tx) => {
       const { rows } = await tx.execute<Row>(sql`
         SELECT p.id, p.name, p.name_ta, p.hsn_code, p.online_visible, (SELECT min(v.selling_price) FROM catalogue.variant v WHERE v.org_id = p.org_id AND v.product_id = p.id AND v.deleted_at IS NULL) AS price, c.tiny
-        FROM catalogue.product p LEFT JOIN sites.picture c ON c.org_id = p.org_id AND c.product_id = p.id WHERE p.org_id = ${ctx.orgId} AND p.deleted_at IS NULL AND (p.name ILIKE ${like} OR p.name_ta ILIKE ${like}) ORDER BY p.name, p.id LIMIT 200`);
+        FROM catalogue.product p LEFT JOIN sites.picture c ON c.org_id = p.org_id AND c.product_id = p.id AND c.position = 0 WHERE p.org_id = ${ctx.orgId} AND p.deleted_at IS NULL AND (p.name ILIKE ${like} OR p.name_ta ILIKE ${like}) ORDER BY p.name, p.id LIMIT 200`);
       return { ...(await this.counts(tx, ctx.orgId)), items: rows.map((r) => ({ id: r['id'] as string, name: r['name'] as string, nameTa: r['name_ta'] as string | null, price: Number(r['price']), shown: (r['online_visible'] as boolean) && !kept(r), keptOff: kept(r), picture: carried(r['tiny']) })) };
     });
   }
@@ -115,31 +115,25 @@ export class SitesService {
     });
   }
 
-  /** The shop's own picture, or that of an item: seen at once, as items are. */
-  async setPicture(ctx: TenantContext, productId: string | null, file: unknown): Promise<{ picture: string }> {
+  /** The shop's own picture, seen at once as items are. Those of items are the engine's (ADR-054). */
+  async setPicture(ctx: TenantContext, file: unknown): Promise<{ picture: string }> {
     await this.permissions.require(ctx, MANAGE);
-    await withTenant(this.handle.db, ctx, (tx) => this.pictured(tx, ctx.orgId, productId));
     // Made outside a transaction: it takes a moment, and may wait for others.
-    const [tiny, small, large] = await this.pictures.make(file, productId ? ['96x96', '320'] : ['96x96', '640', '1280']);
-    const whole = large ?? small;
+    const [tiny, small, large] = await this.pictures.make(file, ['96x96', '640', '1280']);
     return withTenant(this.handle.db, ctx, async (tx) => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pictures:${ctx.orgId}`}, 0))`);
-      await this.pictured(tx, ctx.orgId, productId);
-      const { rowCount: replaced } = await tx.execute(sql`DELETE FROM sites.picture WHERE org_id = ${ctx.orgId} AND product_id IS NOT DISTINCT FROM ${productId}::uuid`);
-      const { rows: [n] } = await tx.execute<Row>(sql`SELECT count(*)::int AS n FROM sites.picture WHERE org_id = ${ctx.orgId} AND product_id IS NOT NULL`);
-      if (productId && (n['n'] as number) >= SITE_PICTURES_MAX) throw new ConflictException({ message: `At most ${SITE_PICTURES_MAX} items with a picture`, code: 'SITE_PICTURES_FULL' });
-      await tx.execute(sql`INSERT INTO sites.picture (org_id, product_id, key, width, height, tiny, small, large, created_by) VALUES (${ctx.orgId}, ${productId}, ${randomBytes(16).toString('hex')}, ${whole.width}, ${whole.height}, ${tiny.file}, ${small.file}, ${large?.file ?? null}, ${ctx.userId ?? null})`);
-      await this.audit.record(tx, ctx, { entity: 'site', entityId: productId ?? ctx.orgId, action: replaced ? 'picture_replaced' : 'picture_added' });
-      return { picture: carried(productId ? tiny.file : small.file) as string };
+      const { rowCount: replaced } = await tx.execute(sql`DELETE FROM sites.picture WHERE org_id = ${ctx.orgId} AND product_id IS NULL`);
+      await tx.execute(sql`INSERT INTO sites.picture (org_id, key, width, height, tiny, small, large, created_by) VALUES (${ctx.orgId}, ${randomBytes(16).toString('hex')}, ${large.width}, ${large.height}, ${tiny.file}, ${small.file}, ${large.file}, ${ctx.userId ?? null})`);
+      await this.audit.record(tx, ctx, { entity: 'site', entityId: ctx.orgId, action: replaced ? 'picture_replaced' : 'picture_added' });
+      return { picture: carried(small.file) as string };
     });
   }
 
-  async dropPicture(ctx: TenantContext, productId: string | null): Promise<{ picture: null }> {
+  async dropPicture(ctx: TenantContext): Promise<{ picture: null }> {
     await this.permissions.require(ctx, MANAGE);
-    if (productId && !UUID.test(productId)) throw new BadRequestException('id must be a UUID');
     return withTenant(this.handle.db, ctx, async (tx) => {
-      const { rowCount } = await tx.execute(sql`DELETE FROM sites.picture WHERE org_id = ${ctx.orgId} AND product_id IS NOT DISTINCT FROM ${productId}::uuid`);
-      if (rowCount) await this.audit.record(tx, ctx, { entity: 'site', entityId: productId ?? ctx.orgId, action: 'picture_removed' });
+      const { rowCount } = await tx.execute(sql`DELETE FROM sites.picture WHERE org_id = ${ctx.orgId} AND product_id IS NULL`);
+      if (rowCount) await this.audit.record(tx, ctx, { entity: 'site', entityId: ctx.orgId, action: 'picture_removed' });
       return { picture: null };
     });
   }
@@ -206,6 +200,27 @@ export class SitesService {
         WHERE c.org_id = ${orgId} AND c.key = ${key}`);
       if (!r?.['file'] || (r['product_id'] !== null && (!r['visible'] || kept(r))) || !(await this.account(tx, orgId)).open) return null;
       return r['file'] as Buffer;
+    });
+  }
+
+  /** One item with all its pictures, named by any of them; null for whatever does not stand on the page. */
+  async visitItem(host: string | undefined, key: string, lang: string): Promise<SiteItemPage | null> {
+    const slug = slugOfHost(host, this.zone);
+    const orgId = slug && /^[0-9a-f]{32}$/.test(key) && (lang === 'ta' || lang === 'en') ? await this.shopAt(slug) : undefined;
+    if (!orgId) return null;
+    return withTenant(this.handle.db, { orgId }, async (tx) => {
+      const found = await this.kept(tx, orgId);
+      if (!found?.published || found.blocked || !(await this.account(tx, orgId)).open) return null;
+      const { rows } = await tx.execute<Row>(sql`
+        SELECT i.key, i.width, i.height, i.large IS NOT NULL AS large, p.name, p.name_ta, p.hsn_code, u.name AS unit, u.name_ta AS unit_ta, v.selling_price, v.mrp
+        FROM sites.picture this JOIN catalogue.product p ON p.org_id = this.org_id AND p.id = this.product_id AND p.online_visible AND p.deleted_at IS NULL
+        JOIN LATERAL (SELECT * FROM catalogue.variant v WHERE v.org_id = p.org_id AND v.product_id = p.id AND v.deleted_at IS NULL ORDER BY v.id LIMIT 1) v ON true
+        JOIN catalogue.unit u ON u.id = coalesce(v.unit_id, p.base_unit_id) JOIN sites.picture i ON i.org_id = p.org_id AND i.product_id = p.id
+        WHERE this.org_id = ${orgId} AND this.key = ${key} ORDER BY i.position`);
+      const [r] = rows;
+      if (!r || kept(r)) return null;
+      const pictures = rows.map((p) => ({ small: `/p/${p['key'] as string}-s.webp`, large: p['large'] ? `/p/${p['key'] as string}-l.webp` : null, width: p['width'] as number, height: p['height'] as number }));
+      return itemPage(found.published, { name: r['name'] as string, nameTa: r['name_ta'] as string | null, unit: r['unit'] as string, unitTa: r['unit_ta'] as string | null, price: Number(r['selling_price']), mrp: r['mrp'] === null ? null : Number(r['mrp']) }, lang as SiteLang, pictures);
     });
   }
 
@@ -288,7 +303,7 @@ export class SitesService {
       JOIN catalogue.variant v ON v.org_id = p.org_id AND v.product_id = p.id AND v.deleted_at IS NULL
       JOIN catalogue.unit u ON u.id = coalesce(v.unit_id, p.base_unit_id)
       LEFT JOIN catalogue.category c ON c.org_id = p.org_id AND c.id = p.category_id AND c.deleted_at IS NULL
-      LEFT JOIN sites.picture i ON i.org_id = p.org_id AND i.product_id = p.id
+      LEFT JOIN sites.picture i ON i.org_id = p.org_id AND i.product_id = p.id AND i.position = 0
       WHERE p.org_id = ${orgId} AND p.online_visible AND p.deleted_at IS NULL
       ORDER BY c.id IS NULL, c.sort, c.name, p.name, v.id`);
     // The preview is shut in and can fetch nothing: it carries its pictures, the first of them.
@@ -302,15 +317,6 @@ export class SitesService {
     if (!r) return null;
     const at = (size: 's' | 'l') => `/p/${r['key'] as string}-${size}.webp`;
     return { small: preview ? (carried(r['small']) as string) : at('s'), large: preview ? null : at('l'), width: r['width'] as number, height: r['height'] as number };
-  }
-
-  /** The item is this shop's, and may stand on a website at all. */
-  private async pictured(tx: Tx, orgId: string, productId: string | null): Promise<void> {
-    if (productId === null) return;
-    if (!UUID.test(productId)) throw new BadRequestException('id must be a UUID');
-    const { rows: [r] } = await tx.execute<Row>(sql`SELECT name, name_ta, hsn_code FROM catalogue.product WHERE org_id = ${orgId} AND id = ${productId} AND deleted_at IS NULL`);
-    if (!r) throw new NotFoundException({ message: 'Product not found', code: 'PRODUCT_NOT_FOUND' });
-    if (kept(r)) throw new ConflictException({ message: 'Goods of this kind may not stand on a website', code: 'SITE_ITEM_KEPT_OFF', reason: kept(r) });
   }
 
   /** A demo's site closes with the demo. A paid shop's stays up while its account is read-only: its customers are not made to pay for a late payment. */

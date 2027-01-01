@@ -1,5 +1,5 @@
 import { CSP_NONCE, ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, effect, inject, signal, viewChild } from '@angular/core';
-import { SITE_ITEMS_MAX, SITE_PICTURES_MAX, type SiteDetails, type SiteItem, type SiteView } from '@webshopify-one/contracts';
+import { SITE_ITEMS_MAX, SITE_ITEM_PICTURES_MAX, SITE_PICTURES_MAX, type SiteDetails, type SiteGallery, type SiteItem, type SiteView } from '@webshopify-one/contracts';
 import { formatInr } from '@webshopify-one/i18n';
 import { ApiError, ApiService } from '../../core/api.service';
 import { I18nService } from '../../core/i18n.service';
@@ -103,7 +103,7 @@ type TextField = 'name' | 'nameTa' | 'about' | 'aboutTa' | 'address' | 'addressT
           @if (v.picture) { <img class="photo" [src]="v.picture" [alt]="t('website.photo')" data-testid="site-photo" /> }
           <div class="ws-row">
             <button type="button" class="ws-btn ws-btn--secondary" [disabled]="busy()" (click)="ask(null)">{{ t(v.picture ? 'website.photoOther' : 'website.photoChoose') }}</button>
-            @if (v.picture) { <button type="button" class="ws-btn ws-btn--ghost" [disabled]="busy()" (click)="drop(null)">{{ t('website.photoDrop') }}</button> }
+            @if (v.picture) { <button type="button" class="ws-btn ws-btn--ghost" [disabled]="busy()" (click)="drop()">{{ t('website.photoDrop') }}</button> }
           </div>
           <input #file type="file" class="visually-hidden" tabindex="-1" aria-hidden="true" accept="image/*" data-testid="site-file" (change)="sent($event)" />
         </section>
@@ -124,10 +124,23 @@ type TextField = 'name' | 'nameTa' | 'about' | 'aboutTa' | 'address' | 'addressT
             @for (i of items(); track i.id) {
               <li><label class="tick"><input type="checkbox" [checked]="i.shown" [disabled]="i.keptOff !== null" [attr.aria-describedby]="i.keptOff ? 'w-off-' + i.id : null" (change)="show({ shown: $any($event.target).checked, ids: [i.id] })" /> <span>{{ nameOf(i) }}@if (i.keptOff) { <small class="ws-help" [id]="'w-off-' + i.id">{{ t('website.off.' + i.keptOff) }}</small> }</span></label><span class="num">{{ inr(i.price) }}</span>
                 @if (!i.keptOff) {
-                  <span class="pics">
-                    <button type="button" class="pic" [disabled]="busy()" (click)="ask(i)" [attr.aria-label]="t(i.picture ? 'website.photoOther' : 'website.photoChoose') + ': ' + nameOf(i)">@if (i.picture) { <img [src]="i.picture" alt="" width="40" height="40" /> } @else { {{ t('website.photoShort') }} }</button>
-                    @if (i.picture) { <button type="button" class="pic" [disabled]="busy()" (click)="drop(i)" [attr.aria-label]="t('website.photoDrop') + ': ' + nameOf(i)">✕</button> }
-                  </span>
+                  <button type="button" class="pic" [disabled]="busy()" (click)="openItem(i)" [attr.aria-expanded]="open() === i.id" [attr.aria-label]="t('website.pictures') + ': ' + nameOf(i)">@if (i.picture) { <img [src]="i.picture" alt="" width="40" height="40" /> } @else { {{ t('website.photoShort') }} }</button>
+                }
+                @if (open() === i.id) {
+                  <div class="gallery" role="group" [attr.aria-label]="t('website.pictures') + ': ' + nameOf(i)">
+                    @for (p of gallery(); track p.key; let n = $index) {
+                      <figure>
+                        <img [src]="p.picture" [alt]="t('website.pictureNo', { n: n + 1 })" width="96" height="96" />
+                        <figcaption>
+                          @if (n === 0) { <span class="ws-help">{{ t('website.pictureFirst') }}</span> }
+                          @else { <button type="button" class="pic" [disabled]="busy()" (click)="putFirst(i, p.key)" [attr.aria-label]="t('website.pictureMakeFirst') + ': ' + t('website.pictureNo', { n: n + 1 })">{{ t('website.pictureMakeFirst') }}</button> }
+                          <button type="button" class="pic" [disabled]="busy()" (click)="dropOne(i, p.key)" [attr.aria-label]="t('website.photoDrop') + ': ' + t('website.pictureNo', { n: n + 1 })">✕</button>
+                        </figcaption>
+                      </figure>
+                    }
+                    @if (gallery().length < picturesMax) { <button type="button" class="ws-btn ws-btn--secondary" [disabled]="busy()" (click)="ask(i)">{{ t('website.photoChoose') }}</button> }
+                    <span class="ws-help">{{ t('website.picturesHelp', { max: picturesMax }) }}</span>
+                  </div>
                 }</li>
             } @empty { <li>{{ t('website.noItems') }}</li> }
           </ul>
@@ -162,10 +175,14 @@ type TextField = 'name' | 'nameTa' | 'about' | 'aboutTa' | 'address' | 'addressT
     .tick { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 44px; min-width: 0; }
     .tick input { width: 20px; height: 20px; flex: 0 0 auto; }
     .items { list-style: none; margin: 0; padding: 0; max-height: 440px; overflow-y: auto; border-block: 1px solid var(--border); }
-    .items li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 44px; padding-right: var(--space-3); border-bottom: 1px solid var(--border); }
+    .items li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 44px; padding-right: var(--space-3); border-bottom: 1px solid var(--border); }
     .photo { display: block; justify-self: start; align-self: flex-start; max-width: 100%; max-height: 260px; width: auto; height: auto; border-radius: var(--radius-md); }
-    .items .tick { flex: 1 1 auto; }
-    .pics { display: flex; justify-content: flex-start; gap: var(--space-1); flex: 0 0 100px; }
+    .items .tick { flex: 1 1 200px; }
+    .items .pic { flex: 0 0 64px; }
+    .gallery .pic { flex: 0 1 auto; }
+    .gallery { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: 0 0 var(--space-3) var(--space-6); }
+    .gallery figure { margin: 0; }
+    .gallery figcaption { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
     .pic { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; height: 44px; padding: 0 var(--space-2); font: inherit; font-size: 14px; color: var(--brand-700); background: none; border: 1px solid transparent; border-radius: var(--radius-md); cursor: pointer; }
     .pic:hover { border-color: var(--border); }
     .pic img { display: block; border-radius: 4px; }
@@ -185,6 +202,10 @@ export class WebsitePage implements OnInit {
 
   protected readonly max = SITE_ITEMS_MAX;
   protected readonly photosMax = SITE_PICTURES_MAX;
+  protected readonly picturesMax = SITE_ITEM_PICTURES_MAX;
+  /** The item whose pictures are laid out. */
+  protected readonly open = signal<string | null>(null);
+  protected readonly gallery = signal<SiteGallery['pictures']>([]);
   protected nameOf = (i: SiteItem): string => (this.i18n.lang() === 'ta' ? i.nameTa || i.name : i.name);
   protected readonly names = [
     { field: 'nameTa', label: 'website.nameTa', lang: 'ta', max: 80, lines: false },
@@ -299,20 +320,47 @@ export class WebsitePage implements OnInit {
     void this.run(async () => {
       const small = await smaller(file);
       if (!small) return this.notice.set({ text: this.t('website.error.PICTURE_UNKNOWN'), error: true });
-      const { picture } = await this.api.put<{ picture: string }>(this.pictureOf(item), small);
-      await this.pictured(item, picture);
+      if (item) return this.laidOut(item, await this.api.post<SiteGallery>(this.of(item), small));
+      await this.pictured((await this.api.put<{ picture: string }>('/site/picture', small)).picture);
     });
   }
 
-  protected drop(item: SiteItem | null): void {
-    void this.run(async () => this.pictured(item, (await this.api.delete<{ picture: null }>(this.pictureOf(item))).picture));
+  /** The shop's own picture. */
+  protected drop(): void {
+    void this.run(async () => this.pictured((await this.api.delete<{ picture: null }>('/site/picture')).picture));
   }
 
-  private pictureOf = (item: SiteItem | null): string => (item ? `/site/items/${item.id}/picture` : '/site/picture');
+  private async pictured(picture: string | null): Promise<void> {
+    this.view.update((v) => (v ? { ...v, picture } : v));
+    await this.draw();
+  }
 
-  private async pictured(item: SiteItem | null, picture: string | null): Promise<void> {
-    if (item) this.items.update((all) => all.map((i) => (i.id === item.id ? { ...i, picture } : i)));
-    else this.view.update((v) => (v ? { ...v, picture } : v));
+  // ---- the pictures of an item, which the engine keeps (ADR-054)
+
+  private of = (item: SiteItem): string => `/site/gallery/${item.id}`;
+
+  protected openItem(item: SiteItem): void {
+    if (this.open() === item.id) return this.open.set(null);
+    this.gallery.set([]);
+    this.open.set(item.id);
+    if (!item.picture) return;
+    void this.run(async () => {
+      const { pictures } = await this.api.get<SiteGallery>(this.of(item));
+      if (this.open() === item.id) this.gallery.set(pictures);
+    });
+  }
+
+  protected putFirst(item: SiteItem, key: string): void {
+    void this.run(async () => this.laidOut(item, await this.api.post<SiteGallery>(`${this.of(item)}/${key}/first`)));
+  }
+
+  protected dropOne(item: SiteItem, key: string): void {
+    void this.run(async () => this.laidOut(item, await this.api.delete<SiteGallery>(`${this.of(item)}/${key}`)));
+  }
+
+  private async laidOut(item: SiteItem, { pictures }: SiteGallery): Promise<void> {
+    if (this.open() === item.id) this.gallery.set(pictures);
+    this.items.update((all) => all.map((i) => (i.id === item.id ? { ...i, picture: pictures[0]?.picture ?? null } : i)));
     await this.draw();
   }
 

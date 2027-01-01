@@ -38,6 +38,15 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
+      // The server side of new features (ADR-052); apps/admin-web/proxy.conf.json leads to it.
+      command: 'dist/apps/engine/engine',
+      url: 'http://127.0.0.1:3090/health',
+      reuseExistingServer: true,
+      cwd: workspaceRoot,
+      env: { PORT: '3090', SITES_ZONE: 'sites.test', API_URL: `http://127.0.0.1:${apiPort}` },
+      timeout: 60_000,
+    },
+    {
       command: 'pnpm exec nx run admin-web:serve',
       env: { PORT: '4200' }, // Angular's dev server honours PORT from the environment
       url: getReadyUrl('http://localhost:4200'),

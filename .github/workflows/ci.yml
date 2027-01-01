@@ -108,7 +108,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
-          path: dist/.playwright/apps/admin-web-e2e/
+          # With what stood on the page when a scenario failed, of the web application and of the counter.
+          path: |
+            dist/.playwright/apps/admin-web-e2e/
+            dist/.playwright/apps/pos-desktop/
           retention-days: 7
 
   tile:

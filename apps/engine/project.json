@@ -23,6 +23,14 @@
       }
     },
     "test": {
+      "dependsOn": [
+        {
+          "projects": [
+            "pictures"
+          ],
+          "target": "build"
+        }
+      ],
       "executor": "nx:run-commands",
       "cache": false,
       "inputs": [

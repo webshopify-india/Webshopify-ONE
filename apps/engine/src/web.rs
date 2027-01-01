@@ -1,12 +1,12 @@
 //! What is asked from outside, through the gateway.
 
 use crate::page::{self, Filled, Lang, POLICY, REASONS, Wrong};
-use crate::{Failed, db, text};
+use crate::{Failed, api, db, gallery, pictures, text};
 use axum::extract::{DefaultBodyLimit, Form, Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use deadpool_postgres::Pool;
 use serde::Deserialize;
@@ -14,8 +14,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[derive(Clone)]
 pub struct Parts {
-    pool: Pool,
-    zone: Option<String>,
+    pub pool: Pool,
+    pub zone: Option<String>,
+    pub api: api::Api,
+    pub pictures: pictures::Pictures,
 }
 
 /// One line of JSON, like the API's. Never what somebody wrote.
@@ -26,17 +28,21 @@ pub fn log(mut line: serde_json::Value) {
     println!("{line}");
 }
 
-pub fn router(pool: Pool, zone: Option<String>) -> Router {
+pub fn router(parts: Parts) -> Router {
     Router::new()
         .route("/health", get(|| async { Json(serde_json::json!({ "status": "ok", "service": "engine", "version": std::env::var("APP_VERSION").unwrap_or_else(|_| "dev".into()) })) }))
         .route("/health/ready", get(ready))
         .route("/{lang}/report", get(show).post(take))
         .route("/{lang}/report/sent", get(thanks))
+        .route("/{lang}/item/{key}", get(item))
+        .route("/api/v1/site/gallery/{product}", get(gallery::look).post(gallery::add).layer(DefaultBodyLimit::max(2 * 1024 * 1024)))
+        .route("/api/v1/site/gallery/{product}/{key}", axum::routing::delete(gallery::drop_one))
+        .route("/api/v1/site/gallery/{product}/{key}/first", post(gallery::first))
         .fallback(|| async { html(StatusCode::NOT_FOUND, page::missing()) })
         // A thousand letters of Tamil take nine bytes each in a form.
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn(each))
-        .with_state(Parts { pool, zone })
+        .with_state(parts)
 }
 
 /// Around every answer: a limit in time, the headers that hold for all, and a line in the log.
@@ -54,7 +60,7 @@ async fn each(request: Request, next: Next) -> Response {
     headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("strict-origin-when-cross-origin"));
     headers.insert(header::STRICT_TRANSPORT_SECURITY, HeaderValue::from_static("max-age=31536000"));
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.entry(header::CACHE_CONTROL).or_insert(HeaderValue::from_static("no-store"));
     if !path.starts_with("/health") || status >= 500 {
         log(serde_json::json!({ "requestId": id, "method": method.as_str(), "path": path, "status": status, "ms": began.elapsed().as_millis() as u64 }));
     }
@@ -67,7 +73,7 @@ fn html(status: StatusCode, body: String) -> Response {
 }
 
 fn away(why: Failed) -> Response {
-    log(serde_json::json!({ "level": "error", "message": "the database could not be asked", "why": why.to_string() }));
+    log(serde_json::json!({ "level": "error", "message": "something behind this service did not answer", "why": why.to_string() }));
     html(StatusCode::SERVICE_UNAVAILABLE, page::away())
 }
 
@@ -88,6 +94,23 @@ async fn shop(parts: &Parts, lang: &str, headers: &HeaderMap) -> Result<Option<(
     let (Some(lang), Some(slug)) = (Lang::of(lang), text::slug_of_host(host, parts.zone.as_deref())) else { return Ok(None) };
     let mut client = parts.pool.get().await?;
     Ok(db::site(&mut client, &slug).await?.map(|site| (lang, slug, site)))
+}
+
+/// An item on a page of its own, with all its pictures, in the words the API gives for it.
+async fn item(State(parts): State<Parts>, Path((lang, key)): Path<(String, String)>, headers: HeaderMap) -> Response {
+    let sane = Lang::of(&lang).is_some() && key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit());
+    let host = headers.get(header::HOST).filter(|_| sane);
+    let Some(host) = host else { return html(StatusCode::NOT_FOUND, page::missing()) };
+    match parts.api.item(host, &lang, &key).await {
+        Ok(Some(item)) => {
+            let mut answer = html(StatusCode::OK, page::item(&item));
+            // As long as the list itself (ADR-049).
+            answer.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=60"));
+            answer
+        }
+        Ok(None) => html(StatusCode::NOT_FOUND, page::missing()),
+        Err(why) => away(why),
+    }
 }
 
 async fn show(State(parts): State<Parts>, Path(lang): Path<String>, headers: HeaderMap) -> Response {
@@ -154,6 +177,7 @@ mod tests {
     use super::*;
     use crate::operator;
     use axum::body::Body;
+    use base64::{Engine, prelude::BASE64_STANDARD};
     use http_body_util::BodyExt;
     use tokio_postgres::{Client, NoTls};
     use tower::ServiceExt;
@@ -189,8 +213,120 @@ mod tests {
         db.execute("DELETE FROM core.organisation WHERE id = $1::text::uuid", &[&shop.org]).await.unwrap();
     }
 
+    fn parts(api: &str) -> Parts {
+        let program = std::env::var("PICTURES_BIN").unwrap_or_else(|_| format!("{}/../../dist/apps/pictures/pictures", env!("CARGO_MANIFEST_DIR")));
+        Parts { pool: db::pool(&std::env::var("DATABASE_URL").unwrap()).unwrap(), zone: Some("sites.test".into()), api: api::Api::new(api.into()), pictures: pictures::Pictures::new(program) }
+    }
+
     fn app() -> Router {
-        router(db::pool(&std::env::var("DATABASE_URL").unwrap()).unwrap(), Some("sites.test".into()))
+        router(parts("http://127.0.0.1:1"))
+    }
+
+    /// The API as far as the engine asks it: `x-org-id` names who somebody is, and a shop that has run out may only look.
+    async fn api_of(read_only: String) -> String {
+        async fn who(method: axum::http::Method, headers: HeaderMap, State(read_only): State<String>, axum::extract::RawQuery(q): axum::extract::RawQuery) -> Response {
+            let Some(org) = headers.get("x-org-id").and_then(|v| v.to_str().ok()) else { return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ "message": "Sign in required" }))).into_response() };
+            assert_eq!(q.as_deref(), Some("do=sites.site.manage"));
+            assert!(!headers.contains_key("content-type"), "only credentials are passed on");
+            if method == "POST" && org == read_only {
+                return (StatusCode::FORBIDDEN, Json(serde_json::json!({ "code": "ACCOUNT_READ_ONLY" }))).into_response();
+            }
+            Json(serde_json::json!({ "orgId": org, "userId": null })).into_response()
+        }
+        async fn item(headers: HeaderMap, Path((lang, key)): Path<(String, String)>) -> Response {
+            if headers["host"] != "murugan.sites.test" || key != "a".repeat(32) {
+                return StatusCode::NOT_FOUND.into_response();
+            }
+            Json(serde_json::json!({ "lang": lang, "shop": "Murugan", "name": "<Rice>", "price": "₹60 / Kilogram", "mrp": null, "taxes": null, "ask": { "href": "https://wa.me/919876543210?text=a%20b", "label": "Ask" }, "back": "/", "pictures": [
+                { "small": "/p/x-s.webp", "large": "/p/x-l.webp", "width": 1280, "height": 960 }, { "small": "/p/y-s.webp", "large": null, "width": 320, "height": 240 }] })).into_response()
+        }
+        let stand_in = Router::new().route("/api/v1/may", get(who).post(who)).route("/api/v1/site-page/item/{lang}/{key}", get(item)).with_state(read_only);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, stand_in).await.unwrap() });
+        at
+    }
+
+    async fn product(db: &Client, org: &str, name: &str) -> String {
+        db.query_one("INSERT INTO catalogue.product (org_id, name, tax_class_id, base_unit_id) VALUES ($1::text::uuid, $2, (SELECT id FROM tax.tax_class WHERE code = 'NIL' AND org_id IS NULL), (SELECT id FROM catalogue.unit WHERE code = 'KG' AND org_id IS NULL)) RETURNING id::text", &[&org, &name]).await.unwrap().get(0)
+    }
+
+    async fn send(app: &Router, method: &str, path: &str, org: Option<&str>, body: Vec<u8>) -> (u16, serde_json::Value) {
+        let mut request = Request::builder().method(method).uri(format!("/api/v1/site/gallery/{path}")).header("host", "one.webshopify.in").header("content-type", "image/png");
+        if let Some(org) = org {
+            request = request.header("x-org-id", org);
+        }
+        let answer = app.clone().oneshot(request.body(Body::from(body)).unwrap()).await.unwrap();
+        let (head, body) = answer.into_parts();
+        let body = body.collect().await.unwrap().to_bytes();
+        (head.status.as_u16(), serde_json::from_slice(&body).unwrap_or_default())
+    }
+
+    #[tokio::test]
+    async fn an_item_has_several_pictures_in_an_order() {
+        let Some(db) = owner().await else { return };
+        let (shop, other) = (made(&db, "Gallery One", true).await, made(&db, "Gallery Two", false).await);
+        let (rice, dal) = (product(&db, &shop.org, "Rice").await, product(&db, &shop.org, "Dal").await);
+        let app = router(parts(&api_of(other.org.clone()).await));
+        // One white pixel.
+        let pixel = BASE64_STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==").unwrap();
+        let me = Some(&*shop.org);
+        let keys = |v: &serde_json::Value| v["pictures"].as_array().unwrap().iter().map(|p| p["key"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+
+        // Who may not, hears it from the API; who asks for another shop's item, finds none.
+        assert_eq!(send(&app, "GET", &rice, None, vec![]).await.0, 401);
+        assert_eq!(send(&app, "POST", &rice, None, pixel.clone()).await.0, 401);
+        assert_eq!(send(&app, "POST", &rice, Some(&other.org), pixel.clone()).await.1["code"], "ACCOUNT_READ_ONLY");
+        assert_eq!(send(&app, "GET", &rice, Some(&other.org), vec![]).await.1["code"], "PRODUCT_NOT_FOUND");
+        assert_eq!(send(&app, "GET", "nothing", me, vec![]).await.0, 404);
+        assert_eq!(send(&app, "POST", &rice, me, b"<svg>".to_vec()).await.1["code"], "PICTURE_UNKNOWN");
+        assert_eq!(send(&app, "POST", &rice, me, vec![0; 2 * 1024 * 1024 + 1]).await.0, 413);
+        assert_eq!(send(&app, "GET", &rice, me, vec![]).await, (200, serde_json::json!({ "pictures": [] })));
+
+        // Six at once: five are kept, each in a place of its own.
+        let all = tokio::join!(send(&app, "POST", &rice, me, pixel.clone()), send(&app, "POST", &rice, me, pixel.clone()), send(&app, "POST", &rice, me, pixel.clone()), send(&app, "POST", &rice, me, pixel.clone()), send(&app, "POST", &rice, me, pixel.clone()), send(&app, "POST", &rice, me, pixel.clone()));
+        let mut said = [all.0.0, all.1.0, all.2.0, all.3.0, all.4.0, all.5.0];
+        said.sort_unstable();
+        assert_eq!(said, [200, 200, 200, 200, 200, 409]);
+        let (_, before) = send(&app, "GET", &rice, me, vec![]).await;
+        let k = keys(&before);
+        assert_eq!(k.len(), 5);
+        assert!(before["pictures"][0]["picture"].as_str().unwrap().starts_with("data:image/webp;base64,"));
+
+        // Put first, and taken away: the others keep their order and close the gap.
+        let (_, now) = send(&app, "POST", &format!("{rice}/{}/first", k[3]), me, vec![]).await;
+        assert_eq!(keys(&now), [&k[3], &k[0], &k[1], &k[2], &k[4]].map(String::clone));
+        let (_, now) = send(&app, "DELETE", &format!("{rice}/{}", k[0]), me, vec![]).await;
+        assert_eq!(keys(&now), [&k[3], &k[1], &k[2], &k[4]].map(String::clone));
+        let places: Vec<i16> = db.query("SELECT position FROM sites.picture WHERE product_id = $1::text::uuid ORDER BY 1", &[&rice]).await.unwrap().iter().map(|r| r.get(0)).collect();
+        assert_eq!(places, [0, 1, 2, 3]);
+        // By the name of another item, or of a picture that is gone, nothing happens.
+        assert_eq!(send(&app, "DELETE", &format!("{dal}/{}", k[1]), me, vec![]).await.0, 404);
+        assert_eq!(send(&app, "POST", &format!("{rice}/{}/first", k[0]), me, vec![]).await.0, 404);
+        assert_eq!(db.query_one("SELECT count(*) FROM core.audit_log WHERE org_id = $1::text::uuid", &[&shop.org]).await.unwrap().get::<_, i64>(0), 7);
+
+        db.execute("DELETE FROM sites.picture WHERE org_id = $1::text::uuid", &[&shop.org]).await.unwrap();
+        db.execute("DELETE FROM catalogue.product WHERE org_id = $1::text::uuid", &[&shop.org]).await.unwrap();
+        gone(&db, &shop).await;
+        gone(&db, &other).await;
+    }
+
+    #[tokio::test]
+    async fn an_item_has_a_page_of_its_own() {
+        if std::env::var("DATABASE_URL").is_err() {
+            return;
+        }
+        let app = router(parts(&api_of(String::new()).await));
+        let path = format!("/en/item/{}", "a".repeat(32));
+        let (status, headers, page) = ask(&app, "GET", "murugan.sites.test", &path, "").await;
+        assert_eq!((status, headers["cache-control"].to_str().unwrap()), (200, "public, max-age=60"));
+        assert!(page.contains("<h1>&#60;Rice&#62;</h1>") && page.contains("₹60 / Kilogram") && page.contains("https://wa.me/919876543210?text=a%20b") && !page.contains("<script"));
+        assert!(page.contains("srcset=\"/p/x-s.webp 320w, /p/x-l.webp 1280w\"") && page.contains("src=\"/p/y-s.webp\" alt=\"&#60;Rice&#62; 2\""));
+        for (h, p) in [("nobody.sites.test", path.as_str()), ("murugan.sites.test", "/en/item/short"), ("murugan.sites.test", "/hi/item/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")] {
+            assert_eq!((h, p, ask(&app, "GET", h, p, "").await.0), (h, p, 404));
+        }
+        // The API away: said, and not taken for "no such item".
+        assert_eq!(ask(&self::app(), "GET", "murugan.sites.test", &path, "").await.0, 503);
     }
 
     async fn ask(app: &Router, method: &str, host: &str, path: &str, body: &str) -> (u16, HeaderMap, String) {
@@ -279,7 +415,7 @@ mod tests {
 
     #[tokio::test]
     async fn says_so_when_the_database_is_away() {
-        let app = router(db::pool("postgres://nobody:secret@127.0.0.1:1/none").unwrap(), Some("sites.test".into()));
+        let app = router(Parts { pool: db::pool("postgres://nobody:secret@127.0.0.1:1/none").unwrap(), zone: Some("sites.test".into()), api: api::Api::new("http://127.0.0.1:1".into()), pictures: pictures::Pictures::new("/nothing".into()) });
         let (status, _, page) = ask(&app, "GET", "murugan.sites.test", "/en/report", "").await;
         assert!(status == 503 && page.contains("Please try again") && !page.contains("secret"));
         assert_eq!(ask(&app, "GET", "x", "/health/ready", "").await.0, 503);

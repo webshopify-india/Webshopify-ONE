@@ -106,6 +106,8 @@ server {
         return 503 'சிறிது நேரம் கழித்து மீண்டும் பாருங்கள். Please try again in a moment.';
     }
 
+    # An item with its pictures (ADR-054).
+    location ~ "^/(ta|en)/item/[0-9a-f]{32}$" { include /etc/nginx/snippets/wso-proxy.conf; proxy_pass $wso_engine; }
     location ~ "^/(ta|en)/report(/sent)?$" {
         client_max_body_size 16k;
         limit_req zone=wso_report burst=4 nodelay;
@@ -152,6 +154,7 @@ server {
     # network, where the main website has services called web and gateway.
     resolver 127.0.0.11 valid=10s ipv6=off;
     set $wso_web http://wso-web:4000;
+    set $wso_engine http://wso-engine:3000;
     set $wso_api http://wso-api:3000;
     # The web server answers for the public name only; local checks are presented under it.
     set $wso_upstream_host ${WSO_PUBLIC_HOST};
@@ -171,6 +174,14 @@ server {
         proxy_hide_header Cache-Control;
         add_header Cache-Control "no-store" always;
         proxy_pass $wso_api;
+    }
+    # What the engine answers in the API's place (ADR-052): the pictures of an item.
+    location ^~ /api/v1/site/gallery/ {
+        limit_req zone=wso_api burst=120 nodelay;
+        include /etc/nginx/snippets/wso-proxy.conf;
+        proxy_hide_header Cache-Control;
+        add_header Cache-Control "no-store" always;
+        proxy_pass $wso_engine;
     }
     location ^~ /api/ {
         limit_req zone=wso_api burst=120 nodelay;

@@ -22,4 +22,4 @@ Status: Accepted · Date: 2027-01-01 · Deciders: Founder (Rust for this part, 2
 
 - Photos from an iPhone in HEIC open only where the browser can read them; elsewhere the page asks for JPEG.
 - Nobody checks what a picture shows. The page asks for own pictures and for the consent of people on them. A visitor can report a site (ADR-053).
-- Several pictures for one item, pictures at the counter and on the store's pages.
+- Several pictures for one item: done (ADR-054). Pictures at the counter and on the store's pages.
