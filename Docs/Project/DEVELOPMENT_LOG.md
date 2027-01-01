@@ -4,6 +4,14 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2027-01-01 — Pictures, and Rust where it helps (WSO-075)
+
+- **The owner asked what could be written in Rust.** Measured first (`Docs/Research/Rust-Assessment.md`): pictures gain, the API and the counter do not.
+- **Pictures on a shop's website**: one of the shop, one for each item, made small by `apps/pictures` in a process of its own (ADR-051). Migration 0032.
+- **Names found by voice three times faster**, in TypeScript, by not making two lists for every comparison; the same answers to 1,201 questions.
+- Seen on the way: an import of 2,000 items takes 7.6 seconds, as each row is written by itself (ISS-088).
+- Pull requests #90 and #91 were merged and released on the owner's word (`62c33c0`, `e514564`); test installer `e514564`.
+
 ## 2027-01-01 — What may not stand on a shop's website (WSO-074)
 
 - **The Acts were read**, and tobacco, infant food, alcohol and medicines are kept off the page, with the reason under each item (ADR-050).

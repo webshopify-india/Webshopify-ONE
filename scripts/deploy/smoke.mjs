@@ -307,6 +307,12 @@ if (flag('sign-in')) {
       const published = await request('/api/v1/site/publish', { ...shop, method: 'POST', body: {} });
       check('a shop publishes its website', made.status === 201 && saved.status === 200 && published.status === 200, `${made.status} ${saved.status} ${published.status} ${published.text.slice(0, 160)}`);
       const host = { headers: { host: `${slug}.${tile.WSO_SITES_ZONE}` } };
+      // One white pixel: enough to show that the picture program runs in the image, and that the gateway lets its answer through.
+      const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==', 'base64');
+      const sent = await fetch(new URL('/api/v1/site/picture', base), { method: 'PUT', headers: { cookie: session, 'content-type': 'image/png' }, body: pixel });
+      const src = /class="photo" src="(\/p\/[0-9a-f]{32}-s\.webp)"/.exec((await request('/', host)).text)?.[1];
+      const picture = src ? await request(src, host) : { status: 0, headers: {} };
+      check('a picture is made smaller in the tile and read under the host of the shop', sent.status === 200 && picture.status === 200 && header(picture, 'content-type') === 'image/webp' && /max-age=86400/.test(header(picture, 'cache-control')), `${sent.status} ${src} ${picture.status}`);
       const [ta, en, robotsFile, map, app] = await Promise.all(['/', '/en', '/robots.txt', '/sitemap.xml', '/app'].map((page) => request(page, host)));
       check("a visitor reads it under the shop's own host, in both languages", ta.status === 200 && /<html lang="ta">/.test(ta.text) && en.status === 200 && /<html lang="en">/.test(en.text) && ta.text.includes(`https://${slug}.${tile.WSO_SITES_ZONE}/en`), `${ta.status} ${en.status}`);
       check('what the shop wrote stays words, under a policy that lets nothing run', ta.text.includes('1 &#60;b&#62;Main') && !ta.text.includes('<b>Main') && header(ta, 'content-security-policy').includes("default-src 'none'") && !header(ta, 'content-security-policy').includes('unsafe'), header(ta, 'content-security-policy'));

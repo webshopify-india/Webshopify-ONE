@@ -1,8 +1,9 @@
 import { CSP_NONCE, ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, effect, inject, signal, viewChild } from '@angular/core';
-import { SITE_ITEMS_MAX, type SiteDetails, type SiteItem, type SiteView } from '@webshopify-one/contracts';
+import { SITE_ITEMS_MAX, SITE_PICTURES_MAX, type SiteDetails, type SiteItem, type SiteView } from '@webshopify-one/contracts';
 import { formatInr } from '@webshopify-one/i18n';
 import { ApiError, ApiService } from '../../core/api.service';
 import { I18nService } from '../../core/i18n.service';
+import { smaller } from './photo';
 
 type TextField = 'name' | 'nameTa' | 'about' | 'aboutTa' | 'address' | 'addressTa' | 'phone' | 'whatsapp' | 'hoursNote' | 'hoursNoteTa';
 
@@ -95,12 +96,24 @@ type TextField = 'name' | 'nameTa' | 'about' | 'aboutTa' | 'address' | 'addressT
           </form>
         }
 
+        <section class="ws-card ws-stack" aria-labelledby="w-photo">
+          <h2 id="w-photo">{{ t('website.photo') }}</h2>
+          <p class="ws-help">{{ t('website.photoHelp') }}</p>
+          @if (v.picture) { <img class="photo" [src]="v.picture" [alt]="t('website.photo')" data-testid="site-photo" /> }
+          <div class="ws-row">
+            <button type="button" class="ws-btn ws-btn--secondary" [disabled]="busy()" (click)="ask(null)">{{ t(v.picture ? 'website.photoOther' : 'website.photoChoose') }}</button>
+            @if (v.picture) { <button type="button" class="ws-btn ws-btn--ghost" [disabled]="busy()" (click)="drop(null)">{{ t('website.photoDrop') }}</button> }
+          </div>
+          <input #file type="file" class="visually-hidden" tabindex="-1" aria-hidden="true" accept="image/*" data-testid="site-file" (change)="sent($event)" />
+        </section>
+
         <section class="ws-card ws-stack" aria-labelledby="w-items">
           <h2 id="w-items">{{ t('website.items') }}</h2>
           <p role="status" data-testid="site-items">{{ t('website.itemsCount', { shown: v.items.shown, all: v.items.all }) }} @if (v.items.shown > max) { {{ t('website.itemsMax', { max }) }} }</p>
           <p class="ws-help">{{ t('website.itemsHelp') }}</p>
           @if (v.items.keptOff) { <p class="ws-help" data-testid="site-kept-off">{{ t('website.keptOff', { count: v.items.keptOff }) }}</p> }
           <p class="ws-help">{{ t('website.yourWords') }}</p>
+          <p class="ws-help">{{ t('website.itemPhotos', { max: photosMax }) }}</p>
           <div class="ws-row">
             <button type="button" class="ws-btn ws-btn--secondary" [disabled]="busy() || v.items.shown === v.items.all - v.items.keptOff" (click)="show({ shown: true, all: true })">{{ t('website.showAll') }}</button>
             <button type="button" class="ws-btn ws-btn--ghost" [disabled]="busy() || !v.items.shown" (click)="show({ shown: false, all: true })">{{ t('website.hideAll') }}</button>
@@ -108,7 +121,13 @@ type TextField = 'name' | 'nameTa' | 'about' | 'aboutTa' | 'address' | 'addressT
           <div class="ws-field"><label class="ws-label" for="w-find">{{ t('website.find') }}</label><input id="w-find" class="ws-input" type="search" [value]="query()" (input)="find(value($event))" /></div>
           <ul class="items">
             @for (i of items(); track i.id) {
-              <li><label class="tick"><input type="checkbox" [checked]="i.shown" [disabled]="i.keptOff !== null" [attr.aria-describedby]="i.keptOff ? 'w-off-' + i.id : null" (change)="show({ shown: $any($event.target).checked, ids: [i.id] })" /> <span>{{ i18n.lang() === 'ta' ? i.nameTa || i.name : i.name }}@if (i.keptOff) { <small class="ws-help" [id]="'w-off-' + i.id">{{ t('website.off.' + i.keptOff) }}</small> }</span></label><span class="num">{{ inr(i.price) }}</span></li>
+              <li><label class="tick"><input type="checkbox" [checked]="i.shown" [disabled]="i.keptOff !== null" [attr.aria-describedby]="i.keptOff ? 'w-off-' + i.id : null" (change)="show({ shown: $any($event.target).checked, ids: [i.id] })" /> <span>{{ nameOf(i) }}@if (i.keptOff) { <small class="ws-help" [id]="'w-off-' + i.id">{{ t('website.off.' + i.keptOff) }}</small> }</span></label><span class="num">{{ inr(i.price) }}</span>
+                @if (!i.keptOff) {
+                  <span class="pics">
+                    <button type="button" class="pic" [disabled]="busy()" (click)="ask(i)" [attr.aria-label]="t(i.picture ? 'website.photoOther' : 'website.photoChoose') + ': ' + nameOf(i)">@if (i.picture) { <img [src]="i.picture" alt="" width="40" height="40" /> } @else { {{ t('website.photoShort') }} }</button>
+                    @if (i.picture) { <button type="button" class="pic" [disabled]="busy()" (click)="drop(i)" [attr.aria-label]="t('website.photoDrop') + ': ' + nameOf(i)">✕</button> }
+                  </span>
+                }</li>
             } @empty { <li>{{ t('website.noItems') }}</li> }
           </ul>
           @if (items().length === 200) { <p class="ws-help">{{ t('website.firstOnly') }}</p> }
@@ -143,6 +162,12 @@ type TextField = 'name' | 'nameTa' | 'about' | 'aboutTa' | 'address' | 'addressT
     .tick input { width: 20px; height: 20px; flex: 0 0 auto; }
     .items { list-style: none; margin: 0; padding: 0; max-height: 440px; overflow-y: auto; border-block: 1px solid var(--border); }
     .items li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 44px; padding-right: var(--space-3); border-bottom: 1px solid var(--border); }
+    .photo { display: block; justify-self: start; align-self: flex-start; max-width: 100%; max-height: 260px; width: auto; height: auto; border-radius: var(--radius-md); }
+    .items .tick { flex: 1 1 auto; }
+    .pics { display: flex; justify-content: flex-start; gap: var(--space-1); flex: 0 0 100px; }
+    .pic { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; height: 44px; padding: 0 var(--space-2); font: inherit; font-size: 14px; color: var(--brand-700); background: none; border: 1px solid transparent; border-radius: var(--radius-md); cursor: pointer; }
+    .pic:hover { border-color: var(--border); }
+    .pic img { display: block; border-radius: 4px; }
     .items small { display: block; }
     .frame { width: 100%; height: 640px; border: 1px solid var(--border); border-radius: var(--radius-md); background: #fff; }
   `,
@@ -153,7 +178,13 @@ export class WebsitePage implements OnInit {
   private readonly nonce = inject(CSP_NONCE, { optional: true });
   private readonly frame = viewChild<ElementRef<HTMLIFrameElement>>('frame');
 
+  private readonly file = viewChild<ElementRef<HTMLInputElement>>('file');
+  /** Whose picture is being chosen: an item's, or the shop's (null). */
+  private chosenFor: SiteItem | null = null;
+
   protected readonly max = SITE_ITEMS_MAX;
+  protected readonly photosMax = SITE_PICTURES_MAX;
+  protected nameOf = (i: SiteItem): string => (this.i18n.lang() === 'ta' ? i.nameTa || i.name : i.name);
   protected readonly names = [
     { field: 'nameTa', label: 'website.nameTa', lang: 'ta', max: 80, lines: false },
     { field: 'name', label: 'website.name', lang: 'en', max: 80, lines: false },
@@ -251,6 +282,39 @@ export class WebsitePage implements OnInit {
     });
   }
 
+  protected ask(item: SiteItem | null): void {
+    const el = this.file()?.nativeElement;
+    if (!el) return;
+    this.chosenFor = item;
+    // The same file chosen again is a choice as well.
+    el.value = '';
+    el.click();
+  }
+
+  protected sent(event: Event): void {
+    const file = (event.target as HTMLInputElement).files?.[0];
+    const item = this.chosenFor;
+    if (!file) return;
+    void this.run(async () => {
+      const small = await smaller(file);
+      if (!small) return this.notice.set({ text: this.t('website.error.PICTURE_UNKNOWN'), error: true });
+      const { picture } = await this.api.put<{ picture: string }>(this.pictureOf(item), small);
+      await this.pictured(item, picture);
+    });
+  }
+
+  protected drop(item: SiteItem | null): void {
+    void this.run(async () => this.pictured(item, (await this.api.delete<{ picture: null }>(this.pictureOf(item))).picture));
+  }
+
+  private pictureOf = (item: SiteItem | null): string => (item ? `/site/items/${item.id}/picture` : '/site/picture');
+
+  private async pictured(item: SiteItem | null, picture: string | null): Promise<void> {
+    if (item) this.items.update((all) => all.map((i) => (i.id === item.id ? { ...i, picture } : i)));
+    else this.view.update((v) => (v ? { ...v, picture } : v));
+    await this.draw();
+  }
+
   protected find(text: string): void {
     this.query.set(text);
     clearTimeout(this.timer);
@@ -301,7 +365,8 @@ export class WebsitePage implements OnInit {
       return error.errors.map((e) => `${this.labelOf(e.field, e.label)}: ${e.message}`).join(' ');
     }
     if (error.code === 'ACCOUNT_READ_ONLY') return this.t('account.readOnlyAction');
-    if (error.code?.startsWith('SITE')) return this.t(`website.error.${error.code}`);
+    if (error.status === 413) return this.t('website.error.PICTURE_TOO_LARGE');
+    if (error.code?.startsWith('SITE') || error.code?.startsWith('PICTURE')) return this.t(`website.error.${error.code}`);
     return this.t(error.status === 0 ? 'errors.network' : 'errors.generic');
   }
 

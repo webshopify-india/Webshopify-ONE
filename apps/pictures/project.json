@@ -1,0 +1,22 @@
+{
+  "name": "pictures",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "apps/pictures/src",
+  "projectType": "application",
+  "tags": ["type:app", "scope:sites"],
+  "targets": {
+    "build": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": ["{projectRoot}/**/*"],
+      "outputs": ["{workspaceRoot}/dist/apps/pictures"],
+      "options": { "command": "node apps/pictures/run.mjs build" }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": ["{projectRoot}/**/*"],
+      "options": { "command": "node apps/pictures/run.mjs test" }
+    }
+  }
+}

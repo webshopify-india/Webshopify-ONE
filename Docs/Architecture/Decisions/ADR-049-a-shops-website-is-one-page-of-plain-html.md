@@ -5,7 +5,7 @@ Status: Accepted · Date: 2027-01-01 · Deciders: engineering, on the owner's wo
 ## Decision
 
 1. **One page with what people look for first**: name, a few words, opening hours, address, phone and WhatsApp, and the items the shop chooses, with their prices. In Tamil and in English, each at its own address; what is written in one language only stands in both.
-2. **Made by the API as finished HTML, without any script.** The page asks for no second file, so it is quick on a slow phone, and nothing a shop writes can run: its policy allows one style, named by its content, and nothing else. This replaces the separate Angular server (`sites-web`) for these pages; that program stays for the online store (M09), whose basket needs one.
+2. **Made by the API as finished HTML, without any script.** Besides the shop's own pictures (ADR-051) it asks for no second file, so it is quick on a slow phone, and nothing a shop writes can run: its policy allows one style, named by its content, and nothing else. This replaces the separate Angular server (`sites-web`) for these pages; that program stays for the online store (M09), whose basket needs one.
 3. **Under a host of its own for each shop, never under the application's** (ADR-011). The gateway knows six paths of such a host and leads nowhere else. The domain is not chosen (OD-011): until `WSO_SITES_ZONE` is set, an owner can write, save and look at the site, and publishing is refused with the reason.
 4. **Words are published, items follow.** Texts are a draft until the owner publishes. Which items are shown, and their prices, are always those of the item list, within a minute. Nothing is shown before the owner chooses it.
 5. **A visitor learns no more than the page says**: no cost price, no stock, no code or id. A host without a site, one taken down and one of an ended demo get the same answer.
@@ -17,7 +17,7 @@ Status: Accepted · Date: 2027-01-01 · Deciders: engineering, on the owner's wo
 ## What is left
 
 - The domain (OD-011), with its wildcard leading to the tile. Nobody outside can open a shop's site before that.
-- Pictures, more pages, templates and blocks (F-SITES-001, 002, 003, 008); the shop's own domain (F-SITES-006); a contact form; changing an address with a redirect; going back to an earlier version.
+- More pages, templates and blocks (F-SITES-001, 002, 003, 008); the shop's own domain (F-SITES-006); a contact form; changing an address with a redirect; going back to an earlier version.
 - One shop, one page: a shop with several branches writes one address. At most 500 items.
 - Group names made by an import have no Tamil, and stand in English on the Tamil page.
 - Goods that may not be advertised: settled in ADR-050.

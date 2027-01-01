@@ -39,6 +39,8 @@ export interface SiteView {
   /** In a demo the site asks search engines to leave it out, and closes with the demo. */
   demo: boolean;
   items: SiteCounts;
+  /** The picture of the shop, small, as an address that carries it. */
+  picture: string | null;
 }
 
 export interface SiteCounts {
@@ -56,7 +58,13 @@ export interface SiteItem {
   shown: boolean;
   /** Why it cannot be shown: the law keeps such goods off (ADR-050). */
   keptOff: 'tobacco' | 'infant' | 'alcohol' | 'medicine' | null;
+  /** Its picture, very small, as an address that carries it. */
+  picture: string | null;
 }
 
 /** More than this is not put on one page. */
 export const SITE_ITEMS_MAX = 500;
+/** Items with a picture, in one shop. */
+export const SITE_PICTURES_MAX = 300;
+/** What is sent of a picture; the browser makes a photo smaller before. */
+export const SITE_PICTURE_BYTES_MAX = 2 * 1024 * 1024;

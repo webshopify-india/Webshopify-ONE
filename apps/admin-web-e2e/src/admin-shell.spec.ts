@@ -888,6 +888,33 @@ for (const lang of LANGS) {
         await shut.scrollIntoViewIfNeeded();
         await page.locator('.items').screenshot({ path: test.info().outputPath(`65-website-kept-off-${lang}.png`) });
         await page.unroute('**/api/v1/site/items?**');
+        await page.getByLabel(t('website.find'), { exact: true }).fill('');
+        await expect(shut).toHaveCount(0);
+        // Pictures: made smaller here, and once more on the server. What is no picture is said and changes nothing.
+        const file = page.getByTestId('site-file');
+        const choose = async (button: Locator, what: Parameters<Locator['setInputFiles']>[0]) => {
+          const asked = page.waitForEvent('filechooser');
+          await button.click();
+          await asked;
+          await file.setInputFiles(what);
+        };
+        const photo = path.join(workspaceRoot, 'apps/admin-web/public/brand/share-en.png');
+        const shopPhoto = page.getByRole('button', { name: t('website.photoChoose'), exact: true });
+        await choose(shopPhoto, { name: 'photo.heic', mimeType: 'image/heic', buffer: Buffer.from('not a picture') });
+        await expect(page.getByRole('alert')).toHaveText(t('website.error.PICTURE_UNKNOWN'));
+        const sending = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/site/picture'));
+        await choose(shopPhoto, photo);
+        expect((await sending).headers()['content-type']).toBe('image/jpeg');
+        await expect(page.getByTestId('site-photo')).toBeVisible();
+        // In its own shape.
+        expect(await page.getByTestId('site-photo').evaluate((el: HTMLImageElement) => Math.abs(el.clientWidth / el.clientHeight - el.naturalWidth / el.naturalHeight))).toBeLessThan(0.02);
+        await expect(frame.locator('img.photo')).toBeVisible();
+        const second = page.locator('.items li').nth(1);
+        await choose(second.getByRole('button', { name: t('website.photoChoose') }), photo);
+        await expect(second.locator('img')).toBeVisible();
+        await expect(frame.locator('li img')).toHaveCount(1);
+        await choose(second.getByRole('button', { name: t('website.photoOther') }), photo);
+        await expect(second.locator('img')).toBeVisible();
         // The preview is styled under this page's own policy, and what was typed as markup is words.
         expect(await frame.locator('.act.main').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(11, 95, 88)');
         await page.getByRole('button', { name: 'English', exact: true }).last().click();
@@ -911,7 +938,7 @@ for (const lang of LANGS) {
           const blocked: string[] = [];
           site.on('console', (m) => void (m.type() === 'error' && blocked.push(m.text())));
           await site.route(`https://${slug}.sites.test/**`, async (route) => {
-            const path = new URL(route.request().url()).pathname.slice(1) || 'root';
+            const path = new URL(route.request().url()).pathname.slice(1).replace(/\.webp$/, '') || 'root';
             const answer = await page.request.get(`http://127.0.0.1:3077/api/v1/site-page/${path}`, { headers: { host: `${slug}.sites.test` } });
             await route.fulfill({ status: answer.status(), headers: answer.headers(), body: await answer.body() });
           });
@@ -923,6 +950,9 @@ for (const lang of LANGS) {
             await expect(site.locator('tr.now')).toHaveCount(1);
             await expect(site.getByRole('link', { name: 'WhatsApp' })).toHaveAttribute('href', /^https:\/\/wa\.me\/919876543210\?text=/);
             await expect(site.getByText(off, { exact: true })).toHaveCount(0);
+            await site.locator('li img').scrollIntoViewIfNeeded();
+            for (const img of await site.locator('img').all()) await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBeGreaterThan(100);
+            await site.evaluate(() => window.scrollTo(0, 0));
             await expectNoSidewaysScroll(site);
             await site.screenshot({ path: test.info().outputPath(`64-shop-site-phone-${spoken}.png`), fullPage: true });
             await site.setViewportSize({ width: 1280, height: 800 });

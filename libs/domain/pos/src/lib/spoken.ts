@@ -23,21 +23,28 @@ const sound = (word: string) => [...word.toLowerCase().replace(/ch|sh/g, 's').re
 /** Words that carry a name: no figures, no "1 L", no single letter. */
 const words = (text: string) => (text.normalize('NFC').match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).filter((w) => !/\d/.test(w) && (w.match(/\p{L}/gu)?.length ?? 0) > 1).slice(0, 8);
 
+/** Used again for each comparison: making two lists for each took two thirds of a search (WSO-075). */
+let ROWS = [new Uint16Array(256), new Uint16Array(256)];
+
 /** How many letters differ, as a part of the longer one; 1 as soon as it is more than `most`. */
 function apart(a: string, b: string, most: number): number {
   const long = Math.max(a.length, b.length);
   const limit = Math.floor(most * long);
   if (long === 0 || Math.abs(a.length - b.length) > limit) return 1;
-  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  if (b.length >= ROWS[0].length) ROWS = [new Uint16Array(b.length * 2), new Uint16Array(b.length * 2)];
+  let [row, next] = ROWS;
+  for (let j = 0; j <= b.length; j++) row[j] = j;
   for (let i = 1; i <= a.length; i++) {
-    const next = [i];
+    next[0] = i;
     let least = i;
+    const c = a.charCodeAt(i - 1);
     for (let j = 1; j <= b.length; j++) {
-      next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-      if (next[j] < least) least = next[j];
+      const v = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (c === b.charCodeAt(j - 1) ? 0 : 1));
+      next[j] = v;
+      if (v < least) least = v;
     }
     if (least > limit) return 1;
-    row = next;
+    [row, next] = [next, row];
   }
   return row[b.length] / long;
 }

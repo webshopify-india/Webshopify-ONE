@@ -30,6 +30,17 @@
           "buildTarget": "api:build:production"
         }
       }
+    },
+    "test": {
+      "dependsOn": [
+        "^build",
+        {
+          "projects": [
+            "pictures"
+          ],
+          "target": "build"
+        }
+      ]
     }
   }
 }

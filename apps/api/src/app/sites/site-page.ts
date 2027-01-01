@@ -17,11 +17,14 @@ export interface PageItem {
   unitTa: string | null;
   price: number;
   mrp: number | null;
+  /** The address of its picture, or the picture itself in the preview. */
+  picture: string | null;
 }
 
 export interface PageInput {
   site: SiteDetails;
   items: PageItem[];
+  picture: { small: string; large: string | null; width: number; height: number } | null;
   lang: SiteLang;
   /** https://murugan.example.in, without a slash at the end; null in the owner's preview. */
   origin: string | null;
@@ -60,14 +63,15 @@ h1{font-size:clamp(30px,7vw,48px);line-height:1.25;margin:12px 0 8px}h2{font-siz
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:32px;padding-top:36px;padding-bottom:36px}
 table{border-collapse:collapse;width:100%}.hours th{font-weight:400;text-align:left;padding:5px 12px 5px 0}.hours td{text-align:right;white-space:nowrap;padding:5px 0;font-variant-numeric:tabular-nums}.hours .now *{font-weight:700}
 .items{border-top:1px solid #d5dfdd;padding-top:36px;padding-bottom:56px}
-ul{list-style:none;margin:0;padding:0}li{display:flex;justify-content:space-between;gap:16px;padding:11px 0;border-bottom:1px solid #e5ecea}
+ul{list-style:none;margin:0;padding:0}li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;padding:11px 0;border-bottom:1px solid #e5ecea}
+li img{width:72px;height:72px;object-fit:contain;flex:0 0 auto;background:#f6f9f8;border-radius:6px}li .n{flex:1 1 8em}li .price{margin-left:auto}.photo{display:block;width:100%;height:auto;max-height:440px;object-fit:cover;border-radius:10px;margin-top:28px}
 .price{text-align:right;white-space:nowrap;font-weight:600;font-variant-numeric:tabular-nums}.price small{display:block;font-weight:400}small,.note{color:#52605d;font-size:15px}.note{margin:12px 0 0}
 @media(min-width:760px){ul{columns:2;column-gap:48px}li{break-inside:avoid}}
 @media print{.acts,.top{display:none}}
 `.trim();
 
 /** The one style the page's policy lets through, named by its content. Nothing else may load, run or be sent. */
-export const PAGE_POLICY = `default-src 'none'; style-src 'sha256-${createHash('sha256').update(STYLE).digest('base64')}'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+export const PAGE_POLICY = `default-src 'none'; style-src 'sha256-${createHash('sha256').update(STYLE).digest('base64')}'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 
 export const esc = (v: string): string => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 /** Structured data inside a script element: no character that could end the element. */
@@ -91,7 +95,7 @@ export const pathOf = (site: Pick<SiteDetails, 'lang'>, lang: SiteLang): string 
 const shell = (lang: SiteLang, head: string, body: string): string =>
   `<!doctype html>\n<html lang="${lang}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<meta name="color-scheme" content="light">\n<link rel="icon" href="data:,">\n${head}\n<style>${STYLE}</style>\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
 
-export function sitePage({ site, items, lang, origin, listed, now }: PageInput): string {
+export function sitePage({ site, items, picture, lang, origin, listed, now }: PageInput): string {
   const w = WORDS[lang];
   const other: SiteLang = lang === 'ta' ? 'en' : 'ta';
   const pick = (en: string | null, ta: string | null): string | null => (lang === 'ta' ? (ta ?? en) : (en ?? ta));
@@ -127,11 +131,13 @@ export function sitePage({ site, items, lang, origin, listed, now }: PageInput):
       `<meta property="og:description" content="${esc(description)}">`,
       `<meta property="og:url" content="${url(lang)}">`,
       `<meta property="og:locale" content="${lang}_IN">`,
+      ...(picture?.large ? [`<meta property="og:image" content="${esc(origin + picture.large)}">`, `<meta property="og:image:width" content="${picture.width}">`, `<meta property="og:image:height" content="${picture.height}">`, `<meta property="og:image:alt" content="${esc(name)}">`] : []),
       `<script type="application/ld+json">${json({
         '@context': 'https://schema.org',
         '@type': 'Store',
         name,
         url: origin + pathOf(site, lang),
+        ...(picture?.large ? { image: origin + picture.large } : {}),
         ...(about ? { description: about } : {}),
         ...(address ? { address: { '@type': 'PostalAddress', streetAddress: address.replace(/\n/g, ', '), addressCountry: 'IN' } } : {}),
         ...(site.phone ? { telephone: site.phone } : {}),
@@ -144,8 +150,11 @@ export function sitePage({ site, items, lang, origin, listed, now }: PageInput):
   const call = site.phone ? `<a class="act" href="tel:${esc(site.phone.replace(/[^0-9+]/g, ''))}">${w.call}: ${esc(site.phone)}</a>` : '';
   const row = (i: PageItem): string => {
     const price = site.showPrices ? `<span class="price">${rupees(i.price)} / ${esc(pick(i.unit, i.unitTa) as string)}${i.mrp !== null && i.mrp > i.price ? `<small>${w.mrp} ${rupees(i.mrp)}</small>` : ''}</span>` : '';
-    return `<li><span>${esc(pick(i.name, i.nameTa) as string)}</span>${price}</li>`;
+    // The name stands beside it: to a screen reader the picture says nothing more.
+    const shown = i.picture ? `<img src="${esc(i.picture)}" alt="" width="72" height="72" loading="lazy" decoding="async">` : '';
+    return `<li>${shown}<span class="n">${esc(pick(i.name, i.nameTa) as string)}</span>${price}</li>`;
   };
+  const photo = picture ? `<img class="photo" src="${esc(picture.small)}"${picture.large ? ` srcset="${esc(picture.small)} 640w, ${esc(picture.large)} 1280w" sizes="(min-width: 960px) 920px, 100vw"` : ''} alt="${esc(name)}" width="${picture.width}" height="${picture.height}" fetchpriority="high">\n` : '';
   // A single nameless group needs no heading of its own.
   const named = groups.size > 1 || !groups.has(w.other);
 
@@ -155,7 +164,7 @@ export function sitePage({ site, items, lang, origin, listed, now }: PageInput):
     `${items.length ? `<a class="skip" href="#items">${w.skip}</a>\n` : ''}<header><div class="in">
 <div class="top"><a href="${origin ? pathOf(site, other) : '#'}" lang="${other}" hreflang="${other}">${w.toOther}</a></div>
 <h1>${esc(name)}</h1>
-${about ? `<p class="lines about">${esc(about)}</p>\n` : ''}${whatsapp || call ? `<div class="acts">${whatsapp}${call}</div>\n` : ''}</div></header>
+${about ? `<p class="lines about">${esc(about)}</p>\n` : ''}${whatsapp || call ? `<div class="acts">${whatsapp}${call}</div>\n` : ''}${photo}</div></header>
 <main>
 <div class="in facts">
 <section><h2>${w.hours}</h2><table class="hours"><tbody>${site.hours.map((h, i) => `<tr${i === today ? ' class="now"' : ''}><th scope="row">${w.days[i]}${i === today ? ` (${w.today})` : ''}</th><td>${h ? `${clock(h.open, lang)} – ${clock(h.close, lang)}` : w.closed}</td></tr>`).join('')}</tbody></table>${note ? `<p class="note">${esc(note)}</p>` : ''}</section>

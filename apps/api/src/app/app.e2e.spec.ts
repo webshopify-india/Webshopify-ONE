@@ -4,7 +4,7 @@
  * registration and device access, and cross-tenant refusal through the real
  * HTTP layer (Fastify inject). Skipped when no database is configured.
  */
-import { inflateRawSync } from 'node:zlib';
+import { crc32, deflateSync, inflateRawSync } from 'node:zlib';
 import cookie from '@fastify/cookie';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
@@ -36,6 +36,22 @@ function unzipped(file: Buffer): Record<string, string> {
     at += 46 + name;
   }
   return out;
+}
+
+/** A picture of one colour, as a PNG. */
+function png(width: number, height: number, [r, g, b]: [number, number, number]): Buffer {
+  const part = (type: string, body: Buffer) => {
+    const named = Buffer.concat([Buffer.from(type), body]), size = Buffer.alloc(4), sum = Buffer.alloc(4);
+    size.writeUInt32BE(body.length);
+    sum.writeUInt32BE(crc32(named));
+    return Buffer.concat([size, named, sum]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head.set([8, 2, 0, 0, 0], 8);
+  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, Buffer.from([r, g, b]))]);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), part('IHDR', head), part('IDAT', deflateSync(Buffer.concat(Array.from({ length: height }, () => row)))), part('IEND', Buffer.alloc(0))]);
 }
 
 describe.skipIf(!hasDb)('API end to end', () => {
@@ -74,6 +90,7 @@ describe.skipIf(!hasDb)('API end to end', () => {
     process.env['OTP_PROVIDER'] = 'console';
     process.env['PAYMENT_PROVIDER'] = 'test';
     process.env['SITES_ZONE'] = 'sites.test';
+    process.env['PICTURES_BIN'] = resolve(__dirname, '../../../../dist/apps/pictures/pictures');
     delete process.env['TENANT_SOURCE'];
     delete process.env['SIGNUP_MODE'];
     const { AppModule } = await import('./app.module');
@@ -3828,6 +3845,82 @@ describe.skipIf(!hasDb)('API end to end', () => {
       // Taking it down always works.
       expect((await call('POST', '/site/unpublish', {}, a.auth)).json).toMatchObject({ publishedAt: null, slug });
       expect((await visit(host)).status).toBe(404);
+    } finally {
+      await owner.end();
+    }
+  });
+
+  it('puts pictures on a shop\'s website: made small, seen under its own host only, gone with the item or the site, and taken away with all data (ADR-051, WSO-075)', async () => {
+    const shopOf = async (n: number, name: string) => {
+      const auth = { authorization: `Bearer ${(await signIn(`9${String((Number(suffix) + n) % 100_000_000).padStart(8, '0')}4`)).token}` };
+      const made = await call('POST', '/organisations', { legalName: name, tradeName: name, gstScheme: 'unregistered', ownerName: 'Devi', defaultLanguage: 'en' }, auth);
+      return { auth, orgId: (made.json['organisation'] as Json)['id'] as string };
+    };
+    const [a, b] = [await shopOf(73, 'Picture One'), await shopOf(74, 'Picture Two')];
+    const put = async (path: string, file: Buffer, auth: Record<string, string>, type = 'image/png') => {
+      const r = await app.inject({ method: 'PUT', url: `/api/v1${path}`, payload: file, headers: { ...auth, 'content-type': type } });
+      return { status: r.statusCode, json: JSON.parse(r.body) as Json };
+    };
+    const item = async (name: string, hsn?: string) => (await call('POST', '/catalogue/products', { name, selling_price: 60, tax_class: 'NIL', ...(hsn ? { hsn } : {}) }, a.auth)).json['id'] as string;
+    const [rice, dal, smoke] = [await item('Rice'), await item('Dal'), await item('Smoke', '2402')];
+    const slug = `pics-${suffix}`, host = `${slug}.sites.test`;
+    const get = async (h: string, page: string) => app.inject({ method: 'GET', url: `/api/v1/site-page/${page}`, headers: { host: h } });
+    const red = png(900, 600, [200, 30, 30]);
+
+    // What is no picture, too much, of another shop, or may not be shown.
+    expect((await put('/site/picture', Buffer.from('<svg onload=alert(1)>'), a.auth)).json['code']).toBe('PICTURE_UNKNOWN');
+    expect((await put('/site/picture', Buffer.alloc(2 * 1024 * 1024 + 1), a.auth)).status).toBe(413);
+    expect((await put('/site/picture', Buffer.from('{}'), a.auth, 'application/json')).json['code']).toBe('PICTURE_UNKNOWN');
+    expect((await put(`/site/items/${rice}/picture`, red, b.auth)).json['code']).toBe('PRODUCT_NOT_FOUND');
+    expect((await put(`/site/items/${smoke}/picture`, red, a.auth)).json['code']).toBe('SITE_ITEM_KEPT_OFF');
+    expect((await put('/site/picture', red, {})).status).toBe(401);
+
+    expect((await put('/site/picture', red, a.auth)).json['picture']).toMatch(/^data:image\/webp;base64,/);
+    // Several at once: each waits its turn and none is lost.
+    const many = await Promise.all([rice, dal, rice, dal, rice].map((id) => put(`/site/items/${id}/picture`, red, a.auth)));
+    expect(many.map((m) => m.status)).toEqual([200, 200, 200, 200, 200]);
+    await call('PUT', '/site/items', { shown: true, all: true }, a.auth);
+    const details = (await call('GET', '/site', undefined, a.auth)).json['details'] as Json;
+    await call('PUT', '/site', { slug, details: { ...details, phone: '04522345678' } }, a.auth);
+    const preview = (await call('GET', '/site/preview', undefined, a.auth)).json['html'] as string;
+    expect(preview.match(/src="data:image\/webp/g)).toHaveLength(3);
+    expect(preview).not.toContain('/p/');
+
+    const owner = new pg.Client({ connectionString: process.env['DATABASE_OWNER_URL'] });
+    await owner.connect();
+    try {
+      const { rows } = await owner.query<{ product_id: string | null; key: string; width: number; height: number }>('SELECT product_id, key, width, height FROM sites.picture WHERE org_id = $1', [a.orgId]);
+      expect(rows).toHaveLength(3);
+      const keyOf = (id: string | null) => rows.find((r) => r.product_id === id) as (typeof rows)[number];
+      expect([keyOf(null).width, keyOf(null).height, keyOf(rice).width, keyOf(rice).height]).toEqual([900, 600, 320, 213]);
+      const at = (id: string | null, size = 's') => `p/${keyOf(id).key}-${size}`;
+      // Nothing before the site is published.
+      expect((await get(host, at(null))).statusCode).toBe(404);
+      await call('POST', '/site/publish', {}, a.auth);
+      const html = (await get(host, 'root')).body;
+      expect(html).toContain(`src="/p/${keyOf(null).key}-s.webp"`);
+      expect(html).toContain(`src="/p/${keyOf(rice).key}-s.webp"`);
+      const seen = await get(host, at(null, 'l'));
+      expect([seen.statusCode, seen.headers['content-type'], seen.headers['cache-control'], seen.rawPayload.toString('latin1', 8, 12)]).toEqual([200, 'image/webp', 'public, max-age=86400, immutable', 'WEBP']);
+      // An item has no large one; no other host, and no other name, has any.
+      for (const [h, p] of [[host, at(rice, 'l')], [host, 'p/x'], [host, `p/${'0'.repeat(32)}-s`], ['nobody.sites.test', at(null)], ['localhost', at(null)]]) expect([h, p, (await get(h, p)).statusCode]).toEqual([h, p, 404]);
+      // Hidden, or become something that may not be shown: its picture goes too.
+      await call('PUT', '/site/items', { shown: false, ids: [dal] }, a.auth);
+      expect((await get(host, at(dal))).statusCode).toBe(404);
+      await call('PATCH', `/catalogue/products/${rice}`, { name: 'Beedi' }, a.auth);
+      expect((await get(host, at(rice))).statusCode).toBe(404);
+
+      // All data to take away: the pictures as files.
+      const ticket = (await call('POST', '/exports', {}, a.auth)).json['ticket'];
+      const zip = unzipped((await app.inject({ method: 'POST', url: '/api/v1/exports/file', payload: { ticket } as Json })).rawPayload);
+      const listed = JSON.parse(zip['json/sites.picture.json']) as Array<{ id: string; tiny?: unknown }>;
+      expect(listed).toHaveLength(3);
+      for (const p of listed) expect([p.tiny, zip[`pictures/${p.id}.webp`].slice(8, 12)]).toEqual([undefined, 'WEBP']);
+
+      expect((await call('DELETE', '/site/picture', undefined, a.auth)).json).toEqual({ picture: null });
+      expect((await get(host, at(null))).statusCode).toBe(404);
+      await call('POST', '/site/unpublish', {}, a.auth);
+      expect((await get(host, at(dal))).statusCode).toBe(404);
     } finally {
       await owner.end();
     }

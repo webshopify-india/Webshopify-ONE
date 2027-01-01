@@ -9,8 +9,8 @@ const site: SiteDetails = {
   lang: 'ta', name: 'Murugan Stores', nameTa: 'முருகன் மளிகை', about: 'Rice and pulses.\nSince morning.', aboutTa: null, address: '12 Main Road\nMadurai 625001', addressTa: null,
   phone: '0452 234 5678', whatsapp: '9876543210', hours: [day, day, day, day, day, day, null], hoursNote: null, hoursNoteTa: null, showPrices: true,
 };
-const item: PageItem = { name: 'Ponni Rice', nameTa: 'பொன்னி அரிசி', group: 'Rice', groupTa: 'அரிசி', unit: 'Kilogram', unitTa: 'கிலோ', price: 62.5, mrp: 70 };
-const page = (over: Partial<Parameters<typeof sitePage>[0]> = {}) => sitePage({ site, items: [item], lang: 'ta', origin: 'https://murugan.sites.test', listed: true, now: new Date('2027-01-01T20:00:00Z'), ...over });
+const item: PageItem = { name: 'Ponni Rice', nameTa: 'பொன்னி அரிசி', group: 'Rice', groupTa: 'அரிசி', unit: 'Kilogram', unitTa: 'கிலோ', price: 62.5, mrp: 70, picture: null };
+const page = (over: Partial<Parameters<typeof sitePage>[0]> = {}) => sitePage({ site, items: [item], picture: null, lang: 'ta', origin: 'https://murugan.sites.test', listed: true, now: new Date('2027-01-01T20:00:00Z'), ...over });
 
 describe('the page of a shop website (ADR-049)', () => {
   it('speaks the language asked for and falls back to the other where a text is missing', () => {
@@ -55,6 +55,17 @@ describe('the page of a shop website (ADR-049)', () => {
     expect(PAGE_POLICY).toContain(`'sha256-${createHash('sha256').update(style).digest('base64')}'`);
     expect(PAGE_POLICY).not.toContain('unsafe');
     expect(html).not.toMatch(/\ssrc=|\sstyle="|@import|url\(/);
+  });
+
+  it('shows pictures from its own host, says what the shop’s shows, and nothing twice', () => {
+    const photo = { small: '/p/a-s.webp', large: '/p/a-l.webp', width: 1280, height: 720 };
+    const html = page({ picture: photo, items: [{ ...item, picture: '/p/b-s.webp' }, item] });
+    expect(html).toContain('<img class="photo" src="/p/a-s.webp" srcset="/p/a-s.webp 640w, /p/a-l.webp 1280w"');
+    expect(html).toContain('alt="முருகன் மளிகை" width="1280" height="720"');
+    expect(html).toContain('<meta property="og:image" content="https://murugan.sites.test/p/a-l.webp">');
+    expect(JSON.parse(/ld\+json">(.*)<\/script>/.exec(html)?.[1] as string)).toMatchObject({ image: 'https://murugan.sites.test/p/a-l.webp' });
+    expect(html.match(/<li><img [^>]*alt="" width="72" height="72" loading="lazy"/g)).toHaveLength(1);
+    expect(PAGE_POLICY).toContain("img-src 'self' data:;");
   });
 
   it('hides prices when told to, MRP that is not above the price always, and the list when it is empty', () => {
