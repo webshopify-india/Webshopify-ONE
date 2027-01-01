@@ -446,7 +446,7 @@ mod tests {
 
         // A file: looked at, refused whole for one wrong row, and written.
         let file = |mode: &str, rows: &str| format!(r#"{{"mode":"{mode}","rows":[{rows}]}}"#);
-        let good = r#"{"sku":"r1","name":"Rice","tax":"5","price":"65"},{"name":"Soap","gst":"18","rate":"30","mrp":"35","ean":"12345678","group":"Wash"},{"name":"Soap","gst":"18","rate":"31","ean":"12345679","group":"Wash"}"#;
+        let good = r#"{"sku":"r1","name":"Rice","tax":"5","price":"65"},{"name":"Soap","tax":"18","price":"30","mrp":"35","barcode":"12345678","group":"Wash"},{"name":"Soap","tax":"18","price":"31","barcode":"12345679","group":"Wash"}"#;
         let count = async || db.query_one("SELECT count(id) FROM catalogue.product WHERE org_id = $1::text::uuid", &[&shop.org]).await.unwrap().get::<_, i64>(0);
         let (_, report) = send("POST", "products/import".into(), me, true, &file("validate", good)).await;
         assert_eq!((&report["valid"], &report["created"], count().await), (&3.into(), &0.into(), 1));

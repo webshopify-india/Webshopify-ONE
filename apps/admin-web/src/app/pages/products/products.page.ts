@@ -312,6 +312,7 @@ export class ProductsPage implements OnInit {
   private messageFor(error: unknown): string {
     if (error instanceof ApiError) {
       if (error.code === 'ACCOUNT_READ_ONLY') return this.t('account.readOnlyAction');
+      if (error.code === 'SKU_IN_USE') return this.t('products.error.skuInUse');
       if (error.code === 'BARCODE_IN_USE') return this.t('products.error.barcodeInUse', { sku: String(error.details['sku'] ?? '') });
       if (error.status === 0) return this.t('errors.network');
       if (error.status === 403) return this.t('errors.forbidden');

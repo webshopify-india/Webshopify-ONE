@@ -368,7 +368,26 @@ pub struct File {
     #[serde(default)]
     mode: Value,
     #[serde(default)]
-    rows: Option<Vec<Sent>>,
+    rows: Rows,
+}
+
+/// The rows, or none where something else was sent in their place.
+#[derive(Default)]
+struct Rows(Option<Vec<Sent>>);
+
+impl<'de> serde::Deserialize<'de> for Rows {
+    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(untagged)]
+        enum Either {
+            Rows(Vec<Sent>),
+            Other(serde::de::IgnoredAny),
+        }
+        Ok(Self(match Either::deserialize(from)? {
+            Either::Rows(rows) => Some(rows),
+            Either::Other(_) => None,
+        }))
+    }
 }
 
 /// An item while a file is gone through: as the database has it, then as the rows leave it.
@@ -409,7 +428,7 @@ pub async fn import(State(parts): State<Parts>, headers: HeaderMap, body: Bytes)
         Some("validate") => false,
         _ => return wrong("mode must be validate or commit"),
     };
-    let sent: Vec<rows::Words> = match file.rows {
+    let sent: Vec<rows::Words> = match file.rows.0 {
         None => return wrong("rows must be a list of objects"),
         Some(rows) if rows.is_empty() => return wrong("rows is empty"),
         Some(rows) if rows.len() > ROWS_MOST => return wrong(&format!("At most {ROWS_MOST} rows per request; send the file in batches")),
@@ -516,7 +535,7 @@ async fn write(tx: &Transaction<'_>, who: &api::Who, rows: &[Row], refs: &Refs, 
                 let mrp = row.mrp.or(item.mrp);
                 // Looked at once more on the item as it now is: an earlier row of the same file may have lowered its MRP.
                 if let Some(mrp) = mrp.filter(|mrp| row.price > *mrp) {
-                    return Err(Stop::Told(invalid(&[Fault::above_mrp(row.row, mrp)])));
+                    return Err(Stop::Told((StatusCode::BAD_REQUEST, Json(json!({ "statusCode": 400, "message": "Validation failed", "errors": [Fault::above_mrp(row.row, mrp)] }))).into_response()));
                 }
                 updated += 1;
                 if item.price != row.price || item.mrp != mrp {
