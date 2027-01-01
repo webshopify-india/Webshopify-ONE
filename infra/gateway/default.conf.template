@@ -2,6 +2,7 @@
 #
 #   <public host>/api/...   -> api  (NestJS)
 #   <public host>/...       -> web  (Angular server: entry site and application)
+#   <shop>.<sites zone>/    -> api  (the page of that shop's website)
 #
 # Requests arrive from Cloudflare through the main website's tunnel, or from this
 # server itself on the loopback port. Values written ${WSO_...} are filled in when
@@ -36,6 +37,7 @@ map $cookie_wso_lang $wso_root_lang {
 # Floods are slowed here before they reach the API. Per visitor address.
 limit_req_zone $wso_client_ip zone=wso_code:10m rate=20r/m;
 limit_req_zone $wso_client_ip zone=wso_api:10m  rate=30r/s;
+limit_req_zone $wso_client_ip zone=wso_site:10m rate=10r/s;
 limit_req_status 429;
 
 # No query strings in the log: they can carry what a person typed.
@@ -49,6 +51,52 @@ server {
     server_name _;
     access_log off;
     return 444;
+}
+
+# Shop websites (ADR-049): one host for each shop, on a zone of their own and never under the
+# application's host (ADR-011). The API answers them, told by the host which shop is meant.
+# Until a zone is set (OD-011) the name is sites.invalid, which no visitor can ask for.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name *.${WSO_SITES_ZONE};
+    server_tokens off;
+    absolute_redirect off;
+    access_log /var/log/nginx/access.log wso;
+
+    client_max_body_size 1k;
+    client_body_timeout 15s;
+    client_header_timeout 15s;
+
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 1024;
+    gzip_proxied any;
+    gzip_types text/plain text/css application/xml;
+
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $wso_api http://wso-api:3000;
+    set $wso_upstream_host $host;
+    limit_req zone=wso_site burst=40 nodelay;
+
+    # The other headers, the content policy among them, come with the page from the API.
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
+
+    error_page 502 503 504 = @away;
+    location @away {
+        default_type "text/plain; charset=utf-8";
+        add_header Cache-Control "no-store" always;
+        add_header Retry-After "30" always;
+        return 503 'சிறிது நேரம் கழித்து மீண்டும் பாருங்கள். Please try again in a moment.';
+    }
+
+    # Each address a site has is named here. Nothing else of the API can be reached through a shop's host.
+    location = / { set $wso_page root; include /etc/nginx/snippets/wso-proxy.conf; proxy_pass $wso_api/api/v1/site-page/$wso_page; }
+    location = /ta { set $wso_page ta; include /etc/nginx/snippets/wso-proxy.conf; proxy_pass $wso_api/api/v1/site-page/$wso_page; }
+    location = /en { set $wso_page en; include /etc/nginx/snippets/wso-proxy.conf; proxy_pass $wso_api/api/v1/site-page/$wso_page; }
+    location = /robots.txt { set $wso_page robots.txt; include /etc/nginx/snippets/wso-proxy.conf; proxy_pass $wso_api/api/v1/site-page/$wso_page; }
+    location = /sitemap.xml { set $wso_page sitemap.xml; include /etc/nginx/snippets/wso-proxy.conf; proxy_pass $wso_api/api/v1/site-page/$wso_page; }
+    location / { set $wso_page none; include /etc/nginx/snippets/wso-proxy.conf; proxy_pass $wso_api/api/v1/site-page/$wso_page; }
 }
 
 server {

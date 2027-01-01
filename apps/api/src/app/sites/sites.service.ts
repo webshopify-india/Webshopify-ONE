@@ -1,0 +1,246 @@
+import { BadRequestException, ConflictException, Inject, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { SITE_ITEMS_MAX, accountAccess, type SiteDetails, type SiteItem, type SiteView } from '@webshopify-one/contracts';
+import { withTenant, withoutTenant, type DbHandle, type TenantContext, type Tx } from '@webshopify-one/core';
+import { sql } from 'drizzle-orm';
+import { PermissionsService } from '../auth/permissions.service';
+import { DB } from '../db/db.module';
+import { AuditService } from '../platform/audit.service';
+import { parseDetails, parseSlug, slugFrom, slugOfHost, zoneOf } from './site-input';
+import { missingPage, robots, sitePage, sitemap, type PageItem, type SiteLang } from './site-page';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MANAGE = 'sites.site.manage';
+type Row = Record<string, unknown>;
+
+interface Kept {
+  id: string;
+  draft: SiteDetails;
+  published: SiteDetails | null;
+  publishedAt: string | null;
+  changed: boolean;
+}
+
+export interface Visit {
+  status: number;
+  type: string;
+  body: string;
+}
+
+/** The shop's own website (ADR-049): what the owner writes, and what a visitor is sent. */
+@Injectable()
+export class SitesService {
+  /** Null until a domain for shop websites is chosen (OD-011): everything works but publishing. */
+  private readonly zone: string | null;
+
+  constructor(
+    @Inject(DB) private readonly handle: DbHandle,
+    private readonly permissions: PermissionsService,
+    private readonly audit: AuditService,
+    config: ConfigService,
+  ) {
+    this.zone = zoneOf(config.get<string>('SITES_ZONE'));
+  }
+
+  // ---- the owner ----------------------------------------------------------------
+
+  async view(ctx: TenantContext): Promise<SiteView> {
+    await this.permissions.require(ctx, MANAGE);
+    return withTenant(this.handle.db, ctx, (tx) => this.viewIn(tx, ctx.orgId));
+  }
+
+  async save(ctx: TenantContext, body: Record<string, unknown>): Promise<SiteView> {
+    await this.permissions.require(ctx, MANAGE);
+    const { value, errors } = parseDetails(body['details']);
+    const address = body['slug'] === undefined || body['slug'] === null || body['slug'] === '' ? null : parseSlug(body['slug']);
+    if (address && 'message' in address) errors.push(address);
+    if (errors.length) throw new BadRequestException({ message: 'Validation failed', errors });
+    const slug = address && 'slug' in address ? address.slug : null;
+    try {
+      return await withTenant(this.handle.db, ctx, async (tx) => {
+        const before = await this.kept(tx, ctx.orgId, true);
+        const had = await this.slug(tx, ctx.orgId);
+        const { rows: [row] } = await tx.execute<Row>(sql`INSERT INTO sites.site (org_id, draft) VALUES (${ctx.orgId}, ${JSON.stringify(value)}::jsonb) ON CONFLICT (org_id) DO UPDATE SET draft = excluded.draft, updated_at = now() RETURNING id`);
+        if (slug && slug !== had) await tx.execute(sql`INSERT INTO sites.address (slug, org_id) VALUES (${slug}, ${ctx.orgId}) ON CONFLICT (org_id) DO UPDATE SET slug = excluded.slug`);
+        await this.audit.record(tx, ctx, { entity: 'site', entityId: row['id'] as string, action: before ? 'update' : 'create', before: before ? { ...before.draft, slug: had } : undefined, after: { ...value, slug: slug ?? had } });
+        return this.viewIn(tx, ctx.orgId);
+      });
+    } catch (error) {
+      const constraint = constraintOf(error);
+      if (constraint === 'address_pkey') throw new ConflictException({ message: 'Another shop has this address', code: 'SITE_ADDRESS_TAKEN' });
+      if (constraint === 'address_stays') throw new ConflictException({ message: 'The address of a published website stays', code: 'SITE_ADDRESS_STAYS' });
+      throw error;
+    }
+  }
+
+  async preview(ctx: TenantContext, lang: unknown): Promise<{ html: string }> {
+    await this.permissions.require(ctx, MANAGE);
+    return withTenant(this.handle.db, ctx, async (tx) => {
+      const site = (await this.kept(tx, ctx.orgId))?.draft ?? (await this.known(tx, ctx.orgId));
+      return { html: sitePage({ site, items: await this.shown(tx, ctx.orgId), lang: lang === 'ta' || lang === 'en' ? lang : site.lang, origin: null, listed: false, now: new Date() }) };
+    });
+  }
+
+  async items(ctx: TenantContext, query: string | undefined): Promise<{ items: SiteItem[]; shown: number; all: number }> {
+    await this.permissions.require(ctx, MANAGE);
+    const like = `%${(query ?? '').trim().replace(/[\\%_]/g, '\\$&')}%`;
+    return withTenant(this.handle.db, ctx, async (tx) => {
+      const { rows } = await tx.execute<Row>(sql`
+        SELECT p.id, p.name, p.name_ta, p.online_visible, (SELECT min(v.selling_price) FROM catalogue.variant v WHERE v.org_id = p.org_id AND v.product_id = p.id AND v.deleted_at IS NULL) AS price
+        FROM catalogue.product p WHERE p.org_id = ${ctx.orgId} AND p.deleted_at IS NULL AND (p.name ILIKE ${like} OR p.name_ta ILIKE ${like}) ORDER BY p.name, p.id LIMIT 200`);
+      return { ...(await this.counts(tx, ctx.orgId)), items: rows.map((r) => ({ id: r['id'] as string, name: r['name'] as string, nameTa: r['name_ta'] as string | null, price: Number(r['price']), shown: r['online_visible'] as boolean })) };
+    });
+  }
+
+  async show(ctx: TenantContext, body: Record<string, unknown>): Promise<{ shown: number; all: number }> {
+    await this.permissions.require(ctx, MANAGE);
+    const { shown, ids, all } = body;
+    if (typeof shown !== 'boolean') throw new BadRequestException('shown must be true or false');
+    if (all !== true && (!Array.isArray(ids) || ids.length === 0 || ids.length > 500 || ids.some((id) => typeof id !== 'string' || !UUID.test(id)))) throw new BadRequestException('ids must be 1 to 500 product ids');
+    return withTenant(this.handle.db, ctx, async (tx) => {
+      const which = all === true ? sql`true` : sql`id IN (${sql.join((ids as string[]).map((id) => sql`${id}::uuid`), sql`, `)})`;
+      // Counters are not told: what they keep of an item does not change by this (0016).
+      const { rows } = await tx.execute<Row>(sql`UPDATE catalogue.product SET online_visible = ${shown}, updated_at = now() WHERE org_id = ${ctx.orgId} AND deleted_at IS NULL AND online_visible <> ${shown} AND ${which} RETURNING id`);
+      if (rows.length) await this.audit.record(tx, ctx, { entity: 'site', entityId: ctx.orgId, action: shown ? 'items_shown' : 'items_hidden', after: { count: rows.length, ids: rows.slice(0, 500).map((r) => r['id']) } });
+      return this.counts(tx, ctx.orgId);
+    });
+  }
+
+  async publish(ctx: TenantContext): Promise<SiteView> {
+    await this.permissions.require(ctx, MANAGE);
+    if (!this.zone) throw new ConflictException({ message: 'Shop websites have no address yet', code: 'SITES_NOT_OPEN' });
+    return withTenant(this.handle.db, ctx, async (tx) => {
+      const site = await this.kept(tx, ctx.orgId, true);
+      const slug = await this.slug(tx, ctx.orgId);
+      if (!site || !slug) throw new ConflictException({ message: 'Save the website and its address first', code: 'SITE_NOT_READY' });
+      if (!site.draft.address && !site.draft.phone && !site.draft.whatsapp) throw new ConflictException({ message: 'Visitors need an address or a phone number', code: 'SITE_NO_CONTACT' });
+      await tx.execute(sql`UPDATE sites.site SET published = draft, published_at = now(), published_by = ${ctx.userId ?? null} WHERE org_id = ${ctx.orgId}`);
+      await this.audit.record(tx, ctx, { entity: 'site', entityId: site.id, action: 'published', after: { slug, ...site.draft } });
+      return this.viewIn(tx, ctx.orgId);
+    });
+  }
+
+  async unpublish(ctx: TenantContext): Promise<SiteView> {
+    await this.permissions.require(ctx, MANAGE);
+    return withTenant(this.handle.db, ctx, async (tx) => {
+      const { rows: [row] } = await tx.execute<Row>(sql`UPDATE sites.site SET published = NULL, published_at = NULL, published_by = NULL WHERE org_id = ${ctx.orgId} AND published IS NOT NULL RETURNING id`);
+      if (row) await this.audit.record(tx, ctx, { entity: 'site', entityId: row['id'] as string, action: 'unpublished' });
+      return this.viewIn(tx, ctx.orgId);
+    });
+  }
+
+  // ---- the visitor ----------------------------------------------------------------
+
+  /** `page` is one of the names the gateway knows; anything else, and any host without a site, is the same 404. */
+  async visit(host: string | undefined, page: string): Promise<Visit> {
+    const missing: Visit = { status: 404, type: 'text/html', body: missingPage() };
+    const slug = slugOfHost(host, this.zone);
+    if (!slug || !['root', 'ta', 'en', 'robots.txt', 'sitemap.xml'].includes(page)) return missing;
+    const orgId = await withoutTenant(this.handle.db, async (tx) => {
+      await tx.execute(sql`SELECT set_config('app.site_slug', ${slug}, true)`);
+      const { rows: [row] } = await tx.execute<Row>(sql`SELECT org_id FROM sites.address WHERE slug = ${slug}`);
+      return row?.['org_id'] as string | undefined;
+    });
+    if (!orgId) return missing;
+    return withTenant(this.handle.db, { orgId }, async (tx) => {
+      const site = (await this.kept(tx, orgId))?.published;
+      const account = await this.account(tx, orgId);
+      if (!site || !account.open) return missing;
+      const origin = `https://${slug}.${this.zone}`;
+      const listed = !account.demo;
+      if (page === 'robots.txt') return { status: 200, type: 'text/plain', body: robots(origin, listed) };
+      if (page === 'sitemap.xml') return { status: 200, type: 'application/xml', body: sitemap(origin, site) };
+      // The site's first language has one address, the root.
+      if (page === site.lang) return missing;
+      const lang: SiteLang = page === 'root' ? site.lang : (page as SiteLang);
+      return { status: 200, type: 'text/html', body: sitePage({ site, items: await this.shown(tx, orgId), lang, origin, listed, now: new Date() }) };
+    });
+  }
+
+  // ---- inside a transaction -----------------------------------------------------------
+
+  private async viewIn(tx: Tx, orgId: string): Promise<SiteView> {
+    const kept = await this.kept(tx, orgId);
+    const details = kept?.draft ?? (await this.known(tx, orgId));
+    return {
+      zone: this.zone,
+      slug: (await this.slug(tx, orgId)) ?? (kept ? null : slugFrom(details.name)),
+      saved: kept !== null,
+      details,
+      publishedAt: kept?.publishedAt ?? null,
+      changed: kept?.changed ?? false,
+      demo: (await this.account(tx, orgId)).demo,
+      items: await this.counts(tx, orgId),
+    };
+  }
+
+  private async kept(tx: Tx, orgId: string, lock = false): Promise<Kept | null> {
+    const { rows: [r] } = await tx.execute<Row>(sql`SELECT id, draft, published, published_at, published IS NOT NULL AND published <> draft AS changed FROM sites.site WHERE org_id = ${orgId} ${lock ? sql`FOR UPDATE` : sql``}`);
+    if (!r) return null;
+    return { id: r['id'] as string, draft: r['draft'] as SiteDetails, published: r['published'] as SiteDetails | null, publishedAt: r['published_at'] ? new Date(r['published_at'] as string).toISOString() : null, changed: r['changed'] as boolean };
+  }
+
+  private async slug(tx: Tx, orgId: string): Promise<string | null> {
+    const { rows: [r] } = await tx.execute<Row>(sql`SELECT slug FROM sites.address WHERE org_id = ${orgId}`);
+    return (r?.['slug'] as string | undefined) ?? null;
+  }
+
+  /** A first draft out of what the shop has told already. Phone numbers are not among it: making one public is the owner's own act. */
+  private async known(tx: Tx, orgId: string): Promise<SiteDetails> {
+    const { rows: [o] } = await tx.execute<Row>(sql`
+      SELECT o.trade_name, o.trade_name_ta, o.default_language, (SELECT b.address FROM core.branch b WHERE b.org_id = o.id AND b.status = 'open' ORDER BY b.created_at, b.id LIMIT 1) AS address
+      FROM core.organisation o WHERE o.id = ${orgId}`);
+    const a = (o['address'] ?? {}) as Record<string, string | undefined>;
+    const day = { open: '09:00', close: '21:00' };
+    return {
+      lang: o['default_language'] === 'en' ? 'en' : 'ta',
+      name: (o['trade_name'] as string).slice(0, 80),
+      nameTa: (o['trade_name_ta'] as string | null)?.slice(0, 80) ?? null,
+      about: null,
+      aboutTa: null,
+      address: [a['line1'], a['line2'], [a['city'], a['pincode']].filter(Boolean).join(' ')].filter(Boolean).join('\n').slice(0, 300) || null,
+      addressTa: null,
+      phone: null,
+      whatsapp: null,
+      hours: [day, day, day, day, day, day, day],
+      hoursNote: null,
+      hoursNoteTa: null,
+      showPrices: true,
+    };
+  }
+
+  private async counts(tx: Tx, orgId: string): Promise<{ shown: number; all: number }> {
+    const { rows: [r] } = await tx.execute<Row>(sql`SELECT count(*) FILTER (WHERE online_visible)::int AS shown, count(*)::int AS "all" FROM catalogue.product WHERE org_id = ${orgId} AND deleted_at IS NULL`);
+    return { shown: r['shown'] as number, all: r['all'] as number };
+  }
+
+  /** What a visitor may know of an item, and nothing more: no cost price, no stock, no code. */
+  private async shown(tx: Tx, orgId: string): Promise<PageItem[]> {
+    const { rows } = await tx.execute<Row>(sql`
+      SELECT p.name, p.name_ta, c.name AS "group", c.name_ta AS group_ta, u.name AS unit, u.name_ta AS unit_ta, v.selling_price, v.mrp
+      FROM catalogue.product p
+      JOIN catalogue.variant v ON v.org_id = p.org_id AND v.product_id = p.id AND v.deleted_at IS NULL
+      JOIN catalogue.unit u ON u.id = coalesce(v.unit_id, p.base_unit_id)
+      LEFT JOIN catalogue.category c ON c.org_id = p.org_id AND c.id = p.category_id AND c.deleted_at IS NULL
+      WHERE p.org_id = ${orgId} AND p.online_visible AND p.deleted_at IS NULL
+      ORDER BY c.id IS NULL, c.sort, c.name, p.name, v.id LIMIT ${SITE_ITEMS_MAX}`);
+    return rows.map((r) => ({ name: r['name'] as string, nameTa: r['name_ta'] as string | null, group: r['group'] as string | null, groupTa: r['group_ta'] as string | null, unit: r['unit'] as string, unitTa: r['unit_ta'] as string | null, price: Number(r['selling_price']), mrp: r['mrp'] === null ? null : Number(r['mrp']) }));
+  }
+
+  /** A demo's site closes with the demo. A paid shop's stays up while its account is read-only: its customers are not made to pay for a late payment. */
+  private async account(tx: Tx, orgId: string): Promise<{ demo: boolean; open: boolean }> {
+    const { rows: [r] } = await tx.execute<Row>(sql`
+      SELECT o.status, s.kind, s.period_end, s.access_until FROM core.organisation o
+      LEFT JOIN LATERAL (SELECT kind, period_end, access_until FROM core.subscription WHERE org_id = o.id ORDER BY (status = 'active') DESC, created_at DESC LIMIT 1) s ON true
+      WHERE o.id = ${orgId}`);
+    const demo = r?.['kind'] !== 'paid';
+    const access = r?.['kind'] ? accountAccess({ kind: r['kind'] as 'demo' | 'paid', periodEnd: new Date(r['period_end'] as string), accessUntil: new Date(r['access_until'] as string) }) : null;
+    return { demo, open: (r?.['status'] === 'active' || r?.['status'] === 'read_only') && (!demo || access?.canWrite === true) };
+  }
+}
+
+/** The database's name for the rule that was broken, wherever in the chain of causes it stands. */
+function constraintOf(error: unknown): string | undefined {
+  for (let e = error as { constraint?: string; cause?: unknown } | undefined; e; e = e.cause as typeof e) if (e.constraint) return e.constraint;
+  return undefined;
+}

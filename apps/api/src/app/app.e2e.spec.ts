@@ -73,6 +73,7 @@ describe.skipIf(!hasDb)('API end to end', () => {
     process.env['AUTH_SECRET'] = process.env['AUTH_SECRET'] || 'test-secret-not-for-production';
     process.env['OTP_PROVIDER'] = 'console';
     process.env['PAYMENT_PROVIDER'] = 'test';
+    process.env['SITES_ZONE'] = 'sites.test';
     delete process.env['TENANT_SOURCE'];
     delete process.env['SIGNUP_MODE'];
     const { AppModule } = await import('./app.module');
@@ -3725,6 +3726,101 @@ describe.skipIf(!hasDb)('API end to end', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 60_000);
+
+  it('gives a shop its own website: written, looked at, published under its own host, never another shop\'s, and closed with its demo (ADR-049, WSO-073, AC-STORE-001)', async () => {
+    const shopOf = async (n: string, name: string) => {
+      const auth = { authorization: `Bearer ${(await signIn(`9${String((Number(suffix) + Number(n)) % 100_000_000).padStart(8, '0')}3`)).token}` };
+      const made = await call('POST', '/organisations', { legalName: name, tradeName: name, gstScheme: 'unregistered', ownerName: 'Devi', defaultLanguage: 'en' }, auth);
+      expect(made.status, JSON.stringify(made.json)).toBe(201);
+      return { auth, orgId: (made.json['organisation'] as Json)['id'] as string };
+    };
+    const a = await shopOf('71', 'Site One');
+    const b = await shopOf('72', 'Site Two');
+    const slug = `site-${suffix}`;
+    const visit = async (host: string, page = 'root') => {
+      const r = await app.inject({ method: 'GET', url: `/api/v1/site-page/${page}`, headers: { host } });
+      return { status: r.statusCode, body: r.body, headers: r.headers };
+    };
+    const host = `${slug}.sites.test`;
+
+    // Before anything is saved: what the shop has told already, nothing made public.
+    const first = await call('GET', '/site', undefined, a.auth);
+    expect(first.json).toMatchObject({ zone: 'sites.test', slug: 'site-one', saved: false, publishedAt: null, demo: true, details: { name: 'Site One', lang: 'en', phone: null, whatsapp: null }, items: { shown: 0, all: 0 } });
+    expect((await call('POST', '/site/publish', {}, a.auth)).json['code']).toBe('SITE_NOT_READY');
+
+    for (const [name, price] of [['Rice', 60], ['Secret Stock', 999]] as const) expect((await call('POST', '/catalogue/products', { name, selling_price: price, cost_price: 41.37, tax_class: 'NIL' }, a.auth)).status).toBe(201);
+    const list = (await call('GET', '/site/items', undefined, a.auth)).json['items'] as Array<{ id: string; name: string; shown: boolean }>;
+    expect(list.map((i) => [i.name, i.shown])).toEqual([['Rice', false], ['Secret Stock', false]]);
+    const rice = list[0].id;
+    expect((await call('PUT', '/site/items', { shown: true, ids: [rice] }, a.auth)).json).toEqual({ shown: 1, all: 2 });
+    // Another shop's items are not there to be shown.
+    expect((await call('PUT', '/site/items', { shown: false, ids: [rice] }, b.auth)).json).toEqual({ shown: 0, all: 0 });
+    expect((await call('GET', '/site/items?q=%25', undefined, a.auth)).json['items']).toEqual([]);
+
+    const details = { ...(first.json['details'] as Json), address: null };
+    expect((await call('PUT', '/site', { slug: 'www', details: { ...details, name: '' } }, a.auth)).json['errors']).toMatchObject([{ field: 'name' }, { field: 'slug' }]);
+    expect((await call('PUT', '/site', { slug, details }, a.auth)).status).toBe(200);
+    expect((await call('POST', '/site/publish', {}, a.auth)).json['code']).toBe('SITE_NO_CONTACT');
+    expect((await call('PUT', '/site', { slug, details: { ...details, phone: '04522345678' } }, a.auth)).json).toMatchObject({ slug, saved: true });
+    expect((await call('GET', '/site/preview?lang=ta', undefined, a.auth)).json['html']).toContain('Rice');
+    // Saved and not published: a visitor finds nothing.
+    expect((await visit(host)).status).toBe(404);
+    expect((await call('PUT', '/site', { slug, details }, b.auth)).json['code']).toBe('SITE_ADDRESS_TAKEN');
+
+    expect((await call('POST', '/site/publish', {}, a.auth)).json).toMatchObject({ changed: false, publishedAt: expect.any(String) });
+    const seen = await visit(host);
+    expect(seen.status).toBe(200);
+    expect(seen.headers['content-type']).toBe('text/html; charset=utf-8');
+    expect(seen.headers['cache-control']).toBe('public, max-age=60');
+    expect(String(seen.headers['content-security-policy'])).toContain("default-src 'none'");
+    expect(seen.headers['set-cookie']).toBeUndefined();
+    expect(seen.body).toContain('Rice');
+    expect(seen.body).toContain('₹60 / ');
+    for (const hidden of ['Secret Stock', '41.37', a.orgId, rice]) expect(seen.body).not.toContain(hidden);
+    // A demo is not for search engines.
+    expect(seen.body).toContain('noindex');
+    expect((await visit(host, 'ta')).status).toBe(200);
+    for (const [h, page] of [[host, 'en'], [host, 'none'], ['nobody.sites.test', 'root'], ['one.webshopify.in', 'root'], ['localhost', 'root']]) expect([h, page, (await visit(h, page)).status]).toEqual([h, page, 404]);
+
+    // A price follows by itself; words wait for the next publishing; the address stays.
+    expect((await call('PATCH', `/catalogue/products/${rice}`, { selling_price: 64 }, a.auth)).status).toBe(200);
+    expect((await call('PUT', '/site', { slug, details: { ...details, phone: '04522345678', about: 'New words' } }, a.auth)).json['changed']).toBe(true);
+    const later = (await visit(host)).body;
+    expect(later).toContain('₹64 / ');
+    expect(later).not.toContain('New words');
+    expect((await call('PUT', '/site', { slug: `${slug}-x`, details }, a.auth)).json['code']).toBe('SITE_ADDRESS_STAYS');
+
+    // In the database: a visitor's question sees the one address it names and no site; a shop sees only its own.
+    const db = createDb(process.env['DATABASE_URL'] as string);
+    try {
+      const count = async (from: string, named?: string) =>
+        withoutTenant(db.db, async (tx) => {
+          if (named) await tx.execute(sql`SELECT set_config('app.site_slug', ${named}, true)`);
+          return (await tx.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM ${sql.raw(from)}`)).rows[0].n;
+        });
+      expect([await count('sites.address'), await count('sites.address', slug), await count('sites.site', slug)]).toEqual([0, 1, 0]);
+      expect((await withTenant(db.db, { orgId: b.orgId }, (tx) => tx.execute(sql`SELECT 1 FROM sites.address`))).rows).toHaveLength(0);
+    } finally {
+      await db.close();
+    }
+
+    // The demo ends: the site closes with it. A paid shop's stays, and may be listed, also while its account is read-only.
+    const owner = new pg.Client({ connectionString: process.env['DATABASE_OWNER_URL'] });
+    await owner.connect();
+    try {
+      await owner.query(`UPDATE core.subscription SET period_start = now() - interval '6 days', period_end = now() - interval '1 day', access_until = now() - interval '1 day' WHERE org_id = $1`, [a.orgId]);
+      expect((await visit(host)).status).toBe(404);
+      await owner.query(`UPDATE core.subscription SET kind = 'paid', period = 'monthly' WHERE org_id = $1`, [a.orgId]);
+      const paid = await visit(host);
+      expect([paid.status, paid.body.includes('noindex')]).toEqual([200, false]);
+      expect((await call('POST', '/site/publish', {}, a.auth)).status).toBe(403);
+      // Taking it down always works.
+      expect((await call('POST', '/site/unpublish', {}, a.auth)).json).toMatchObject({ publishedAt: null, slug });
+      expect((await visit(host)).status).toBe(404);
+    } finally {
+      await owner.end();
+    }
+  });
 
   it('sums up today for the first page in one answer: takings, how they were paid, what sold most, what runs out, kadan; to each role its part (ADR-048, WSO-072, AC-ANA-001)', async () => {
     const alt = String((Number(suffix) + 89) % 100_000_000).padStart(8, '0');

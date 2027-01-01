@@ -4,6 +4,15 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2027-01-01 — The shop's own website, first version (WSO-073)
+
+- **One page for each shop**, in Tamil and English: name, hours, address, phone, WhatsApp, and the items the owner ticks, with their prices. Written, looked at and published from the new page "Website".
+- **Plain HTML without a script**, made by the API and sent under a host of the shop's own; a deviation from the plan, which named a separate Angular server (ADR-049).
+- **Waiting for its domain** (OD-011). Until then it can be written and looked at, and not published.
+- Migration 0031. Open: which goods may not be advertised there (ISS-086).
+- The voice trial was finished with all 128 recordings: 99% among the first five when it is quiet, 79% at 10 dB, 40% at 5 dB. The decision stays (ADR-047).
+- Pull request #89 was merged and released on the owner's word: `2027.1.1-3f2ee92`.
+
 ## 2027-01-01 — The owner's first page (WSO-072)
 
 - **Today at a glance**: sales beside the same day last week up to this time, how it was paid, the five best items, what runs out, kadan. It follows by itself.

@@ -129,6 +129,9 @@ if (flag('repo')) {
   ];
   const offences = [];
   for (const file of screens) {
+    const text = readFileSync(file, 'utf8');
+    // A page written into a frame (the preview of a shop's website) is shut in: an empty sandbox, no more and no less.
+    if (/srcdoc/.test(text) && (/\[srcdoc\]/.test(text) || [...text.matchAll(/<iframe\b[^>]*>/g)].some(([tag]) => !/\ssandbox=""/.test(tag)))) offences.push(`${path.relative(root, file)} a written frame without an empty sandbox`);
     readFileSync(file, 'utf8')
       .split('\n')
       .forEach((line, i) => {

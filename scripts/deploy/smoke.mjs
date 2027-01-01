@@ -36,7 +36,7 @@ const tile = existsSync(path.resolve(root, envFile))
   ? Object.fromEntries(
       readFileSync(path.resolve(root, envFile), 'utf8')
         .split('\n')
-        .filter((line) => /^WSO_(APP_ID|GATEWAY_PORT)=/.test(line))
+        .filter((line) => /^WSO_(APP_ID|GATEWAY_PORT|SITES_ZONE)=/.test(line))
         .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1).trim()]),
     )
   : {};
@@ -261,6 +261,12 @@ if (direct) {
   check('another host name gets no answer at all', other.status === 0, `${other.status}`);
   const res = await request('/', { headers: { ...english, host: 'one.webshopify.in' } });
   check('the public host name is served', res.status === 200, `${res.status}`);
+  // Shop websites (ADR-049): the gateway knows their hosts whether or not a zone is set; a shop that is not there is a closed 404.
+  const zone = tile.WSO_SITES_ZONE || 'sites.invalid';
+  for (const page of ['/', '/api/v1/health', '/app']) {
+    const shop = await request(page, { headers: { host: `no-such-shop.${zone}` } });
+    check(`${page} under a shop's host is that shop's site and nothing of the application`, shop.status === 404 && header(shop, 'content-type').startsWith('text/html') && header(shop, 'content-security-policy').includes("default-src 'none'") && /noindex/.test(shop.text), `${shop.status} ${shop.text.slice(0, 120)}`);
+  }
 } else {
   const res = await request('/', { headers: english });
   check('the site is reached through Cloudflare', /cloudflare/i.test(header(res, 'server')) && header(res, 'cf-ray') !== '', `server: ${header(res, 'server')} cf-ray: ${header(res, 'cf-ray')}`);
@@ -291,6 +297,24 @@ if (flag('sign-in')) {
     const session = cookie.split(';')[0];
     const me = await request('/api/v1/auth/me', { headers: { cookie: session } });
     check('the cookie opens the application', me.status === 200, `${me.status}`);
+    if (tile.WSO_SITES_ZONE) {
+      // A shop's website all the way: made, published, and read through the gateway under its own host (ADR-049).
+      const slug = `tile-check-${Date.now()}`;
+      const shop = { headers: { cookie: session } };
+      const made = await request('/api/v1/organisations', { ...shop, method: 'POST', body: { legalName: 'Tile Check', tradeName: 'Tile Check', gstScheme: 'unregistered', ownerName: 'Tile Check', defaultLanguage: 'ta' } });
+      const site = json(await request('/api/v1/site', shop));
+      const saved = await request('/api/v1/site', { ...shop, method: 'PUT', body: { slug, details: { ...site?.details, address: '1 <b>Main</b> Road' } } });
+      const published = await request('/api/v1/site/publish', { ...shop, method: 'POST', body: {} });
+      check('a shop publishes its website', made.status === 201 && saved.status === 200 && published.status === 200, `${made.status} ${saved.status} ${published.status} ${published.text.slice(0, 160)}`);
+      const host = { headers: { host: `${slug}.${tile.WSO_SITES_ZONE}` } };
+      const [ta, en, robotsFile, map, app] = await Promise.all(['/', '/en', '/robots.txt', '/sitemap.xml', '/app'].map((page) => request(page, host)));
+      check("a visitor reads it under the shop's own host, in both languages", ta.status === 200 && /<html lang="ta">/.test(ta.text) && en.status === 200 && /<html lang="en">/.test(en.text) && ta.text.includes(`https://${slug}.${tile.WSO_SITES_ZONE}/en`), `${ta.status} ${en.status}`);
+      check('what the shop wrote stays words, under a policy that lets nothing run', ta.text.includes('1 &#60;b&#62;Main') && !ta.text.includes('<b>Main') && header(ta, 'content-security-policy').includes("default-src 'none'") && !header(ta, 'content-security-policy').includes('unsafe'), header(ta, 'content-security-policy'));
+      check('it is kept for a minute and sets no cookie', header(ta, 'cache-control') === 'public, max-age=60' && !ta.headers['set-cookie'], `${header(ta, 'cache-control')}`);
+      check('robots.txt and the sitemap are its own, and the application is not there', robotsFile.status === 200 && map.status === 200 && map.text.includes(slug) && app.status === 404, `${robotsFile.status} ${map.status} ${app.status}`);
+      const under = await request('/api/v1/site-page/root', { headers: english });
+      check("the shop's page is not served under the application's own host", under.status === 404, `${under.status}`);
+    }
     const out = await request('/api/v1/auth/logout', { method: 'POST', headers: { cookie: session } });
     const after = await request('/api/v1/auth/me', { headers: { cookie: session } });
     check('signing out ends the session on the server', out.status === 204 && after.status === 401, `logout ${out.status}, then ${after.status}`);

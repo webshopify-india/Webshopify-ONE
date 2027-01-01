@@ -119,10 +119,10 @@ IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in t
 | ID | Feature | Release | Priority | AC |
 | --- | --- | --- | --- | --- |
 | F-SITES-001 | Three templates (grocery, general retail, restaurant placeholder) | R1 | P0 | AC-SITES-001 |
-| F-SITES-002 | Schema-based block editor with Tamil and English content | R1 | P0 | AC-SITES-002 |
+| F-SITES-002 | Schema-based block editor with Tamil and English content. One page with fixed parts built in WSO-073 (ADR-049) | R1 | P0 | AC-SITES-002 |
 | F-SITES-003 | Pages and blog | R1 | P1 | — |
-| F-SITES-004 | SEO basics: titles, descriptions, sitemap, robots, structured data, canonical | R1 | P0 | AC-SITES-003 |
-| F-SITES-005 | Platform subdomain at signup | R1 | P0 | AC-SITES-004 |
+| F-SITES-004 | SEO basics: titles, descriptions, sitemap, robots, structured data, canonical. Built in WSO-073 | R1 | P0 | AC-SITES-003 |
+| F-SITES-005 | Platform subdomain at signup. Built in WSO-073; waits for the domain (OD-011) | R1 | P0 | AC-SITES-004 |
 | F-SITES-006 | Custom domain connection with ownership verification and automatic SSL | R1 | P0 | AC-SITES-005 |
 | F-SITES-007 | Contact form and WhatsApp enquiry with spam protection | R1 | P0 | AC-SITES-006 |
 | F-SITES-008 | Media library with image optimisation | R1 | P1 | AC-SITES-001 |
@@ -134,7 +134,7 @@ IDs follow `Docs/CONVENTIONS.md` (`F-<MODULE>-NNN`). Priority: P0 must ship in t
 
 | ID | Feature | Release | Priority | AC |
 | --- | --- | --- | --- | --- |
-| F-STORE-001 | Catalogue projection from inventory with visibility and online price | R1 | P0 | AC-STORE-001 |
+| F-STORE-001 | Catalogue projection from inventory with visibility and online price. Visibility built in WSO-073, at the shop's price | R1 | P0 | AC-STORE-001 |
 | F-STORE-002 | Cart and checkout | R1 | P0 | AC-STORE-002 |
 | F-STORE-003 | Shopper accounts by phone OTP and guest checkout | R1 | P0 | AC-STORE-002 |
 | F-STORE-004 | Store pickup and local delivery with service area and slots | R1 | P0 | AC-STORE-003 |

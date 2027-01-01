@@ -43,6 +43,12 @@ const TAMIL: Record<string, string> = {
   'Say why, in 3 to 300 characters': 'காரணத்தை எழுதுங்கள் (3 முதல் 300 எழுத்துகள்).',
   'Nothing to change': 'மாற்ற எதுவும் இல்லை.',
   'This cannot be changed here': 'இதை இங்கே மாற்ற முடியாது.',
+  // ---- the shop's website
+  'Small Latin letters, digits and single hyphens, 3 to 40 in all': 'சிறிய ஆங்கில எழுத்துகள், எண்கள், ஒற்றை இணைப்புக்குறி (-); மொத்தம் 3 முதல் 40 வரை.',
+  'This address is kept for the platform': 'இந்த முகவரியை எடுக்க முடியாது. வேறொன்றைத் தேர்ந்தெடுங்கள்.',
+  'A phone number, in digits': 'தொலைபேசி எண்ணை இலக்கங்களில் எழுதுங்கள்.',
+  'Seven days, Monday first': 'ஏழு நாட்களின் நேரமும் வேண்டும்.',
+  'Opening before closing, both on the same day': 'திறக்கும் நேரம் மூடும் நேரத்துக்கு முன் இருக்க வேண்டும்; இரண்டும் அதே நாளில்.',
   // ---- money and quantity
   'Rupees, zero or more': 'ரூபாயில், பூஜ்யம் அல்லது அதற்கு மேல்.',
   'Rupees, zero or more, at most four decimals': 'ரூபாயில், பூஜ்யம் அல்லது அதற்கு மேல்; நான்கு தசம இடம் வரை.',
@@ -203,6 +209,7 @@ const FIELDS: Record<string, { ta: string; en: string }> = {
   role: { ta: 'பொறுப்பு', en: 'Role' },
   selling_price: { ta: 'விற்பனை விலை', en: 'Selling price' },
   sku: { ta: 'SKU', en: 'SKU' },
+  slug: { ta: 'தள முகவரி', en: 'Address of the site' },
   status: { ta: 'நிலை', en: 'Status' },
   tax_class: { ta: 'வரி வகை', en: 'Tax class' },
   track_batches: { ta: 'பேட்ச் வாரியாக', en: 'Kept by batch' },

@@ -57,6 +57,8 @@ export const EXPORTED: readonly ExportTable[] = [
   { name: 'sales.counter_message' },
   { name: 'ledger.expense' },
   { name: 'ledger.move_set_aside' },
+  { name: 'sites.site' },
+  { name: 'sites.address' },
 ];
 
 export const NOT_EXPORTED: Readonly<Record<string, string>> = {

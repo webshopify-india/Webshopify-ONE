@@ -89,7 +89,7 @@ function migrations() {
   return asked.status === 0 ? asked.stdout.trim() : null;
 }
 const robots = Object.hasOwn(settings, 'WSO_ROBOTS_HEADER') && settings.WSO_ROBOTS_HEADER === '' ? 'index' : 'noindex';
-const smokeFails = (v) => spawnSync(process.execPath, [path.join(root, 'scripts/deploy/smoke.mjs'), '--base', `http://127.0.0.1:${settings.WSO_GATEWAY_PORT || 4090}`, '--version', v, '--robots', robots], { cwd: root, stdio: 'inherit' }).status !== 0;
+const smokeFails = (v) => spawnSync(process.execPath, [path.join(root, 'scripts/deploy/smoke.mjs'), '--env-file', envFile, '--base', `http://127.0.0.1:${settings.WSO_GATEWAY_PORT || 4090}`, '--version', v, '--robots', robots], { cwd: root, stdio: 'inherit' }).status !== 0;
 function setVersion(v) {
   const text = readFileSync(envFile, 'utf8');
   writeFileSync(envFile, /^WSO_VERSION=.*$/m.test(text) ? text.replace(/^WSO_VERSION=.*$/m, `WSO_VERSION=${v}`) : `${text.trimEnd()}\nWSO_VERSION=${v}\n`, { mode: 0o600 });

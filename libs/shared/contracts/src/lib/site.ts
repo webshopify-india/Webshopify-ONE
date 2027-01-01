@@ -1,0 +1,53 @@
+/** The shop's own website (ADR-049). Every word on it was written by the shop; texts are plain, never markup. */
+export interface SiteDetails {
+  /** The language the site opens in; the other one is a link away. */
+  lang: 'ta' | 'en';
+  name: string;
+  nameTa: string | null;
+  about: string | null;
+  aboutTa: string | null;
+  address: string | null;
+  addressTa: string | null;
+  phone: string | null;
+  /** Ten digits, without the country's code. */
+  whatsapp: string | null;
+  /** Monday first; null: closed that day. */
+  hours: Array<SiteHours | null>;
+  /** "Closed 1 to 4 in the afternoon", a holiday. */
+  hoursNote: string | null;
+  hoursNoteTa: string | null;
+  showPrices: boolean;
+}
+
+export interface SiteHours {
+  /** HH:MM, the shop's own clock. */
+  open: string;
+  close: string;
+}
+
+/** What the owner's page about the website shows. */
+export interface SiteView {
+  /** The domain shop websites live under; null: none has been chosen, so that nothing can be published yet. */
+  zone: string | null;
+  slug: string | null;
+  /** Saved at least once. Before that `details` holds what the shop has already told elsewhere. */
+  saved: boolean;
+  details: SiteDetails;
+  publishedAt: string | null;
+  /** What was saved after the last publishing is not on the site yet. */
+  changed: boolean;
+  /** In a demo the site asks search engines to leave it out, and closes with the demo. */
+  demo: boolean;
+  items: { shown: number; all: number };
+}
+
+export interface SiteItem {
+  id: string;
+  name: string;
+  nameTa: string | null;
+  price: number;
+  shown: boolean;
+}
+
+/** More than this is not put on one page. */
+export const SITE_ITEMS_MAX = 500;
