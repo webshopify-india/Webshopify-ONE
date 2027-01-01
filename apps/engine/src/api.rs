@@ -26,12 +26,31 @@ pub struct Who {
     pub org: String,
     #[serde(rename = "userId")]
     pub user: Option<String>,
+    /// The answer to what was asked besides; no where nothing was.
+    #[serde(default)]
+    pub also: bool,
+}
+
+/// What one of the shop's own codes names: an item by its number on the scale, or by a barcode or an SKU.
+#[derive(serde::Deserialize, Default)]
+pub struct Named {
+    #[serde(rename = "scaleCode")]
+    pub scale_code: Option<i32>,
+    pub item: Option<String>,
 }
 
 #[derive(serde::Deserialize)]
 pub struct Sums {
     pub lines: Vec<i64>,
     pub total: i64,
+}
+
+/// The credentials and the shop that was chosen, and nothing else of the request.
+fn passed(from: &HeaderMap) -> Vec<(header::HeaderName, header::HeaderValue)> {
+    [header::COOKIE, header::AUTHORIZATION, header::HeaderName::from_static("x-org-id"), header::HeaderName::from_static("x-request-id")]
+        .into_iter()
+        .filter_map(|name| from.get(&name).map(|value| (name, value.clone())))
+        .collect()
 }
 
 impl Api {
@@ -58,13 +77,25 @@ impl Api {
     /// Whether whoever sent these headers may do this; to read with GET, to change something with POST. A refusal comes
     /// back as the API said it.
     pub async fn may(&self, method: Method, permission: &str, from: &HeaderMap) -> Result<Result<Who, Answer>, Failed> {
-        // The credentials and the shop that was chosen, and nothing else of the request.
-        let passed: Vec<_> = [header::COOKIE, header::AUTHORIZATION, header::HeaderName::from_static("x-org-id"), header::HeaderName::from_static("x-request-id")]
-            .into_iter()
-            .filter_map(|name| from.get(&name).map(|value| (name, value.clone())))
-            .collect();
-        let answer = self.ask(method, &format!("/may?do={permission}"), &passed, Body::empty()).await?;
+        let answer = self.ask(method, &format!("/may?do={permission}"), &passed(from), Body::empty()).await?;
         Ok(if answer.status == StatusCode::OK { Ok(serde_json::from_slice(&answer.body)?) } else { Err(answer) })
+    }
+
+    /// Who sent these headers, a person or a counter, in which shop; and whether they may do `also`. Every member may read.
+    pub async fn member(&self, also: &str, from: &HeaderMap) -> Result<Result<Who, Answer>, Failed> {
+        let answer = self.ask(Method::GET, &format!("/may?also={also}"), &passed(from), Body::empty()).await?;
+        Ok(if answer.status == StatusCode::OK { Ok(serde_json::from_slice(&answer.body)?) } else { Err(answer) })
+    }
+
+    /// What a code stands for under the shop's own scheme. Somebody who is not signed in learns nothing, and is refused when
+    /// the items are read.
+    pub async fn named(&self, code: &str, from: &HeaderMap) -> Result<Named, Failed> {
+        let answer = self.ask(Method::GET, &format!("/catalogue/barcode-scheme/reading?code={}", crate::site_page::in_address(code)), &passed(from), Body::empty()).await?;
+        match answer.status {
+            StatusCode::OK => Ok(serde_json::from_slice(&answer.body)?),
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Ok(Named::default()),
+            other => Err(format!("the API answered {other}").into()),
+        }
     }
 
     /// What thousandths of a unit at prices in paise come to, by the arithmetic of a bill, which stands in the API's libraries

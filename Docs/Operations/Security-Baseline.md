@@ -113,6 +113,7 @@ SB-28 looks for known shapes. It is a net, not a proof: a secret of an unknown s
 | SB-45 | What a visitor reported about a shop cannot be read by the application, and only the platform's people can close a website or open it again | The rights of migration 0033; the engine's tests try each forbidden thing as the application's role; `smoke --sign-in` closes a site in the tile |
 | SB-46 | The engine lets nobody change anything whom the API would not: it asks for each request, passes on credentials only, and hands a refusal through | The engine's tests against a stand-in of the API; "tells another program of the tile" in the API suite; `smoke --sign-in` in the tile |
 | SB-47 | Under a shop's host nothing of the application answers: neither its API nor its health, signed in or not | The engine's tests ask for each under a shop's host; `smoke` asks the tile |
+| SB-48 | The engine shows a shop's items to its own members and counters only, and what an item cost only to those the API names (OD-034) | The engine's tests (another shop's item is not there; a cost is null for who may not see it); the API suite asks every address of the engine's catalogue as each role and as a counter; `smoke` asks the tile |
 
 ## 8. Backups
 

@@ -1,6 +1,6 @@
 # Webshopify One gateway (ADR-013): the only container of the tile with a published port.
 #
-#   <public host>/api/...   -> api  (NestJS)
+#   <public host>/api/...   -> api  (NestJS), and engine for what has moved to Rust
 #   <public host>/...       -> web  (Angular server: entry site and application)
 #   <shop>.<sites zone>/    -> engine (that shop's website, ADR-056)
 #
@@ -32,6 +32,12 @@ map $cookie_wso_lang $wso_root_lang {
     ta      ta;
     en      en;
     default $wso_browser_lang;
+}
+
+# A shop's items are read by the engine and changed by the API, under the same addresses (ADR-057).
+map "$request_method $uri" $wso_catalogue {
+    default http://wso-api:3000;
+    "~^(GET|HEAD) /api/v1/catalogue/(units|tax-classes|categories|products(/[^/]+)?)$" http://wso-engine:3000;
 }
 
 # Floods are slowed here before they reach the API. Per visitor address.
@@ -191,6 +197,13 @@ server {
         proxy_hide_header Cache-Control;
         add_header Cache-Control "no-store" always;
         proxy_pass $wso_engine;
+    }
+    location ^~ /api/v1/catalogue/ {
+        limit_req zone=wso_api burst=120 nodelay;
+        include /etc/nginx/snippets/wso-proxy.conf;
+        proxy_hide_header Cache-Control;
+        add_header Cache-Control "no-store" always;
+        proxy_pass $wso_catalogue;
     }
     location ^~ /api/ {
         limit_req zone=wso_api burst=120 nodelay;

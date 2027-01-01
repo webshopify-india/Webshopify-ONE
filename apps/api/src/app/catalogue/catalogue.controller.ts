@@ -4,7 +4,10 @@ import { requireTenant } from '../tenant/tenant-context';
 import { BarcodesService } from './barcodes.service';
 import { CatalogueService } from './catalogue.service';
 
-/** Catalogue: reference data, products and import. Reads are open to every member and device of the organisation. */
+/**
+ * Catalogue: what changes items, the shop's own barcodes, and what a scanned code stands for. Units, tax classes, groups and
+ * items are read from the engine, under the same addresses (ADR-057, `apps/engine/src/catalogue.rs`).
+ */
 @Controller('catalogue')
 @UseInterceptors(CostInterceptor)
 export class CatalogueController {
@@ -13,30 +16,10 @@ export class CatalogueController {
     private readonly barcodes: BarcodesService,
   ) {}
 
-  @Get('units')
-  units() {
-    return this.catalogue.units(requireTenant());
-  }
-
-  @Get('tax-classes')
-  taxClasses() {
-    return this.catalogue.taxClasses(requireTenant());
-  }
-
-  @Get('categories')
-  categories() {
-    return this.catalogue.categories(requireTenant());
-  }
-
   @Post('categories')
   @HttpCode(201)
   createCategory(@Body() body: Record<string, unknown>) {
     return this.catalogue.createCategory(requireTenant(), body ?? {});
-  }
-
-  @Get('products')
-  products(@Query('q') q?: string, @Query('limit') limit?: string) {
-    return this.catalogue.searchProducts(requireTenant(), q, limit ? Number(limit) : undefined);
   }
 
   @Post('products')
@@ -56,15 +39,16 @@ export class CatalogueController {
     return this.barcodes.updateScheme(requireTenant(), body ?? {});
   }
 
+  /** What one of the shop's own codes names, for the engine's search (ADR-057): an item by its scale code, or by a barcode or SKU. */
+  @Get('barcode-scheme/reading')
+  reading(@Query('code') code?: string) {
+    return this.barcodes.reading(requireTenant(), code);
+  }
+
   /** What a scanned code stands for: the item, how much of it and for how much. */
   @Get('scan')
   scan(@Query('code') code?: string) {
     return this.barcodes.scan(requireTenant(), code);
-  }
-
-  @Get('products/:id')
-  product(@Param('id') id: string) {
-    return this.catalogue.getProduct(requireTenant(), id);
   }
 
   @Patch('products/:id')

@@ -8,7 +8,7 @@ import { getReadyUrl, workspaceRoot } from '@nx/devkit';
  *    configured through .env locally and job env in CI (console OTP sender), with the
  *    development payment provider so a paid plan can be activated without a gateway
  *    (the API refuses that provider when NODE_ENV is production);
- *  - the Angular dev server, whose proxy forwards /api to the API (apps/admin-web/proxy.conf.json).
+ *  - the Angular dev server, whose proxy forwards /api to the API (apps/admin-web/proxy.conf.mjs).
  * Chromium only: the admin targets Chrome-class browsers and the POS ships in Electron.
  *
  * Start it the way CI does, after `nx build api`:
@@ -17,7 +17,7 @@ import { getReadyUrl, workspaceRoot } from '@nx/devkit';
  * to Chromium (without that it fetches Firefox and WebKit as well, 623 MB the suite never uses).
  */
 const baseURL = process.env['BASE_URL'] || getReadyUrl('http://localhost:4200');
-const apiPort = 3077; // keep in step with apps/admin-web/proxy.conf.json
+const apiPort = 3077; // keep in step with apps/admin-web/proxy.conf.mjs
 
 export default defineConfig({
   ...nxE2EPreset(import.meta.dirname, { testDir: './src' }),
@@ -38,7 +38,7 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
-      // The server side of new features (ADR-052); apps/admin-web/proxy.conf.json leads to it.
+      // The server side of new features (ADR-052); apps/admin-web/proxy.conf.mjs leads to it.
       command: 'dist/apps/engine/engine',
       url: 'http://127.0.0.1:3090/health',
       reuseExistingServer: true,

@@ -258,6 +258,12 @@ export class BarcodesService {
     };
   }
 
+  /** The rules are those of `scan`; the item itself is not looked up. */
+  async reading(ctx: TenantContext, code: string | undefined): Promise<{ scaleCode: number | null; item: string | null }> {
+    const reading = readScan(await withTenant(this.handle.db, ctx, (tx) => this.catalogue.schemeIn(tx, ctx.orgId)), (code ?? '').slice(0, 200));
+    return { scaleCode: reading.kind === 'weighed' ? reading.scaleCode : null, item: reading.kind === 'label' ? reading.facts.item : null };
+  }
+
   // ---- helpers --------------------------------------------------------------------
 
   /** The scheme's row, made if the shop has none yet, and held until the transaction ends. */

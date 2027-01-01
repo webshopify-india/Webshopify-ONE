@@ -320,6 +320,9 @@ if (flag('sign-in')) {
       check('robots.txt and the sitemap are its own, and the application is not there', robotsFile.status === 200 && map.status === 200 && map.text.includes(slug) && app.status === 404, `${robotsFile.status} ${map.status} ${app.status}`);
       // An item with a picture: sent to the engine with the session the API gave, and read on a page of its own (ADR-054).
       const item = json(await request('/api/v1/catalogue/products', { ...shop, method: 'POST', body: { name: 'Tile item', selling_price: 10, tax_class: 'NIL' } }));
+      // Written by the API and read by the engine, under the same address (ADR-057).
+      const [readBack, listed, nobody] = await Promise.all([request(`/api/v1/catalogue/products/${item?.id}`, shop), request('/api/v1/catalogue/products?q=tile', shop), request('/api/v1/catalogue/products')]);
+      check('an item is written by the API and read by the engine, and by nobody who is not signed in', json(readBack)?.variant?.sellingPrice === 10 && json(listed)?.[0]?.id === item?.id && nobody.status === 401, `${readBack.status} ${listed.status} ${nobody.status}`);
       await request('/api/v1/site/items', { ...shop, method: 'PUT', body: { shown: true, all: true } });
       const unknown = await request(`/api/v1/site/gallery/${item?.id}`);
       check('the engine asks the API who somebody is, and refuses a stranger', unknown.status === 401, `${unknown.status} ${unknown.text.slice(0, 120)}`);
