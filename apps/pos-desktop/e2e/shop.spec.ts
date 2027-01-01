@@ -1256,12 +1256,12 @@ for (const lang of ['ta', 'en'] as const) {
 }
 
 const api = process.env['WSO_API'];
-/** What reads the stock (ADR-058); behind the gateway both stand under one address. */
+/** What writes the items and reads the stock (ADR-058, ADR-059); behind the gateway both stand under one address. */
 const engine = process.env['WSO_ENGINE'];
 test('the same with the real cloud: a shop is made, its counter joins, and a changed price arrives', async () => {
   test.skip(!api || !engine, 'no API and engine here');
   const call = async (method: string, url: string, body?: object, token?: string) => {
-    const answer = await fetch(`${url.startsWith('/inventory/movements') ? engine : api}/api/v1${url}`, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    const answer = await fetch(`${/^\/(inventory\/movements|catalogue\/products)/.test(url) ? engine : api}/api/v1${url}`, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
     const json = (await answer.json()) as Record<string, never>;
     expect(answer.ok, `${method} ${url}: ${JSON.stringify(json)}`).toBe(true);
     return json;

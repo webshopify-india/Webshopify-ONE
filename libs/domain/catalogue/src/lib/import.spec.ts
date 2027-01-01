@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import cases from './import.cases.json';
 import { csvToObjects, normaliseHeader, parseCsv } from './csv';
 import { isValidEan13, mapHeaders, normaliseTaxClass, parseImportRows } from './import';
 
@@ -99,6 +100,21 @@ describe('parseImportRows', () => {
       { row: 1, field: 'selling_price', message: 'Above MRP', code: 'ABOVE_MRP' },
       { row: 2, field: 'barcode', message: 'Repeated in the file (row 1)' },
     ]);
+  });
+});
+
+describe('the cases the engine is held to as well (apps/engine/src/rows.rs)', () => {
+  const known = {
+    unitCodes: new Set(['PCS', 'KG', 'BAG']),
+    taxClassCodes: new Set(['NIL', 'EXEMPT', 'GST5', 'GST18', 'GST0_25']),
+    unitDecimals: new Map([['PCS', 0], ['KG', 3], ['BAG', 1]]),
+  };
+  const whole = (n: number | undefined, by: number) => (n === undefined ? undefined : Math.round(n * by));
+  it.each(cases.map((c) => [JSON.stringify(c.rows), c] as const))('%s', (_, c) => {
+    const { rows, errors } = parseImportRows(c.rows as unknown as Record<string, string>[], known);
+    expect(errors).toEqual(c.faults);
+    // Money in paise and quantities in thousandths, as the engine has them.
+    expect(rows.map((r) => JSON.parse(JSON.stringify({ ...r, mrp: whole(r.mrp, 100), sellingPrice: whole(r.sellingPrice, 100), costPrice: whole(r.costPrice, 100), reorderLevel: whole(r.reorderLevel, 1000) })))).toEqual(c.read);
   });
 });
 

@@ -31,6 +31,8 @@ const hasDb = Boolean(process.env['DATABASE_URL']);
 /** What the gateway leads to the engine (ADR-057): the suite asks the engine for it too, built beside the API. */
 const READ_BY_ENGINE = /^\/(catalogue\/(units|tax-classes|categories|products(\/[^/?]+)?)|inventory\/(levels|low-stock|exceptions|movements|batches|expiry))(\?|$)/;
 
+const WRITTEN_BY_ENGINE = /^(POST \/catalogue\/(categories|products|products\/import)|PATCH \/catalogue\/products\/[^/?]+)(\?|$)/;
+
 /** The files of a zip, by its own list at the end. */
 function unzipped(file: Buffer): Record<string, string> {
   const out: Record<string, string> = {}, end = file.length - 22;
@@ -61,8 +63,8 @@ describe.skipIf(!hasDb)('API end to end', () => {
 
   type Json = Record<string, unknown>;
   const call = async (method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, body?: unknown, headers: Record<string, string> = {}) => {
-    if (method === 'GET' && READ_BY_ENGINE.test(url)) {
-      const read = await fetch(`${engineUrl}/api/v1${url}`, { headers });
+    if ((method === 'GET' && READ_BY_ENGINE.test(url)) || WRITTEN_BY_ENGINE.test(`${method} ${url}`)) {
+      const read = await fetch(`${engineUrl}/api/v1${url}`, { method, headers: { ...headers, ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) });
       const text = await read.text();
       return { status: read.status, json: (text ? JSON.parse(text) : {}) as Json, headers: Object.fromEntries(read.headers) as Record<string, string | string[] | undefined> };
     }

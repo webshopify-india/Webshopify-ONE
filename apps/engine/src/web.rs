@@ -1,7 +1,7 @@
 //! What is asked from outside, through the gateway.
 
 use crate::page::{self, Filled, Lang, POLICY, REASONS, Wrong};
-use crate::{Failed, api, catalogue, db, gallery, order, orders, pictures, site, stock, text};
+use crate::{Failed, api, catalogue, db, gallery, goods, order, orders, pictures, site, stock, text};
 use axum::extract::{DefaultBodyLimit, Form, Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
@@ -52,9 +52,10 @@ pub fn router(parts: Parts) -> Router {
         .route("/p/{name}", get(site::picture))
         .route("/api/v1/catalogue/units", get(catalogue::units))
         .route("/api/v1/catalogue/tax-classes", get(catalogue::tax_classes))
-        .route("/api/v1/catalogue/categories", get(catalogue::categories))
-        .route("/api/v1/catalogue/products", get(catalogue::products))
-        .route("/api/v1/catalogue/products/{id}", get(catalogue::one))
+        .route("/api/v1/catalogue/categories", get(catalogue::categories).post(goods::add_group))
+        .route("/api/v1/catalogue/products", get(catalogue::products).post(goods::add))
+        .route("/api/v1/catalogue/products/import", post(goods::import).layer(DefaultBodyLimit::max(2 * 1024 * 1024)))
+        .route("/api/v1/catalogue/products/{id}", get(catalogue::one).patch(goods::change))
         .route("/api/v1/inventory/levels", get(stock::levels))
         .route("/api/v1/inventory/low-stock", get(stock::low))
         .route("/api/v1/inventory/exceptions", get(stock::below_zero))
@@ -265,7 +266,7 @@ mod tests {
     }
 
     async fn gone(db: &Client, shop: &Shop) {
-        for of in ["inventory.stock_movement", "inventory.batch_stock", "inventory.stock_snapshot", "inventory.batch", "inventory.location", "core.branch", "sites.shop_order_line", "sites.shop_order", "sites.picture", "catalogue.variant", "catalogue.product", "core.subscription", "sites.report", "sites.address", "sites.site", "core.audit_log"] {
+        for of in ["inventory.stock_movement", "inventory.batch_stock", "inventory.stock_snapshot", "inventory.batch", "inventory.location", "core.branch", "sites.shop_order_line", "sites.shop_order", "sites.picture", "catalogue.barcode", "catalogue.variant", "catalogue.product", "catalogue.category", "core.subscription", "sites.report", "sites.address", "sites.site", "core.audit_log"] {
             db.execute(&format!("DELETE FROM {of} WHERE org_id = $1::text::uuid"), &[&shop.org]).await.unwrap();
         }
         db.execute("DELETE FROM core.organisation WHERE id = $1::text::uuid", &[&shop.org]).await.unwrap();
@@ -285,7 +286,7 @@ mod tests {
         async fn who(method: axum::http::Method, headers: HeaderMap, State(read_only): State<String>, axum::extract::RawQuery(q): axum::extract::RawQuery) -> Response {
             let Some(org) = headers.get("x-org-id").and_then(|v| v.to_str().ok()) else { return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ "message": "Sign in required" }))).into_response() };
             let q = q.unwrap_or_default();
-            assert!(matches!(&*q, "do=sites.site.manage" | "do=sites.order.manage" | "also=catalogue.cost.view") || q.starts_with("also=catalogue.cost.view&at="), "{q}");
+            assert!(matches!(&*q, "do=sites.site.manage" | "do=sites.order.manage" | "do=catalogue.product.manage&also=catalogue.cost.view" | "also=catalogue.cost.view") || q.starts_with("also=catalogue.cost.view&at="), "{q}");
             assert!(!headers.contains_key("content-type"), "only credentials are passed on");
             if method == "POST" && org == read_only {
                 return (StatusCode::FORBIDDEN, Json(serde_json::json!({ "code": "ACCOUNT_READ_ONLY" }))).into_response();
@@ -396,6 +397,73 @@ mod tests {
         assert_eq!(found("2100007012509").await, [&*dal]);
         assert_eq!(found("W1*sku-toor dal*Q1").await, [&*dal]);
         assert!(found("2100009012509").await.is_empty());
+        gone(&db, &shop).await;
+        gone(&db, &other).await;
+    }
+
+    #[tokio::test]
+    async fn items_are_written_one_by_one_and_as_a_file_whole_or_not_at_all() {
+        let Some(db) = owner().await else { return };
+        let (shop, other) = (made(&db, "Goods One", false).await, made(&db, "Goods Two", false).await);
+        let app = router(parts(&api_of(other.org.clone()).await));
+        let send = async |method: &str, path: String, org: Option<&str>, costs: bool, body: &str| {
+            let mut request = Request::builder().method(method).uri(format!("/api/v1/catalogue/{path}")).header("host", "one.webshopify.in").header("content-type", "application/json");
+            for (name, value) in org.map(|org| ("x-org-id", org)).into_iter().chain(costs.then_some(("authorization", "Bearer sees costs"))) {
+                request = request.header(name, value);
+            }
+            let (head, body) = app.clone().oneshot(request.body(Body::from(body.to_owned())).unwrap()).await.unwrap().into_parts();
+            (head.status.as_u16(), serde_json::from_slice::<serde_json::Value>(&body.collect().await.unwrap().to_bytes()).unwrap_or_default())
+        };
+        let me = Some(&*shop.org);
+        let notes = async || db.query("SELECT entity || ' ' || action FROM core.audit_log WHERE org_id = $1::text::uuid ORDER BY id", &[&shop.org]).await.unwrap().iter().map(|r| r.get::<_, String>(0)).collect::<Vec<_>>();
+        let rice = r#"{"name":" Rice ","unit":"kg","tax_class":"5%","price":62.5,"cost_price":"41.37","category":"Grains","barcode":"8901030895470","sku":"R1"}"#;
+
+        // Nobody, and a shop that has run out.
+        for (method, path) in [("POST", "products"), ("POST", "categories"), ("POST", "products/import"), ("PATCH", "products/00000000-0000-4000-8000-000000000000")] {
+            assert_eq!(send(method, path.into(), None, true, rice).await.0, 401, "{path}");
+            assert_eq!(send(method, path.into(), Some(&other.org), true, rice).await.1["code"], "ACCOUNT_READ_ONLY", "{path}");
+        }
+        let (status, item) = send("POST", "products".into(), me, true, rice).await;
+        assert_eq!((status, &item["name"], &item["unit"]["code"], &item["taxClass"]["code"], &item["categoryName"]), (201, &"Rice".into(), &"KG".into(), &"GST5".into(), &"Grains".into()));
+        assert_eq!((item["variant"]["sellingPrice"].as_f64(), item["variant"]["costPrice"].as_f64(), &item["barcodes"][0]), (Some(62.5), Some(41.37), &"8901030895470".into()));
+        let id = item["id"].as_str().unwrap();
+        // A code of somebody else's item is refused, and nothing is left behind.
+        assert_eq!(send("POST", "products".into(), me, true, rice).await.1["code"], "BARCODE_IN_USE");
+        assert_eq!(send("POST", "products".into(), me, true, r#"{"name":"Other","tax_class":"NIL","price":1,"sku":"R1","category":"Never"}"#).await.1["code"], "SKU_IN_USE");
+        let (status, wrong) = send("POST", "products".into(), me, true, r#"{"name":"","tax_class":"NIL","price":"x"}"#).await;
+        assert_eq!((status, wrong["errors"].as_array().unwrap().len()), (400, 2));
+        assert_eq!([send("POST", "products".into(), me, true, "{").await.0, send("POST", "products".into(), me, true, "[1]").await.0], [400, 400]);
+
+        // What is not said stays; who does not see costs is told none and takes none away.
+        let (status, item) = send("PATCH", format!("products/{id}"), me, false, r#"{"selling_price":64,"barcode":"PACK-1"}"#).await;
+        assert_eq!((status, &item["name"], item["variant"]["sellingPrice"].as_f64(), &item["variant"]["costPrice"], &item["barcodes"]), (200, &"Rice".into(), Some(64.0), &serde_json::Value::Null, &serde_json::json!(["PACK-1", "8901030895470"])));
+        let cost: f64 = db.query_one("SELECT cost_price::float8 FROM catalogue.variant WHERE product_id = $1::text::uuid", &[&id]).await.unwrap().get(0);
+        assert_eq!(cost, 41.37);
+        assert_eq!(notes().await, ["product create", "product update", "variant price"]);
+        // Another shop's item is not there to be changed.
+        let theirs = product(&db, &other.org, "Theirs").await;
+        assert_eq!(send("PATCH", format!("products/{theirs}"), me, true, r#"{"selling_price":1}"#).await.1["code"], "PRODUCT_NOT_FOUND");
+
+        // A file: looked at, refused whole for one wrong row, and written.
+        let file = |mode: &str, rows: &str| format!(r#"{{"mode":"{mode}","rows":[{rows}]}}"#);
+        let good = r#"{"sku":"r1","name":"Rice","tax":"5","price":"65"},{"name":"Soap","gst":"18","rate":"30","mrp":"35","ean":"12345678","group":"Wash"},{"name":"Soap","gst":"18","rate":"31","ean":"12345679","group":"Wash"}"#;
+        let count = async || db.query_one("SELECT count(id) FROM catalogue.product WHERE org_id = $1::text::uuid", &[&shop.org]).await.unwrap().get::<_, i64>(0);
+        let (_, report) = send("POST", "products/import".into(), me, true, &file("validate", good)).await;
+        assert_eq!((&report["valid"], &report["created"], count().await), (&3.into(), &0.into(), 1));
+        let (_, report) = send("POST", "products/import".into(), me, true, &file("commit", &format!(r#"{good},{{"sku":"NEW","name":"Bad","tax":"5","price":"1","barcode":"PACK-1"}}"#))).await;
+        assert_eq!((&report["errors"][0]["message"], &report["created"], count().await), (&"Already on item R1".into(), &0.into(), 1));
+        let (_, report) = send("POST", "products/import".into(), me, true, &file("commit", good)).await;
+        assert_eq!((&report["created"], &report["updated"], count().await), (&2.into(), &1.into(), 3));
+        // A price is held against the MRP the item has, which the file does not say.
+        let (_, report) = send("POST", "products/import".into(), me, true, &file("commit", r#"{"name":"Soap","gst":"18","rate":"36","ean":"12345678"}"#)).await;
+        assert_eq!(report["errors"][0]["code"], "ABOVE_MRP");
+        for (body, says) in [(r#"{"mode":"x"}"#, "mode must be validate or commit"), (r#"{"mode":"commit"}"#, "rows must be a list of objects"), (r#"{"mode":"commit","rows":[]}"#, "rows is empty")] {
+            assert_eq!(send("POST", "products/import".into(), me, true, body).await.1["message"], says);
+        }
+
+        let (status, group) = send("POST", "categories".into(), me, true, r#"{"name":" Snacks ","nameTa":"நொறுக்கு"}"#).await;
+        assert_eq!((status, &group["name"], &group["nameTa"]), (201, &"Snacks".into(), &"நொறுக்கு".into()));
+        assert_eq!(send("POST", "categories".into(), me, true, r#"{"name":"Snacks"}"#).await.1["code"], "ALREADY_EXISTS");
         gone(&db, &shop).await;
         gone(&db, &other).await;
     }

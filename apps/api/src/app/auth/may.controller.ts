@@ -52,9 +52,9 @@ export class MayController {
 
   @Post()
   @HttpCode(200)
-  change(@Query('do') permission?: string): Promise<Who> {
+  change(@Query('do') permission?: string, @Query('also') also?: string): Promise<Who> {
     if (!permission) throw new BadRequestException('do must name a permission');
-    return this.answer(permission, undefined);
+    return this.answer(permission, also);
   }
 
   private async answer(permission: string | undefined, also: string | undefined): Promise<Who> {

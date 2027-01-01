@@ -1,5 +1,5 @@
-//! A shop's items, read (ADR-057): units, tax classes, groups, and the items themselves. Writing them, and what a scanned
-//! code stands for, is still the API's: the counter reads codes by the same rules.
+//! A shop's items, read (ADR-057): units, tax classes, groups, and the items themselves. `goods.rs`
+//! writes them. What a scanned code stands for is the API's: the counter reads codes by the same rules.
 
 use crate::gallery::{away_as, is_uuid, refused};
 use crate::web::Parts;
@@ -63,7 +63,7 @@ pub async fn categories(State(parts): State<Parts>, headers: HeaderMap) -> Respo
 /// Items with their one variant (`ProductView` in the API): those that `which` picks, by name, and no more than `most`. Picked
 /// first and told of afterwards, so that a shop's other items and barcodes are not gone through for each one shown.
 /// `$1`: whether the caller sees what it cost.
-fn items(which: &str, most: &str) -> String {
+pub fn items(which: &str, most: &str) -> String {
     format!(
         "WITH picked AS MATERIALIZED (
             SELECT p.id, v.id AS variant_id FROM catalogue.product p JOIN catalogue.variant v ON v.product_id = p.id
