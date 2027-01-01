@@ -66,7 +66,7 @@ One sentence per box:
 | Application | Where the owner, manager and accountant work: dashboard, counters, people, products, stock, subscription | Built for these areas (WSO-022 to WSO-026); billing, customers and reports follow |
 | API | Every rule and every piece of data goes through it | Built for the areas above |
 | Windows billing counter | Bills at the shop, with or without internet | Planned (M07); its registration and cashier PIN are built |
-| Shop websites | Each shop's own site and online store | Planned (M08, M09) |
+| Shop websites | Each shop's own site and online store | First page built (WSO-073, ADR-049), waiting for its domain (OD-011); the rest planned (M08, M09) |
 | Worker | Background work: reports, notifications, exports | Planned; a placeholder exists |
 | PostgreSQL | One database for all shops, each shop walled off by row-level security | Built |
 | Cloudflare, SMS, payment gateway | Outside services | Cloudflare: the tunnel of the main website (OD-008, ADR-013). SMS sender: OD-029; until then codes are passed on by the operator (ADR-014). Payments: OD-009 |
@@ -285,7 +285,9 @@ sequenceDiagram
 
 The counter is a full program on the shop's PC with its own database. A bill is complete the moment it is saved locally; sync only copies it to the cloud. Products, prices and tax rates flow down; bills, payments and stock changes flow up, each with a key so that sending twice never creates two. The rules that already exist for it: device registration, cashier PIN, the stock ledger's append-only history, and tax rates by date from the same library the cloud uses. Detail: `Offline-Sync-Architecture.md`, ADR-004.
 
-## 10. Shop websites and domains (planned, M08 and M09)
+## 10. Shop websites and domains (M08 and M09)
+
+Built (WSO-073, ADR-049): one page for each shop, in Tamil and English, with hours, address, WhatsApp and the items it chooses; written and looked at in the application, sent by the API as plain HTML under the shop's own host. What follows is the plan around it.
 
 Each shop gets a website on a platform address at sign-up and can connect its own domain with automatic HTTPS. The site reads the same products and stock as the counter. These sites are served by a separate application on separate hosts, never under `one.webshopify.in`. Detail: `Custom-Domain-Architecture.md`, ADR-005.
 

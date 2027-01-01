@@ -840,6 +840,96 @@ for (const lang of LANGS) {
         await expect(page.getByRole('row').filter({ hasText: 'Toor Dal' })).toHaveCount(1);
       });
 
+      test('the owner writes the shop’s website, chooses items, looks at it and publishes it; a visitor reads it in both languages (ADR-049)', async ({ page }) => {
+        const slug = `kadai-${lang}-${stamp}`;
+        await page.goto('/app/website');
+        await expect(page.getByTestId('site-state')).toHaveText(t('website.state.none'));
+        const frame = page.frameLocator('iframe');
+        // Before a word is written there is already a page to look at, with the shop's name.
+        await expect(frame.getByRole('heading', { level: 1 })).not.toBeEmpty();
+
+        // A phone number typed wrongly is named and nothing is lost.
+        await page.getByLabel(t('website.address'), { exact: true }).fill(slug);
+        await page.getByLabel(t('website.aboutTa'), { exact: true }).fill('தினமும் புதிய மளிகைப் பொருட்கள்.\nவீட்டுத் தேவை எல்லாம் ஒரே இடத்தில்.');
+        await page.getByLabel(t('website.aboutEn'), { exact: true }).fill('Fresh groceries every day.\n<b>Everything</b> for the home.');
+        await page.getByLabel(t('website.placeEn'), { exact: true }).fill('12 Main Road\nMadurai 625001');
+        await page.getByLabel(t('website.placeTa'), { exact: true }).fill('12 மெயின் ரோடு\nமதுரை 625001');
+        await page.getByLabel(t('website.phone'), { exact: true }).fill('04522345678');
+        await page.getByLabel(t('website.whatsapp'), { exact: true }).fill('12345');
+        await page.getByRole('button', { name: t('website.save'), exact: true }).click();
+        await expect(page.getByRole('alert')).toContainText(t('website.whatsapp'));
+        await expect(page.getByLabel(t('website.whatsapp'), { exact: true })).toHaveAttribute('aria-invalid', 'true');
+        await page.getByLabel(t('website.whatsapp'), { exact: true }).fill('98765 43210');
+        const sunday = page.getByRole('group', { name: t('website.day6') });
+        await sunday.getByRole('checkbox').uncheck();
+        await expect(sunday.getByLabel(t('website.from'))).toHaveCount(0);
+        const publish = page.getByRole('button', { name: t('website.publish'), exact: true });
+        await expect(publish).toBeDisabled();
+        await page.getByRole('button', { name: t('website.save'), exact: true }).click();
+        await expect(page.getByText(t('website.saved'), { exact: true })).toBeVisible();
+
+        // Items: all, then one of them off again. Each choice is kept at once.
+        await page.getByRole('button', { name: t('website.showAll') }).click();
+        const ticks = page.locator('.items').getByRole('checkbox');
+        await expect(ticks.first()).toBeChecked();
+        const off = (await page.locator('.items li').first().locator('label span').innerText()).trim();
+        await ticks.first().uncheck();
+        await expect(page.getByTestId('site-items')).not.toContainText(t('website.itemsCount', { shown: 0, all: 0 }));
+        await expect(frame.getByText('₹').first()).toBeVisible();
+        await expect(frame.getByText(off, { exact: true })).toHaveCount(0);
+        // The preview is styled under this page's own policy, and what was typed as markup is words.
+        expect(await frame.locator('.act.main').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(11, 95, 88)');
+        await page.getByRole('button', { name: 'English', exact: true }).last().click();
+        await expect(frame.getByText('<b>Everything</b> for the home.')).toBeVisible();
+        await page.locator('iframe').screenshot({ path: test.info().outputPath(`63a-website-preview-${lang}.png`) });
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.screenshot({ path: test.info().outputPath(`63-website-${lang}.png`), fullPage: true });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expectNoSidewaysScroll(page);
+        await page.screenshot({ path: test.info().outputPath(`63b-website-phone-${lang}.png`), fullPage: true });
+        await page.setViewportSize({ width: 1280, height: 800 });
+
+        await publish.click();
+        await expect(page.getByTestId('site-state')).toHaveText(t('website.state.live'));
+        await expect(page.getByRole('link', { name: `${slug}.sites.test` })).toBeVisible();
+
+        // A visitor: the host leads to the shop, as the gateway passes it on.
+        const visitor = await page.context().browser()!.newContext({ viewport: { width: 390, height: 844 } });
+        try {
+          const site = await visitor.newPage();
+          const blocked: string[] = [];
+          site.on('console', (m) => void (m.type() === 'error' && blocked.push(m.text())));
+          await site.route(`https://${slug}.sites.test/**`, async (route) => {
+            const path = new URL(route.request().url()).pathname.slice(1) || 'root';
+            const answer = await page.request.get(`http://127.0.0.1:3077/api/v1/site-page/${path}`, { headers: { host: `${slug}.sites.test` } });
+            await route.fulfill({ status: answer.status(), headers: answer.headers(), body: await answer.body() });
+          });
+          const answer = await site.goto(`https://${slug}.sites.test/`);
+          expect(answer?.status()).toBe(200);
+          const first = (await site.locator('html').getAttribute('lang')) as Lang;
+          for (const spoken of [first, first === 'ta' ? 'en' : 'ta'] as const) {
+            await expect(site.locator('html')).toHaveAttribute('lang', spoken);
+            await expect(site.locator('tr.now')).toHaveCount(1);
+            await expect(site.getByRole('link', { name: 'WhatsApp' })).toHaveAttribute('href', /^https:\/\/wa\.me\/919876543210\?text=/);
+            await expect(site.getByText(off, { exact: true })).toHaveCount(0);
+            await expectNoSidewaysScroll(site);
+            await site.screenshot({ path: test.info().outputPath(`64-shop-site-phone-${spoken}.png`), fullPage: true });
+            await site.setViewportSize({ width: 1280, height: 800 });
+            await site.screenshot({ path: test.info().outputPath(`64b-shop-site-${spoken}.png`), fullPage: true });
+            await site.setViewportSize({ width: 390, height: 844 });
+            if (spoken === first) await site.getByRole('link', { name: first === 'ta' ? 'English' : 'தமிழ்' }).click();
+          }
+          expect(blocked).toEqual([]);
+
+          await page.getByRole('button', { name: t('website.unpublish') }).click();
+          await page.getByRole('button', { name: t('website.unpublishYes') }).click();
+          await expect(page.getByTestId('site-state')).toHaveText(t('website.state.none'));
+          expect((await site.goto(`https://${slug}.sites.test/`))?.status()).toBe(404);
+        } finally {
+          await visitor.close();
+        }
+      });
+
       test('a line that is lost on the way leaves no empty page: it is said, and one press opens it (ISS-085)', async ({ page }) => {
         const once = async (url: string | RegExp) => page.route(url, (route) => route.abort('connectionreset'), { times: 1 });
         const nav = page.getByRole('link', { name: t('nav.stock'), exact: true });

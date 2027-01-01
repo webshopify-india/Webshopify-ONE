@@ -45,6 +45,7 @@ export const appRoutes: Route[] = [
       { path: 'users', title: 'nav.users', canActivate: [roleGuard(['owner', 'manager'])], loadComponent: () => import('./pages/users/users.page').then((m) => m.UsersPage) },
       { path: 'products', title: 'nav.products', loadComponent: () => import('./pages/products/products.page').then((m) => m.ProductsPage) },
       { path: 'products/import', title: 'products.import', canActivate: [roleGuard(['owner', 'manager'])], loadComponent: () => import('./pages/products/import.page').then((m) => m.ImportPage) },
+      { path: 'website', title: 'nav.website', canActivate: [roleGuard(['owner', 'manager'])], loadComponent: () => import('./pages/website/website.page').then((m) => m.WebsitePage) },
       { path: 'labels', title: 'nav.labels', loadComponent: () => import('./pages/labels/labels.page').then((m) => m.LabelsPage) },
       { path: 'labels/pack', title: 'pack.title', loadComponent: () => import('./pages/labels/pack-labels.page').then((m) => m.PackLabelsPage) },
       { path: 'stock', title: 'nav.stock', loadComponent: () => import('./pages/stock/stock.page').then((m) => m.StockPage) },

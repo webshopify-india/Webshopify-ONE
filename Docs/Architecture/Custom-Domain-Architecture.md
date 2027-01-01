@@ -2,6 +2,8 @@
 
 Status: Draft v0 for M03 review · Owner: Founder (technical lead) · Last updated: 2026-12-30 · Decision: ADR-005
 
+> Built so far (WSO-073, ADR-049): a one-page website for each shop under `<slug>.<zone>`, answered by the API through the gateway, without Redis, edge caching by tag or custom domains. The zone itself is still to be chosen (OD-011); below is the plan.
+
 ## 1. What the customer gets
 
 Every organisation gets a website on a platform subdomain the moment it signs up, and can connect a domain it owns, with HTTPS, without touching hosting. The customer keeps ownership and control of the domain; cancelling the subscription never locks the domain.

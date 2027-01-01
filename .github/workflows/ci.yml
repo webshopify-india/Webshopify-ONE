@@ -136,6 +136,7 @@ jobs:
         run: |
           docker network create webshopify-net
           node scripts/deploy/init-env.mjs --file "$TILE" --id webshopify-one-ci --backups "$RUNNER_TEMP/backups"
+          echo 'WSO_SITES_ZONE=sites.test' >> "$TILE"
       - name: Build the images, start the tile, check it through the gateway
         run: node scripts/deploy/release.mjs --env-file "$TILE"
       - name: Sign in through the gateway with a code read from the API log
