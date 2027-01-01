@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 /**
- * Known advisories against the Rust packages of apps/pictures (SB-43): asks osv.dev, which carries RustSec's list, for each
+ * Known advisories against the Rust packages of apps/pictures and apps/engine (SB-43): asks osv.dev, which carries RustSec's list, for each
  * package and version of Cargo.lock. Any advisory fails, unless it is named below with its reason.
  */
 import { readFileSync } from 'node:fs';
 
 const ACCEPTED = {};
-const lock = readFileSync(new URL('../../apps/pictures/Cargo.lock', import.meta.url), 'utf8');
-const crates = [...lock.matchAll(/\[\[package\]\]\nname = "([^"]+)"\nversion = "([^"]+)"\nsource = /g)].map(([, name, version]) => ({ name, version }));
-if (crates.length < 10) throw new Error(`only ${crates.length} packages read from Cargo.lock`);
+const crates = ['pictures', 'engine'].flatMap((app) =>
+  [...readFileSync(new URL(`../../apps/${app}/Cargo.lock`, import.meta.url), 'utf8').matchAll(/\[\[package\]\]\nname = "([^"]+)"\nversion = "([^"]+)"\nsource = /g)].map(([, name, version]) => ({ name, version })),
+);
+if (crates.length < 10) throw new Error(`only ${crates.length} packages read`);
 const res = await fetch('https://api.osv.dev/v1/querybatch', {
   method: 'POST',
   headers: { 'content-type': 'application/json' },

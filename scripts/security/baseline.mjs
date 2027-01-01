@@ -382,13 +382,13 @@ if (flag('tile') || flag('limits')) {
   const docker = (argv) => execFileSync('docker', argv, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   const compose = ['compose', '--env-file', envFile, '-f', path.join(root, 'infra/casaos/docker-compose.yml')];
   const containers = {};
-  for (const service of ['gateway', 'web', 'api', 'postgres', 'backup']) {
+  for (const service of ['gateway', 'web', 'api', 'engine', 'postgres', 'backup']) {
     const cid = docker([...compose, 'ps', '-q', service]).trim().split('\n')[0];
     containers[service] = cid ? JSON.parse(docker(['inspect', cid]))[0] : null;
   }
   const running = Object.entries(containers).filter(([, c]) => c?.State?.Running);
-  check('SB-22', 'the tile is running: gateway, web, API, PostgreSQL and backup', running.length === 5, `running: ${running.map(([s]) => s).join(', ') || 'none'}`);
-  if (running.length === 5) {
+  check('SB-22', 'the tile is running: gateway, web, API, engine, PostgreSQL and backup', running.length === 6, `running: ${running.map(([s]) => s).join(', ') || 'none'}`);
+  if (running.length === 6) {
     const bindings = (c) => Object.values(c.HostConfig.PortBindings ?? {}).flat().filter(Boolean);
     const published = Object.entries(containers).filter(([, c]) => bindings(c).length > 0).map(([s]) => s);
     const gatewayPorts = bindings(containers.gateway);
@@ -406,7 +406,7 @@ if (flag('tile') || flag('limits')) {
     const hardened = (c) => c.HostConfig.ReadonlyRootfs === true && (c.HostConfig.CapDrop ?? []).map((x) => x.toUpperCase()).includes('ALL') && (c.HostConfig.SecurityOpt ?? []).some((o) => o.startsWith('no-new-privileges')) && c.HostConfig.Privileged === false;
     const added = (c) => (c.HostConfig.CapAdd ?? []).map((x) => x.toUpperCase().replace(/^CAP_/, '')).sort().join(',');
     const state = (c) => `user "${c.Config.User ?? ''}", read-only ${c.HostConfig.ReadonlyRootfs}, dropped ${JSON.stringify(c.HostConfig.CapDrop)}, added ${JSON.stringify(c.HostConfig.CapAdd)}, ${JSON.stringify(c.HostConfig.SecurityOpt)}`;
-    for (const service of ['api', 'web']) {
+    for (const service of ['api', 'engine', 'web']) {
       const c = containers[service];
       const user = c.Config.User ?? '';
       check('SB-24', `${service} runs as an unprivileged user on a read-only file system, with every capability dropped`, user !== '' && user !== 'root' && !/^0(:|$)/.test(user) && hardened(c) && added(c) === '', state(c));
@@ -437,6 +437,9 @@ if (flag('tile') || flag('limits')) {
     const ownerOnly = ['DATABASE_OWNER_URL', 'POSTGRES_PASSWORD', 'BACKUP_PASSPHRASE', 'WSO_OWNER_DB_PASSWORD'];
     const apiHolds = ownerOnly.filter((name) => name in api);
     check('SB-25', "the API signs in to the database as the application role and holds neither the owner's password nor the backup passphrase", dbUser === 'wso_app' && apiHolds.length === 0, `database user "${dbUser}"; also given: ${apiHolds.join(', ') || 'nothing'}`);
+    const engine = envOf(containers.engine);
+    const engineHolds = Object.keys(engine).filter((name) => ownerOnly.includes(name) || /SECRET|PASSPHRASE|TOKEN/.test(name));
+    check('SB-25', "the engine signs in to the database as the application role and is given no other secret", userOf(engine.DATABASE_URL) === 'wso_app' && engineHolds.length === 0, `database user "${userOf(engine.DATABASE_URL)}"; also given: ${engineHolds.join(', ') || 'nothing'}`);
     const webSecrets = Object.keys(web).filter((name) => /SECRET|PASSWORD|PASSPHRASE|TOKEN|DATABASE/.test(name));
     check('SB-25', 'the web server is given no secret and no database address', webSecrets.length === 0, webSecrets.join(', '));
     check('SB-26', 'the API runs with its production switches: no development sign-in codes, no test payments', api.NODE_ENV === 'production' && api.OTP_PROVIDER !== 'console' && Boolean(api.OTP_PROVIDER) && api.PAYMENT_PROVIDER !== 'test' && api.TENANT_SOURCE !== 'dev-headers', `NODE_ENV=${api.NODE_ENV} OTP_PROVIDER=${api.OTP_PROVIDER} PAYMENT_PROVIDER=${api.PAYMENT_PROVIDER ?? ''} TENANT_SOURCE=${api.TENANT_SOURCE ?? ''}`);

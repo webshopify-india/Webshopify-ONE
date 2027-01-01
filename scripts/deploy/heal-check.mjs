@@ -67,7 +67,7 @@ check('api: is healthy again once the database is back', (await until(() => heal
 
 // 3. The same images under another name report the wrong version, which fails the checks after a release.
 const good = setting('WSO_VERSION');
-const names = ['gateway', 'web', 'api', 'backup'];
+const names = ['gateway', 'web', 'api', 'engine', 'backup'];
 const tag = (version) => names.forEach((n) => run('docker', ['tag', `webshopify-one-${n}:${good}`, `webshopify-one-${n}:${version}`]));
 const bad = [`${good}-bad`, `${good}-bad-database`];
 try {

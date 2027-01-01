@@ -134,6 +134,20 @@ docker compose --env-file infra/casaos/.env -f infra/casaos/docker-compose.yml l
 
 The line shows the number with its middle hidden (`98xxxxxx10`) and the six digits. A code works once and for ten minutes.
 
+## Reports of a shop's website (ADR-053)
+
+On the server, in the repository's folder:
+
+```
+W="docker compose --env-file infra/casaos/.env -f infra/casaos/docker-compose.yml run --rm operator"
+$W reports                                   # what waits, the oldest first
+$W report-done 7 "looked at, nothing wrong"  # report 7 is done, the site stands
+$W site-close murugan-stores "Pictures of other people without their consent"
+$W site-open murugan-stores
+```
+
+The shop reads the reason as it is written here. Whoever reported is forgotten once the report is done. `node scripts/deploy/watch.mjs` says how many wait.
+
 ## Backups
 
 The `backup` service writes one encrypted backup a day to `/DATA/AppData/webshopify-one/backups`, keeps 14 days, and once a week restores the newest one into a scratch database and compares every table with the live one.

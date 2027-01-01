@@ -22,6 +22,7 @@ interface Kept {
   published: SiteDetails | null;
   publishedAt: string | null;
   changed: boolean;
+  blocked: string | null;
 }
 
 export interface Visit {
@@ -150,6 +151,7 @@ export class SitesService {
       const site = await this.kept(tx, ctx.orgId, true);
       const slug = await this.slug(tx, ctx.orgId);
       if (!site || !slug) throw new ConflictException({ message: 'Save the website and its address first', code: 'SITE_NOT_READY' });
+      if (site.blocked) throw new ConflictException({ message: 'The platform has taken this website down', code: 'SITE_BLOCKED' });
       if (!site.draft.address && !site.draft.phone && !site.draft.whatsapp) throw new ConflictException({ message: 'Visitors need an address or a phone number', code: 'SITE_NO_CONTACT' });
       await tx.execute(sql`UPDATE sites.site SET published = draft, published_at = now(), published_by = ${ctx.userId ?? null} WHERE org_id = ${ctx.orgId}`);
       await this.audit.record(tx, ctx, { entity: 'site', entityId: site.id, action: 'published', after: { slug, ...site.draft } });
@@ -176,7 +178,8 @@ export class SitesService {
     const orgId = await this.shopAt(slug);
     if (!orgId) return missing;
     return withTenant(this.handle.db, { orgId }, async (tx) => {
-      const site = (await this.kept(tx, orgId))?.published;
+      const kept = await this.kept(tx, orgId);
+      const site = kept?.blocked ? null : kept?.published;
       const account = await this.account(tx, orgId);
       if (!site || !account.open) return missing;
       const origin = `https://${slug}.${this.zone}`;
@@ -199,7 +202,7 @@ export class SitesService {
     return withTenant(this.handle.db, { orgId }, async (tx) => {
       const { rows: [r] } = await tx.execute<Row>(sql`
         SELECT ${size === 's' ? sql`c.small` : sql`c.large`} AS file, c.product_id, p.name, p.name_ta, p.hsn_code, p.online_visible AND p.deleted_at IS NULL AS visible
-        FROM sites.picture c JOIN sites.site s ON s.org_id = c.org_id AND s.published IS NOT NULL LEFT JOIN catalogue.product p ON p.org_id = c.org_id AND p.id = c.product_id
+        FROM sites.picture c JOIN sites.site s ON s.org_id = c.org_id AND s.published IS NOT NULL AND s.blocked_at IS NULL LEFT JOIN catalogue.product p ON p.org_id = c.org_id AND p.id = c.product_id
         WHERE c.org_id = ${orgId} AND c.key = ${key}`);
       if (!r?.['file'] || (r['product_id'] !== null && (!r['visible'] || kept(r))) || !(await this.account(tx, orgId)).open) return null;
       return r['file'] as Buffer;
@@ -226,6 +229,7 @@ export class SitesService {
       details,
       publishedAt: kept?.publishedAt ?? null,
       changed: kept?.changed ?? false,
+      blocked: kept?.blocked ?? null,
       demo: (await this.account(tx, orgId)).demo,
       items: await this.counts(tx, orgId),
       picture: carried((await tx.execute<Row>(sql`SELECT small FROM sites.picture WHERE org_id = ${orgId} AND product_id IS NULL`)).rows[0]?.['small']),
@@ -233,9 +237,9 @@ export class SitesService {
   }
 
   private async kept(tx: Tx, orgId: string, lock = false): Promise<Kept | null> {
-    const { rows: [r] } = await tx.execute<Row>(sql`SELECT id, draft, published, published_at, published IS NOT NULL AND published <> draft AS changed FROM sites.site WHERE org_id = ${orgId} ${lock ? sql`FOR UPDATE` : sql``}`);
+    const { rows: [r] } = await tx.execute<Row>(sql`SELECT id, draft, published, published_at, published IS NOT NULL AND published <> draft AS changed, blocked_reason FROM sites.site WHERE org_id = ${orgId} ${lock ? sql`FOR UPDATE` : sql``}`);
     if (!r) return null;
-    return { id: r['id'] as string, draft: r['draft'] as SiteDetails, published: r['published'] as SiteDetails | null, publishedAt: r['published_at'] ? new Date(r['published_at'] as string).toISOString() : null, changed: r['changed'] as boolean };
+    return { id: r['id'] as string, draft: r['draft'] as SiteDetails, published: r['published'] as SiteDetails | null, publishedAt: r['published_at'] ? new Date(r['published_at'] as string).toISOString() : null, changed: r['changed'] as boolean, blocked: r['blocked_reason'] as string | null };
   }
 
   private async slug(tx: Tx, orgId: string): Promise<string | null> {

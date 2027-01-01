@@ -49,16 +49,16 @@ const secure = base.protocol === 'https:';
 const direct = ['127.0.0.1', 'localhost'].includes(base.hostname);
 
 /** One request, no redirects followed, any header allowed (Host included). */
-function request(pathname, { method = 'GET', headers = {}, body } = {}) {
+function request(pathname, { method = 'GET', headers = {}, body, form } = {}) {
   return new Promise((resolve) => {
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = form ?? (body === undefined ? undefined : JSON.stringify(body));
     const req = (secure ? https : http).request(
       {
         host: base.hostname,
         port: base.port || (secure ? 443 : 80),
         path: pathname,
         method,
-        headers: { ...(payload ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } : {}), ...headers },
+        headers: { ...(payload ? { 'content-type': form === undefined ? 'application/json' : 'application/x-www-form-urlencoded', 'content-length': Buffer.byteLength(payload) } : {}), ...headers },
         timeout: 15000,
       },
       (res) => {
@@ -318,6 +318,19 @@ if (flag('sign-in')) {
       check('what the shop wrote stays words, under a policy that lets nothing run', ta.text.includes('1 &#60;b&#62;Main') && !ta.text.includes('<b>Main') && header(ta, 'content-security-policy').includes("default-src 'none'") && !header(ta, 'content-security-policy').includes('unsafe'), header(ta, 'content-security-policy'));
       check('it is kept for a minute and sets no cookie', header(ta, 'cache-control') === 'public, max-age=60' && !ta.headers['set-cookie'], `${header(ta, 'cache-control')}`);
       check('robots.txt and the sitemap are its own, and the application is not there', robotsFile.status === 200 && map.status === 200 && map.text.includes(slug) && app.status === 404, `${robotsFile.status} ${map.status} ${app.status}`);
+      // A visitor reports it: the form and the answer come from the engine (ADR-052, ADR-053).
+      const form = await request('/ta/report', host);
+      check('a visitor can report the website, on a page under a policy that lets nothing run', form.status === 200 && /<form method="post" action="\/ta\/report">/.test(form.text) && header(form, 'content-security-policy').includes("default-src 'none'"), `${form.status}`);
+      const reported = await fetch(new URL('/ta/report', base), { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'reason=false&message=tile+check' }).then((r) => r.status, () => 0);
+      check('no other host takes a report', reported !== 303, `${reported}`);
+      const reportTo = await request('/ta/report', { ...host, method: 'POST', form: 'reason=false&message=tile+check' });
+      check('the report arrives', reportTo.status === 303 && header(reportTo, 'location') === '/ta/report/sent', `${reportTo.status} ${header(reportTo, 'location')}`);
+      const operator = (...words) => execFileSync('docker', ['compose', '--env-file', path.resolve(root, envFile), '-f', path.resolve(root, 'infra/casaos/docker-compose.yml'), 'run', '--rm', '--no-deps', 'operator', ...words], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      const waiting = operator('reports');
+      check("the platform's people read it on the server", waiting.includes(slug) && waiting.includes('tile check'), waiting.slice(0, 300));
+      operator('site-close', slug, 'closed by the check of the tile');
+      const closed = await request('/', host);
+      check('and take the website down', closed.status === 404, `${closed.status}`);
       const under = await request('/api/v1/site-page/root', { headers: english });
       check("the shop's page is not served under the application's own host", under.status === 404, `${under.status}`);
     }

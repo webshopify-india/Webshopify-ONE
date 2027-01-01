@@ -4,6 +4,14 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2027-01-01 — A visitor can report a website (WSO-077)
+
+- **The first feature in Rust**: a small service, `apps/engine`, beside the API in the same tile. 1.3 MB of memory.
+- **A form at the foot of every shop's website.** What is written reaches the platform's people on the server's command line, and never the shop.
+- **A website can be taken down**, with the reason for the shop, and opened again.
+- ADR-053. Migration 0033. Pull request #93 was merged and released on the owner's word (`81d222b`).
+- Seen on the way: the developer's disk is 91% full; the live site's is at 78%.
+
 ## 2027-01-01 — A faster import, and a decision for Rust (WSO-076)
 
 - **An import of 2,000 items takes about a second**, a tenth of before. The rows are gone through in memory and written together; what comes out is the same.

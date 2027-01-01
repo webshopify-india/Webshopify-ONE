@@ -2,6 +2,7 @@
 #
 # Production images for the Webshopify One tile (ADR-013). One build, three targets:
 #   api      NestJS API; the same image runs the one-time migration step
+#   engine   the server side of new features, in Rust (ADR-052)
 #   web      Angular server for the entry site and the application
 #   gateway  NGINX, the only container with a published port
 #   backup   daily encrypted backups and a weekly restore drill, with the database's own tools
@@ -17,6 +18,8 @@ ARG POSTGRES_IMAGE=postgres:18.7-alpine
 ARG PNPM_VERSION=10.33.2
 # Of the same Debian as the Node image: what it builds runs there.
 ARG RUST_IMAGE=rust:1.97-slim-bookworm
+# Builds a program that needs nothing beside it: its image holds that one file.
+ARG RUST_STATIC_IMAGE=rust:1.97-alpine
 
 # ---- Toolchain ---------------------------------------------------------------
 FROM ${NODE_IMAGE} AS toolchain
@@ -79,6 +82,25 @@ COPY infra/db/migrations ./infra/db/migrations
 USER node
 EXPOSE 3000
 CMD ["node", "main.js"]
+
+# ---- Engine ------------------------------------------------------------------
+FROM ${RUST_STATIC_IMAGE} AS engine-build
+RUN apk add --no-cache musl-dev
+WORKDIR /engine
+COPY apps/engine/Cargo.toml apps/engine/Cargo.lock ./
+COPY apps/engine/src ./src
+RUN --mount=type=cache,id=wso-cargo-static,target=/usr/local/cargo/registry \
+    cargo build --release --locked
+
+FROM scratch AS engine
+ARG APP_VERSION=dev
+ENV PORT=3000 \
+    APP_VERSION=${APP_VERSION}
+COPY --from=engine-build /engine/target/release/engine /engine
+# Nobody: there is no list of users in this image.
+USER 65534:65534
+EXPOSE 3000
+ENTRYPOINT ["/engine"]
 
 # ---- Web ---------------------------------------------------------------------
 FROM ${NODE_IMAGE} AS web

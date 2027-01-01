@@ -14,12 +14,12 @@ Status: Accepted · Date: 2027-01-01 · Deciders: Founder (Rust for this part, 2
 
 ## Consequences
 
-- Whoever builds the API's tests needs Rust. `node apps/pictures/run.mjs` keeps its downloads inside the project's folder. The image is built with Rust's own image, and holds only the finished program of 2.3 MB.
+- Whoever builds the API's tests needs Rust. `node scripts/rust/cargo.mjs` keeps its downloads inside the project's folder. The image is built with Rust's own image, and holds only the finished program of 2.3 MB.
 - CI asks for known advisories against the Rust packages (baseline SB-43).
 - Without the program the API runs as before and says that pictures cannot be added right now.
 
 ## What is left
 
 - Photos from an iPhone in HEIC open only where the browser can read them; elsewhere the page asks for JPEG.
-- Nobody checks what a picture shows. The page asks for own pictures and for the consent of people on them; before the sites are open to everybody there has to be a way to report one.
+- Nobody checks what a picture shows. The page asks for own pictures and for the consent of people on them. A visitor can report a site (ADR-053).
 - Several pictures for one item, pictures at the counter and on the store's pages.

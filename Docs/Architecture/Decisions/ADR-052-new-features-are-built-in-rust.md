@@ -23,6 +23,10 @@ Status: Accepted by the owner (OD-036, 2027-01-01); how it is done is proposed h
 - One more container, and builds that take longer.
 - A new feature that needs the shared arithmetic has to ask the API for it, or stay in TypeScript. That is decided then, and written down.
 
-## First feature
+## First feature: done (WSO-077, ADR-053)
 
-A way for visitors to report a shop's website or a picture on it (ADR-051, what is left): small, new, and needed before the sites are open to everybody. It brings the service, its place in the tile and its way to sign-in with it. If one of the points above does not hold there, this record is changed before a second feature follows.
+A way for visitors to report a shop's website or a picture on it (ADR-051, what is left): small, new, and needed before the sites are open to everybody. It brought the service, its place in the tile and the fences of the database.
+
+**Not proven yet: point 4's sign-in.** A visitor signs in nowhere, so the service does not know people so far. The first feature for shop owners in Rust has to bring that, and must not write the rules of sign-in a second time.
+
+Written twice so far: which addresses a shop can have, and how a host names a shop. Both tests hold the same examples.

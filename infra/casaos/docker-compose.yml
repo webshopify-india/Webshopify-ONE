@@ -217,6 +217,58 @@ services:
     labels:
       casaos.show: 'false'
 
+  # The server side of new features, in Rust (ADR-052). Ends itself when it hangs, so that "restart" can do the rest.
+  engine:
+    build:
+      <<: *build
+      target: engine
+    image: webshopify-one-engine:${WSO_VERSION:-dev}
+    restart: unless-stopped
+    logging: *logging
+    <<: *hardening
+    environment:
+      PORT: '3000'
+      # The application role, as the API has it.
+      DATABASE_URL: postgres://wso_app:${WSO_APP_DB_PASSWORD:?run node scripts/deploy/init-env.mjs first}@postgres:5432/webshopify_one
+      SITES_ZONE: ${WSO_SITES_ZONE:-sites.invalid}
+    expose:
+      - '3000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ['CMD', '/engine', 'check']
+      interval: 15s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      internal:
+        aliases:
+          - wso-engine
+    labels:
+      casaos.show: 'false'
+
+  # Not a service: one command at a time for the platform's own people, started by hand and gone when it is done.
+  #   docker compose --env-file infra/casaos/.env -f infra/casaos/docker-compose.yml run --rm operator reports
+  operator:
+    profiles: [operator]
+    image: webshopify-one-engine:${WSO_VERSION:-dev}
+    restart: 'no'
+    logging: *logging
+    <<: *hardening
+    environment:
+      DATABASE_OWNER_URL: postgres://wso_owner:${WSO_OWNER_DB_PASSWORD:?run node scripts/deploy/init-env.mjs first}@postgres:5432/webshopify_one
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      internal: {}
+    labels:
+      casaos.show: 'false'
+
   # One-time step at every start: the application role, then pending migrations. Exits when done.
   migrate:
     build:

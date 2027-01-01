@@ -3841,6 +3841,17 @@ describe.skipIf(!hasDb)('API end to end', () => {
       await owner.query(`UPDATE core.subscription SET kind = 'paid', period = 'monthly' WHERE org_id = $1`, [a.orgId]);
       const paid = await visit(host);
       expect([paid.status, paid.body.includes('noindex')]).toEqual([200, false]);
+      expect(paid.body).toContain('<a href="/en/report" rel="nofollow">Report this website</a>');
+      // Taken down by the platform (ADR-053): nothing for a visitor, the reason for the shop, and no way to publish around it.
+      await owner.query(`UPDATE sites.site SET blocked_at = now(), blocked_reason = 'Pictures of others' WHERE org_id = $1`, [a.orgId]);
+      await owner.query(`UPDATE core.subscription SET period_end = now() + interval '9 days', access_until = now() + interval '9 days' WHERE org_id = $1`, [a.orgId]);
+      expect((await visit(host)).status).toBe(404);
+      expect((await call('GET', '/site', undefined, a.auth)).json['blocked']).toBe('Pictures of others');
+      expect((await call('POST', '/site/publish', {}, a.auth)).json['code']).toBe('SITE_BLOCKED');
+      expect((await call('PUT', '/site', { slug, details: { ...details, phone: '04522345678' } }, a.auth)).json).toMatchObject({ saved: true, blocked: 'Pictures of others' });
+      await owner.query(`UPDATE sites.site SET blocked_at = NULL, blocked_reason = NULL WHERE org_id = $1`, [a.orgId]);
+      await owner.query(`UPDATE core.subscription SET period_end = now() - interval '1 day', access_until = now() - interval '1 day' WHERE org_id = $1`, [a.orgId]);
+      expect((await visit(host)).status).toBe(200);
       expect((await call('POST', '/site/publish', {}, a.auth)).status).toBe(403);
       // Taking it down always works.
       expect((await call('POST', '/site/unpublish', {}, a.auth)).json).toMatchObject({ publishedAt: null, slug });

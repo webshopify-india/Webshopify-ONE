@@ -1,0 +1,26 @@
+# The server side of new features (ADR-052, OD-036), beside the API in the same tile.
+[package]
+name = "engine"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "form", "json"] }
+base64 = "0.23.1"
+deadpool-postgres = "0.15.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.158"
+sha2 = "0.11.3"
+tokio = { version = "1.55.1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
+tokio-postgres = "0.7.19"
+
+[dev-dependencies]
+http-body-util = "0.1.5"
+tower = { version = "0.5.3", features = ["util"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+overflow-checks = true
