@@ -66,8 +66,8 @@ One sentence per box:
 | Application | Where the owner, manager and accountant work: dashboard, counters, people, products, stock, subscription | Built for these areas (WSO-022 to WSO-026); billing, customers and reports follow |
 | API | Every rule and every piece of data goes through it | Built for the areas above |
 | Windows billing counter | Bills at the shop, with or without internet | Planned (M07); its registration and cashier PIN are built |
-| Engine | The server side of new features, in Rust: reports of a shop's website, pictures of an item and its own page, orders. It asks the API who somebody is and what things cost | Built (WSO-077 to WSO-079; ADR-052 to ADR-055) |
-| Picture program | Makes the sizes of a picture for a shop's website; a small program in Rust beside the API | Built (WSO-075, ADR-051) |
+| Engine | In Rust: the websites of shops with their pictures, orders and reports, and what their owners do with them. It asks the API who somebody is and what things come to | Built (WSO-077 to WSO-080; ADR-052 to ADR-056) |
+| Picture program | Makes the sizes of a picture for a shop's website; a small program in Rust beside the engine | Built (WSO-075, ADR-051) |
 | Shop websites | Each shop's own site and online store | First page built (WSO-073, ADR-049), waiting for its domain (OD-011); the rest planned (M08, M09) |
 | Worker | Background work: reports, notifications, exports | Planned; a placeholder exists |
 | PostgreSQL | One database for all shops, each shop walled off by row-level security | Built |
@@ -289,7 +289,7 @@ The counter is a full program on the shop's PC with its own database. A bill is 
 
 ## 10. Shop websites and domains (M08 and M09)
 
-Built (WSO-073, ADR-049): one page for each shop, in Tamil and English, with hours, address, WhatsApp and the items it chooses; written and looked at in the application, sent by the API as plain HTML under the shop's own host. What follows is the plan around it.
+Built (WSO-073, ADR-049): one page for each shop, in Tamil and English, with hours, address, WhatsApp and the items it chooses; written and looked at in the application, sent by the engine as plain HTML under the shop's own host. What follows is the plan around it.
 
 Each shop gets a website on a platform address at sign-up and can connect its own domain with automatic HTTPS. The site reads the same products and stock as the counter. These sites are served by a separate application on separate hosts, never under `one.webshopify.in`. Detail: `Custom-Domain-Architecture.md`, ADR-005.
 

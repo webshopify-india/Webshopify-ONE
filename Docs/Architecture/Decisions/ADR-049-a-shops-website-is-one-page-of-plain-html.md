@@ -2,6 +2,8 @@
 
 Status: Accepted · Date: 2027-01-01 · Deciders: engineering, on the owner's word; Founder to confirm · Task: WSO-073 · Features: first part of F-SITES-002, F-SITES-004, F-SITES-005, F-SITES-007, F-STORE-001 · Builds on ADR-005, ADR-011
 
+> Since WSO-080 the page is made by the engine, in Rust, with the same words and the same bytes (ADR-056).
+
 ## Decision
 
 1. **One page with what people look for first**: name, a few words, opening hours, address, phone and WhatsApp, and the items the shop chooses, with their prices. In Tamil and in English, each at its own address; what is written in one language only stands in both.

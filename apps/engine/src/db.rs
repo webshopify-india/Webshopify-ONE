@@ -39,13 +39,17 @@ pub struct Site {
     pub name_ta: Option<String>,
 }
 
-/// The shop at this address, while its website stands.
-pub async fn site(client: &mut Object, slug: &str) -> Result<Option<Site>, tokio_postgres::Error> {
+/// Whose address this is. A visitor names one and learns of no other (migration 0031).
+pub async fn shop_at(client: &mut Object, slug: &str) -> Result<Option<String>, tokio_postgres::Error> {
     let tx = begin(client, "", slug).await?;
     let found = tx.query_opt("SELECT org_id::text FROM sites.address WHERE slug = $1", &[&slug]).await?;
     tx.commit().await?;
-    let Some(row) = found else { return Ok(None) };
-    let org: String = row.get(0);
+    Ok(found.map(|r| r.get(0)))
+}
+
+/// The shop at this address, while its website stands.
+pub async fn site(client: &mut Object, slug: &str) -> Result<Option<Site>, tokio_postgres::Error> {
+    let Some(org) = shop_at(client, slug).await? else { return Ok(None) };
     let tx = begin(client, &org, "").await?;
     let site = tx.query_opt("SELECT published->>'name', published->>'nameTa' FROM sites.site WHERE published IS NOT NULL AND blocked_at IS NULL", &[]).await?;
     tx.commit().await?;

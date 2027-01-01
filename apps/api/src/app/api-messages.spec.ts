@@ -79,6 +79,9 @@ function read() {
     };
     visit(source);
   }
+  // The engine is written in Rust (ADR-056): there an error at a field is `wrong("field", "message")`, or the message from `format!`.
+  const engine = 'apps/engine/src/details.rs';
+  for (const [, text] of readFileSync(path.join(root, engine), 'utf8').matchAll(/\bwrong\((?:"[^"]*"|format!\("[^"]*"\)|field), (?:format!\()?"([^"]*)"/g)) said.set((text as string).replace(/\{[^}]*\}/g, '7'), engine);
   return { said, unread };
 }
 
@@ -88,7 +91,7 @@ describe('what the API says at a field', () => {
   it('is in Tamil as well, every sentence of it', () => {
     // The reading itself works: it finds what is known to be there, by each of the ways a sentence is written.
     expect(said.size).toBeGreaterThan(120);
-    for (const known of ['Not a valid GSTIN', 'More than zero, up to 7 decimals', 'This item is not kept by batch: it is counted as a whole', 'Wastage must be more than zero', 'Repeated in the file (row 7)', 'Whole number', "Above the item's MRP of 7"]) expect([...said.keys()], known).toContain(known);
+    for (const known of ['Not a valid GSTIN', 'More than zero, up to 7 decimals', 'This item is not kept by batch: it is counted as a whole', 'Wastage must be more than zero', 'Repeated in the file (row 7)', 'Small Latin letters, digits and single hyphens, 3 to 40 in all', 'Opening before closing, both on the same day', 'Whole number', "Above the item's MRP of 7"]) expect([...said.keys()], known).toContain(known);
     const missing = [...said].filter(([s]) => !/[\u0B80-\u0BFF]/.test(apiMessage('ta', s) ?? '')).map(([s, file]) => `${file}: ${s}`);
     expect(missing, 'field errors without Tamil in libs/shared/i18n/src/lib/api-messages.ts').toEqual([]);
   });

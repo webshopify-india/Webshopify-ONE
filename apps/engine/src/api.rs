@@ -1,5 +1,5 @@
 //! The API beside this service, asked for what stands there and must not be written a second time: who somebody is and what
-//! they may do, and what a shop shows of an item (ADR-054).
+//! they may do (ADR-054), and what things come to (ADR-055).
 
 use crate::Failed;
 use axum::body::{Body, Bytes};
@@ -28,12 +28,10 @@ pub struct Who {
     pub user: Option<String>,
 }
 
-fn found<T: serde::de::DeserializeOwned>(answer: Answer) -> Result<Option<T>, Failed> {
-    match answer.status {
-        StatusCode::OK => Ok(Some(serde_json::from_slice(&answer.body)?)),
-        StatusCode::NOT_FOUND => Ok(None),
-        other => Err(format!("the API answered {other}").into()),
-    }
+#[derive(serde::Deserialize)]
+pub struct Sums {
+    pub lines: Vec<i64>,
+    pub total: i64,
 }
 
 impl Api {
@@ -69,21 +67,17 @@ impl Api {
         Ok(if answer.status == StatusCode::OK { Ok(serde_json::from_slice(&answer.body)?) } else { Err(answer) })
     }
 
-    /// An item as the shop at this host shows it; none where it does not stand on the page.
-    pub async fn item(&self, host: &header::HeaderValue, lang: &str, key: &str) -> Result<Option<crate::page::Item>, Failed> {
-        found(self.ask(Method::GET, &format!("/site-page/item/{lang}/{key}"), &[(header::HOST, host.clone())], Body::empty()).await?)
-    }
-
-    /// What can be ordered at this host now; none where no orders are taken.
-    pub async fn goods(&self, host: &header::HeaderValue, lang: &str) -> Result<Option<crate::order_page::Goods>, Failed> {
-        found(self.ask(Method::GET, &format!("/site-page/goods/{lang}"), &[(header::HOST, host.clone())], Body::empty()).await?)
-    }
-
-    /// Quantities priced by the arithmetic of a bill, which stands in the API's libraries and nowhere else.
-    pub async fn price(&self, host: &header::HeaderValue, lang: &str, lines: &[(String, String)]) -> Result<Option<crate::order_page::Priced>, Failed> {
-        let lines: Vec<_> = lines.iter().map(|(id, qty)| serde_json::json!({ "id": id, "qty": qty })).collect();
-        let body = serde_json::json!({ "lines": lines }).to_string();
+    /// What thousandths of a unit at prices in paise come to, by the arithmetic of a bill, which stands in the API's libraries
+    /// and nowhere else.
+    pub async fn sums(&self, lines: &[(i64, i64)]) -> Result<Sums, Failed> {
+        let lines: Vec<_> = lines.iter().map(|(qty, price)| serde_json::json!({ "qtyMilli": qty, "pricePaise": price })).collect();
+        let sent = lines.len();
         let json = header::HeaderValue::from_static("application/json");
-        found(self.ask(Method::POST, &format!("/site-page/price/{lang}"), &[(header::HOST, host.clone()), (header::CONTENT_TYPE, json)], body.into()).await?)
+        let answer = self.ask(Method::POST, "/sums", &[(header::CONTENT_TYPE, json)], serde_json::json!({ "lines": lines }).to_string().into()).await?;
+        if answer.status != StatusCode::OK {
+            return Err(format!("the API answered {}", answer.status).into());
+        }
+        let sums: Sums = serde_json::from_slice(&answer.body)?;
+        if sums.lines.len() == sent { Ok(sums) } else { Err("the API left lines out".into()) }
     }
 }

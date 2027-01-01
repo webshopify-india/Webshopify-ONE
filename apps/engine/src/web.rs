@@ -1,7 +1,7 @@
 //! What is asked from outside, through the gateway.
 
 use crate::page::{self, Filled, Lang, POLICY, REASONS, Wrong};
-use crate::{Failed, api, db, gallery, order, orders, pictures, text};
+use crate::{Failed, api, db, gallery, order, orders, pictures, site, text};
 use axum::extract::{DefaultBodyLimit, Form, Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
@@ -44,11 +44,36 @@ pub fn router(parts: Parts) -> Router {
         .route("/api/v1/site/gallery/{product}", get(gallery::look).post(gallery::add).layer(DefaultBodyLimit::max(2 * 1024 * 1024)))
         .route("/api/v1/site/gallery/{product}/{key}", axum::routing::delete(gallery::drop_one))
         .route("/api/v1/site/gallery/{product}/{key}/first", post(gallery::first))
-        .fallback(|| async { html(StatusCode::NOT_FOUND, page::missing()) })
+        .route("/", get(site::root))
+        .route("/ta", get(site::ta))
+        .route("/en", get(site::en))
+        .route("/robots.txt", get(site::robots))
+        .route("/sitemap.xml", get(site::sitemap))
+        .route("/p/{name}", get(site::picture))
+        .route("/api/v1/site", get(site::view).put(site::save).layer(DefaultBodyLimit::max(64 * 1024)))
+        .route("/api/v1/site/preview", get(site::preview))
+        .route("/api/v1/site/items", get(site::items).put(site::show).layer(DefaultBodyLimit::max(64 * 1024)))
+        .route("/api/v1/site/picture", axum::routing::put(site::set_picture).delete(site::drop_picture).layer(DefaultBodyLimit::max(2 * 1024 * 1024)))
+        .route("/api/v1/site/publish", post(site::publish))
+        .route("/api/v1/site/unpublish", post(site::unpublish))
+        .fallback(|| async { site::missing() })
         // A thousand letters of Tamil take nine bytes each in a form.
         .layer(DefaultBodyLimit::max(16 * 1024))
+        .layer(middleware::from_fn_with_state(parts.clone(), fenced))
         .layer(middleware::from_fn(each))
         .with_state(parts)
+}
+
+/// Under a shop's own host there is its website and nothing of the application: neither its API nor its health.
+async fn fenced(State(parts): State<Parts>, request: Request, next: Next) -> Response {
+    let host = request.headers().get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("").to_ascii_lowercase();
+    let host = host.split(':').next().unwrap_or("").trim_end_matches('.');
+    let of_shops = parts.zone.as_deref().is_some_and(|z| host.strip_suffix(z).is_some_and(|rest| rest.is_empty() || rest.ends_with('.')));
+    let path = request.uri().path();
+    if of_shops && (path.starts_with("/api") || path.starts_with("/health")) {
+        return site::missing();
+    }
+    next.run(request).await
 }
 
 /// The address of an order is the shopper's secret: it stands in no log.
@@ -73,6 +98,8 @@ async fn each(request: Request, next: Next) -> Response {
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("strict-origin-when-cross-origin"));
+    headers.insert("cross-origin-resource-policy", HeaderValue::from_static("same-origin"));
+    headers.insert("cross-origin-opener-policy", HeaderValue::from_static("same-origin"));
     headers.insert(header::STRICT_TRANSPORT_SECURITY, HeaderValue::from_static("max-age=31536000"));
     headers.entry(header::CACHE_CONTROL).or_insert(HeaderValue::from_static("no-store"));
     if !path.starts_with("/health") || status >= 500 {
@@ -110,12 +137,10 @@ async fn shop(parts: &Parts, lang: &str, headers: &HeaderMap) -> Result<Option<(
     Ok(db::site(&mut client, &slug).await?.map(|site| (lang, slug, site)))
 }
 
-/// An item on a page of its own, with all its pictures, in the words the API gives for it.
+/// An item on a page of its own, with all its pictures.
 async fn item(State(parts): State<Parts>, Path((lang, key)): Path<(String, String)>, headers: HeaderMap) -> Response {
-    let sane = Lang::of(&lang).is_some() && key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit());
-    let host = headers.get(header::HOST).filter(|_| sane);
-    let Some(host) = host else { return html(StatusCode::NOT_FOUND, page::missing()) };
-    match parts.api.item(host, &lang, &key).await {
+    let Some(lang) = Lang::of(&lang) else { return html(StatusCode::NOT_FOUND, page::missing()) };
+    match site::item(&parts, &headers, lang, &key).await {
         Ok(Some(item)) => {
             let mut answer = html(StatusCode::OK, page::item(&item));
             // As long as the list itself (ADR-049).
@@ -214,14 +239,22 @@ mod tests {
     async fn made(db: &Client, name: &str, published: bool) -> Shop {
         let org: String = db.query_one("INSERT INTO core.organisation (legal_name, trade_name) VALUES ($1, $1) RETURNING id::text", &[&name]).await.unwrap().get(0);
         let slug = format!("engine-{}", &org.replace('-', "")[12..32]);
-        let draft = serde_json::json!({ "name": name, "nameTa": "<b>முருகன்</b>", "showPrices": true }).to_string();
+        let day = serde_json::json!({ "open": "06:00", "close": "22:00" });
+        let draft = serde_json::json!({ "lang": "en", "name": name, "nameTa": "<b>முருகன்</b>", "phone": "0452 234 5678", "whatsapp": "9876543210", "hours": [day, day, day, day, day, day, null], "showPrices": true }).to_string();
+        account(db, &org, "demo", 3).await;
         db.execute("INSERT INTO sites.site (org_id, draft, published, published_at) VALUES ($1::text::uuid, $2::text::jsonb, CASE WHEN $3 THEN $2::text::jsonb END, CASE WHEN $3 THEN now() END)", &[&org, &draft, &published]).await.unwrap();
         db.execute("INSERT INTO sites.address (slug, org_id) VALUES ($1, $2::text::uuid)", &[&slug, &org]).await.unwrap();
         Shop { org, slug }
     }
 
+    /// An account of this kind that runs out in so many days; before today: it has.
+    async fn account(db: &Client, org: &str, kind: &str, days: i32) {
+        db.execute("DELETE FROM core.subscription WHERE org_id = $1::text::uuid", &[&org]).await.unwrap();
+        db.execute("INSERT INTO core.subscription (org_id, plan_code, kind, period_start, period_end, access_until) VALUES ($1::text::uuid, 'DEMO', $2::text::core.plan_kind, now() - interval '40 days', now() + make_interval(days => $3), now() + make_interval(days => $3))", &[&org, &kind, &days]).await.unwrap();
+    }
+
     async fn gone(db: &Client, shop: &Shop) {
-        for of in ["sites.shop_order_line", "sites.shop_order", "sites.report", "sites.address", "sites.site", "core.audit_log"] {
+        for of in ["sites.shop_order_line", "sites.shop_order", "sites.picture", "catalogue.variant", "catalogue.product", "core.subscription", "sites.report", "sites.address", "sites.site", "core.audit_log"] {
             db.execute(&format!("DELETE FROM {of} WHERE org_id = $1::text::uuid"), &[&shop.org]).await.unwrap();
         }
         db.execute("DELETE FROM core.organisation WHERE id = $1::text::uuid", &[&shop.org]).await.unwrap();
@@ -247,25 +280,12 @@ mod tests {
             }
             Json(serde_json::json!({ "orgId": org, "userId": null })).into_response()
         }
-        async fn item(headers: HeaderMap, Path((lang, key)): Path<(String, String)>) -> Response {
-            if headers["host"] != "murugan.sites.test" || key != "a".repeat(32) {
-                return StatusCode::NOT_FOUND.into_response();
-            }
-            Json(serde_json::json!({ "lang": lang, "shop": "Murugan", "name": "<Rice>", "price": "₹60 / Kilogram", "mrp": null, "taxes": null, "ask": { "href": "https://wa.me/919876543210?text=a%20b", "label": "Ask" }, "back": "/", "pictures": [
-                { "small": "/p/x-s.webp", "large": "/p/x-l.webp", "width": 1280, "height": 960 }, { "small": "/p/y-s.webp", "large": null, "width": 320, "height": 240 }] })).into_response()
+        // The arithmetic of a bill, as far as these tests need it.
+        async fn sums(Json(body): Json<serde_json::Value>) -> Json<serde_json::Value> {
+            let lines: Vec<i64> = body["lines"].as_array().unwrap().iter().map(|l| (l["qtyMilli"].as_i64().unwrap() * l["pricePaise"].as_i64().unwrap() + 500) / 1000).collect();
+            Json(serde_json::json!({ "lines": lines, "total": lines.iter().sum::<i64>() }))
         }
-        async fn goods(Path(lang): Path<String>) -> Response {
-            Json(serde_json::json!({ "shop": "Murugan", "back": "/", "items": [{ "id": format!("rice-{lang}"), "name": "<Rice>", "group": "Grains", "price": "₹60 / kg", "unit": "kg", "step": "0.05" }] })).into_response()
-        }
-        // As the API: what is asked for, at sixty rupees; "bad" is no quantity.
-        async fn price(Json(body): Json<serde_json::Value>) -> Response {
-            let asked = body["lines"].as_array().unwrap().clone();
-            let bad = asked.iter().any(|l| l["qty"] == "bad");
-            let lines: Vec<_> = asked.iter().filter(|_| !bad).map(|l| serde_json::json!({ "id": l["id"], "name": "Rice", "nameTa": "அரிசி", "unit": "Kilogram", "unitTa": "கிலோ", "qty": l["qty"], "price": "60.00", "total": "90.00", "shown": { "name": "<Rice>", "qty": "1.5 kg", "total": "₹90" } })).collect();
-            let problem = if bad { Some("QTY") } else if lines.is_empty() { Some("EMPTY") } else { None };
-            Json(serde_json::json!({ "shop": "Murugan", "back": "/", "problem": problem, "lines": lines, "total": "1234.50", "shownTotal": "₹1,234.50" })).into_response()
-        }
-        let stand_in = Router::new().route("/api/v1/site-page/goods/{lang}", get(goods)).route("/api/v1/site-page/price/{lang}", post(price)).route("/api/v1/may", get(who).post(who)).route("/api/v1/site-page/item/{lang}/{key}", get(item)).with_state(read_only);
+        let stand_in = Router::new().route("/api/v1/may", get(who).post(who)).route("/api/v1/sums", post(sums)).with_state(read_only);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let at = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, stand_in).await.unwrap() });
@@ -273,7 +293,19 @@ mod tests {
     }
 
     async fn product(db: &Client, org: &str, name: &str) -> String {
-        db.query_one("INSERT INTO catalogue.product (org_id, name, tax_class_id, base_unit_id) VALUES ($1::text::uuid, $2, (SELECT id FROM tax.tax_class WHERE code = 'NIL' AND org_id IS NULL), (SELECT id FROM catalogue.unit WHERE code = 'KG' AND org_id IS NULL)) RETURNING id::text", &[&org, &name]).await.unwrap().get(0)
+        let id: String = db.query_one("INSERT INTO catalogue.product (org_id, name, tax_class_id, base_unit_id) VALUES ($1::text::uuid, $2, (SELECT id FROM tax.tax_class WHERE code = 'NIL' AND org_id IS NULL), (SELECT id FROM catalogue.unit WHERE code = 'KG' AND org_id IS NULL)) RETURNING id::text", &[&org, &name]).await.unwrap().get(0);
+        db.execute("INSERT INTO catalogue.variant (org_id, product_id, sku, selling_price, cost_price) VALUES ($1::text::uuid, $2::text::uuid, $3, 60, 41.37)", &[&org, &id, &format!("SKU-{name}")]).await.unwrap();
+        id
+    }
+
+    /// As a person of the shop, with JSON.
+    async fn own(app: &Router, method: &str, path: &str, org: Option<&str>, body: serde_json::Value) -> (u16, serde_json::Value) {
+        let mut request = Request::builder().method(method).uri(format!("/api/v1/site{path}")).header("host", "one.webshopify.in").header("content-type", "application/json");
+        if let Some(org) = org {
+            request = request.header("x-org-id", org);
+        }
+        let (head, body) = app.clone().oneshot(request.body(Body::from(body.to_string())).unwrap()).await.unwrap().into_parts();
+        (head.status.as_u16(), serde_json::from_slice(&body.collect().await.unwrap().to_bytes()).unwrap_or_default())
     }
 
     async fn send(app: &Router, method: &str, path: &str, org: Option<&str>, body: Vec<u8>) -> (u16, serde_json::Value) {
@@ -330,28 +362,125 @@ mod tests {
         assert_eq!(send(&app, "POST", &format!("{rice}/{}/first", k[0]), me, vec![]).await.0, 404);
         assert_eq!(db.query_one("SELECT count(*) FROM core.audit_log WHERE org_id = $1::text::uuid", &[&shop.org]).await.unwrap().get::<_, i64>(0), 7);
 
-        db.execute("DELETE FROM sites.picture WHERE org_id = $1::text::uuid", &[&shop.org]).await.unwrap();
-        db.execute("DELETE FROM catalogue.product WHERE org_id = $1::text::uuid", &[&shop.org]).await.unwrap();
         gone(&db, &shop).await;
         gone(&db, &other).await;
     }
 
     #[tokio::test]
-    async fn an_item_has_a_page_of_its_own() {
-        if std::env::var("DATABASE_URL").is_err() {
-            return;
+    async fn an_owner_writes_a_website_and_a_visitor_reads_it() {
+        let Some(db) = owner().await else { return };
+        let (shop, other, ended) = (made(&db, "Site One", false).await, made(&db, "Site Two", false).await, made(&db, "Site Three", true).await);
+        let none = serde_json::Value::Null;
+        db.execute("DELETE FROM sites.address WHERE org_id = $1::text::uuid", &[&shop.org]).await.unwrap();
+        db.execute("DELETE FROM sites.site WHERE org_id = $1::text::uuid", &[&shop.org]).await.unwrap();
+        let (rice, smoke) = (product(&db, &shop.org, "Rice").await, product(&db, &shop.org, "Beedi").await);
+        let app = router(parts(&api_of(ended.org.clone()).await));
+        let me = Some(&*shop.org);
+
+        // Before anything is saved: what the shop has told already, and no number made public.
+        assert_eq!(own(&app, "GET", "", None, none.clone()).await.0, 401);
+        let (_, first) = own(&app, "GET", "", me, none.clone()).await;
+        assert_eq!((&first["saved"], &first["slug"], &first["details"]["name"], &first["details"]["phone"], &first["items"]), (&false.into(), &"site-one".into(), &"Site One".into(), &none, &serde_json::json!({ "shown": 0, "all": 2, "keptOff": 1 })));
+        assert_eq!(own(&app, "POST", "/publish", me, none.clone()).await.1["code"], "SITE_NOT_READY");
+
+        // Items: one that the law keeps off is refused by itself, and left out of all; another shop's are not there.
+        assert_eq!(own(&app, "PUT", "/items", me, serde_json::json!({ "shown": true, "ids": [rice, smoke] })).await.1["reason"], "tobacco");
+        assert_eq!(own(&app, "PUT", "/items", Some(&other.org), serde_json::json!({ "shown": true, "ids": [rice] })).await.1["shown"], 0);
+        assert_eq!(own(&app, "PUT", "/items", me, serde_json::json!({ "shown": true, "all": true })).await.1["shown"], 1);
+        let (_, listed) = own(&app, "GET", "/items?q=b", me, none.clone()).await;
+        assert_eq!((listed["items"].as_array().unwrap().len(), &listed["items"][0]["keptOff"]), (1, &"tobacco".into()));
+        assert_eq!(own(&app, "GET", "/items?q=%25", me, none.clone()).await.1["items"].as_array().unwrap().len(), 0);
+
+        // Each field that is wrong is named. Saved is not published.
+        let mut details = first["details"].clone();
+        details["name"] = " ".into();
+        let (status, wrong) = own(&app, "PUT", "", me, serde_json::json!({ "slug": "www", "details": details })).await;
+        assert_eq!((status, &wrong["errors"][0]["field"], &wrong["errors"][1]["field"]), (400, &"name".into(), &"slug".into()));
+        let evil = "\"><script>alert(1)</script>";
+        details = first["details"].clone();
+        for field in ["name", "nameTa", "about", "addressTa", "hoursNote"] {
+            details[field] = evil.into();
         }
-        let app = router(parts(&api_of(String::new()).await));
-        let path = format!("/en/item/{}", "a".repeat(32));
-        let (status, headers, page) = ask(&app, "GET", "murugan.sites.test", &path, "").await;
-        assert_eq!((status, headers["cache-control"].to_str().unwrap()), (200, "public, max-age=60"));
-        assert!(page.contains("<h1>&#60;Rice&#62;</h1>") && page.contains("₹60 / Kilogram") && page.contains("https://wa.me/919876543210?text=a%20b") && !page.contains("<script"));
-        assert!(page.contains("srcset=\"/p/x-s.webp 320w, /p/x-l.webp 1280w\"") && page.contains("src=\"/p/y-s.webp\" alt=\"&#60;Rice&#62; 2\""));
-        for (h, p) in [("nobody.sites.test", path.as_str()), ("murugan.sites.test", "/en/item/short"), ("murugan.sites.test", "/hi/item/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")] {
-            assert_eq!((h, p, ask(&app, "GET", h, p, "").await.0), (h, p, 404));
+        assert_eq!(own(&app, "PUT", "", me, serde_json::json!({ "slug": shop.slug, "details": details })).await.0, 200);
+        // Nobody could reach the shop.
+        assert_eq!(own(&app, "POST", "/publish", me, none.clone()).await.1["code"], "SITE_NO_CONTACT");
+        details["phone"] = "0452 234 5678".into();
+        own(&app, "PUT", "", me, serde_json::json!({ "slug": shop.slug, "details": details })).await;
+        assert_eq!(own(&app, "POST", "/publish", me, none.clone()).await.0, 200);
+        let host = format!("{}.sites.test", shop.slug);
+        for path in ["/", "/en", "/ta"] {
+            let (_, _, page) = ask(&app, "GET", &host, path, "").await;
+            assert_eq!((path, page.matches("<script").count() <= 1, page.contains("<script>alert")), (path, true, false));
         }
-        // The API away: said, and not taken for "no such item".
-        assert_eq!(ask(&self::app(), "GET", "murugan.sites.test", &path, "").await.0, 503);
+        details["name"] = "Murugan".into();
+        details["phone"] = "0452 234 5678".into();
+        for field in ["nameTa", "about", "addressTa", "hoursNote"] {
+            details[field] = none.clone();
+        }
+        let (_, saved) = own(&app, "PUT", "", me, serde_json::json!({ "slug": shop.slug, "details": details })).await;
+        assert_eq!(saved["changed"], true);
+        assert!(!ask(&app, "GET", &host, "/", "").await.2.contains("Murugan"));
+        assert_eq!(own(&app, "PUT", "", Some(&other.org), serde_json::json!({ "slug": shop.slug, "details": details })).await.1["code"], "SITE_ADDRESS_TAKEN");
+        assert_eq!(own(&app, "PUT", "", me, serde_json::json!({ "slug": "another-one-x", "details": details })).await.1["code"], "SITE_ADDRESS_STAYS");
+        assert_eq!(own(&app, "POST", "/publish", me, none.clone()).await.1["changed"], false);
+
+        // What a visitor gets, and what they do not.
+        let (status, headers, page) = ask(&app, "GET", &host, "/", "").await;
+        assert_eq!((status, headers["cache-control"].to_str().unwrap(), headers["content-type"].to_str().unwrap()), (200, "public, max-age=60", "text/html; charset=utf-8"));
+        assert!(page.contains("<h1>Murugan</h1>") && page.contains("Rice") && page.contains("₹60 / ") && page.contains("noindex") && page.contains("canonical"));
+        for hidden in ["Beedi", "41.37", "SKU-", &*shop.org, &*rice] {
+            assert!(!page.contains(hidden), "{hidden}");
+        }
+        let style = page.split("<style>").nth(1).unwrap().split("</style>").next().unwrap();
+        let named = BASE64_STANDARD.encode(<sha2::Sha256 as sha2::Digest>::digest(style));
+        assert!(headers["content-security-policy"].to_str().unwrap().contains(&named) && !headers["content-security-policy"].to_str().unwrap().contains("unsafe"));
+        assert!(ask(&app, "GET", &host, "/sitemap.xml", "").await.2.contains(&format!("https://{host}/")));
+        // Under a shop's host there is nothing of the application, and under the application's nothing of a shop.
+        for (h, p) in [(&*host, "/none"), (&*host, "/api/v1/site"), (&*host, "/api/v1/site/orders"), (&*host, "/health"), (&*host, "/health/ready"), ("sites.test", "/health"), ("nobody.sites.test", "/"), ("one.webshopify.in", "/"), ("localhost", "/robots.txt")] {
+            let (status, _, body) = ask(&app, "GET", h, p, "").await;
+            assert_eq!((h, p, status, body.contains("There is no website")), (h, p, 404, true));
+        }
+
+        // Pictures: made small, in the preview carried, on the page by address, and gone with what they belong to.
+        let pixel = BASE64_STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==").unwrap();
+        let (_, laid) = send(&app, "POST", &rice, me, pixel.clone()).await;
+        let key = laid["pictures"][0]["key"].as_str().unwrap().to_owned();
+        send(&app, "POST", &rice, me, pixel.clone()).await;
+        let put = Request::builder().method("PUT").uri("/api/v1/site/picture").header("x-org-id", &shop.org).header("content-type", "image/png").body(Body::from(pixel)).unwrap();
+        assert_eq!(app.clone().oneshot(put).await.unwrap().status(), 200);
+        let (_, preview) = own(&app, "GET", "/preview?lang=ta", me, none.clone()).await;
+        assert!(preview["html"].as_str().unwrap().matches("src=\"data:image/webp").count() == 2 && !preview["html"].as_str().unwrap().contains("/p/"));
+        let (_, _, page) = ask(&app, "GET", &host, "/", "").await;
+        assert!(page.contains(&format!("<a class=\"own\" href=\"/ta/item/{key}\">")) && page.contains("og:image"));
+        let seen = app.clone().oneshot(Request::builder().uri(format!("/p/{key}-l.webp")).header("host", &host).body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!((seen.status().as_u16(), seen.headers()["content-type"].to_str().unwrap(), seen.headers()["cache-control"].to_str().unwrap()), (200, "image/webp", "public, max-age=86400, immutable"));
+        let (status, _, one) = ask(&app, "GET", &host, &format!("/ta/item/{key}"), "").await;
+        assert!(status == 200 && one.matches("-s.webp\"").count() == 2 && one.contains("₹60 / கிலோ"));
+        for p in [format!("/p/{key}-x.webp"), format!("/p/{}-s.webp", "0".repeat(32)), format!("/hi/item/{key}"), "/en/item/short".into()] {
+            assert_eq!((&p, ask(&app, "GET", &host, &p, "").await.0), (&p, 404));
+        }
+        db.execute("UPDATE catalogue.product SET name = 'Cigars' WHERE id = $1::text::uuid", &[&rice]).await.unwrap();
+        for p in [format!("/p/{key}-s.webp"), format!("/en/item/{key}")] {
+            assert_eq!((&p, ask(&app, "GET", &host, &p, "").await.0), (&p, 404));
+        }
+
+        // A demo's site closes with it. A paid shop's stays, and may be listed. A read-only account can still take it down.
+        let there = format!("{}.sites.test", ended.slug);
+        assert_eq!(ask(&app, "GET", &there, "/", "").await.0, 200);
+        account(&db, &ended.org, "demo", -1).await;
+        assert_eq!(ask(&app, "GET", &there, "/", "").await.0, 404);
+        account(&db, &ended.org, "paid", -1).await;
+        let (status, _, page) = ask(&app, "GET", &there, "/", "").await;
+        assert!(status == 200 && !page.contains("noindex"));
+        assert_eq!(own(&app, "POST", "/publish", Some(&ended.org), none.clone()).await.1["code"], "ACCOUNT_READ_ONLY");
+        assert_eq!(own(&app, "POST", "/unpublish", Some(&ended.org), none.clone()).await.1["publishedAt"], none);
+        assert_eq!(ask(&app, "GET", &there, "/", "").await.0, 404);
+        // Taken down by the platform: no way to publish around it.
+        db.execute("UPDATE sites.site SET blocked_at = now(), blocked_reason = 'x' WHERE org_id = $1::text::uuid", &[&shop.org]).await.unwrap();
+        assert_eq!((ask(&app, "GET", &host, "/", "").await.0, own(&app, "POST", "/publish", me, none.clone()).await.1["code"].as_str()), (404, Some("SITE_BLOCKED")));
+        for s in [&shop, &other, &ended] {
+            gone(&db, s).await;
+        }
     }
 
     async fn ask(app: &Router, method: &str, host: &str, path: &str, body: &str) -> (u16, HeaderMap, String) {
@@ -449,17 +578,32 @@ mod tests {
         let Some(db) = owner().await else { return };
         let (shop, other) = (made(&db, "Orders One", true).await, made(&db, "Orders Two", true).await);
         let rice = product(&db, &shop.org, "Rice").await;
-        let variant: String = db.query_one("INSERT INTO catalogue.variant (org_id, product_id, sku, selling_price) VALUES ($1::text::uuid, $2::text::uuid, 'R1', 60) RETURNING id::text", &[&shop.org, &rice]).await.unwrap().get(0);
+        let variant: String = db.query_one("SELECT id::text FROM catalogue.variant WHERE product_id = $1::text::uuid", &[&rice]).await.unwrap().get(0);
+        db.execute("UPDATE catalogue.product SET online_visible = true, name = '<Rice>', name_ta = 'அரிசி' WHERE id = $1::text::uuid", &[&rice]).await.unwrap();
+        db.execute("UPDATE catalogue.variant SET selling_price = 823 WHERE id = $1::text::uuid", &[&variant]).await.unwrap();
         let app = router(parts(&api_of(String::new()).await));
         let host = format!("{}.sites.test", shop.slug);
         let chosen = format!("q.{variant}=1.5");
 
+        // Closed until the shop opens it, and where its account has run out.
+        assert_eq!(ask(&app, "GET", &host, "/en/order", "").await.0, 404);
+        db.execute("UPDATE sites.site SET orders_open = true WHERE org_id = $1::text::uuid", &[&shop.org]).await.unwrap();
+        account(&db, &shop.org, "paid", -1).await;
+        assert_eq!((ask(&app, "GET", &host, "/", "").await.0, ask(&app, "GET", &host, "/en/order", "").await.0), (200, 404));
+        account(&db, &shop.org, "demo", 3).await;
+        assert!(ask(&app, "GET", &host, "/", "").await.2.contains("href=\"/en/order\""));
+
         // What can be ordered; nothing chosen, and a quantity that is none, lead back with what was written.
         let (status, _, page) = ask(&app, "GET", &host, "/en/order", "").await;
-        assert!(status == 200 && page.contains("&#60;Rice&#62;") && page.contains("name=\"q.rice-en\"") && !page.contains("<script"));
+        assert!(status == 200 && page.contains("&#60;Rice&#62;") && page.contains(&format!("name=\"q.{variant}\"")) && !page.contains("<script"));
         assert!(ask(&app, "POST", &host, "/en/order", "step=look").await.2.contains("Write a quantity"));
-        let (status, _, page) = ask(&app, "POST", &host, "/en/order", "step=look&q.rice-en=bad").await;
+        let (status, _, page) = ask(&app, "POST", &host, "/en/order", &format!("step=look&q.{variant}=bad")).await;
         assert!(status == 400 && page.contains("A quantity is not right") && page.contains("value=\"bad\""));
+
+        for (q, says) in [("-1", "A quantity is not right"), ("1e3", "A quantity is not right"), ("1.0005", "A quantity is not right"), ("1000", "A quantity is not right"), ("0", "Write a quantity")] {
+            assert!(ask(&app, "POST", &host, "/en/order", &format!("step=look&q.{variant}={q}")).await.2.contains(says), "{q}");
+        }
+        assert!(ask(&app, "POST", &host, "/en/order", &format!("step=look&q.{}=1", shop.org)).await.2.contains("is not offered any more"));
 
         // A look at it, with a name for this order that is new each time.
         let once_of = |page: &str| page.split("name=\"once\" value=\"").nth(1).unwrap()[..32].to_owned();
@@ -499,7 +643,7 @@ mod tests {
         // The shop: its own orders only, each step from where it is allowed.
         let (_, seen) = office(&app, "GET", "", &shop.org, "").await;
         let o = &seen["orders"][0];
-        assert_eq!((seen["open"].as_bool(), o["number"].as_i64(), o["name"].as_str(), o["phone"].as_str(), o["note"].as_str(), o["total"].as_f64(), o["lines"][0]["qty"].as_f64()), (Some(false), Some(1), Some("Selvi <b>"), Some("9876543210"), Some("Evening 6"), Some(1234.5), Some(1.5)));
+        assert_eq!((seen["open"].as_bool(), o["number"].as_i64(), o["name"].as_str(), o["phone"].as_str(), o["note"].as_str(), o["total"].as_f64(), o["lines"][0]["qty"].as_f64()), (Some(true), Some(1), Some("Selvi <b>"), Some("9876543210"), Some("Evening 6"), Some(1234.5), Some(1.5)));
         let id = o["id"].as_str().unwrap().to_owned();
         assert_eq!(office(&app, "GET", "", &other.org, "").await.1["orders"].as_array().unwrap().len(), 0);
         assert_eq!(office(&app, "POST", &format!("/{id}/accepted"), &other.org, "").await.1["code"], "ORDER_NOT_FOUND");
@@ -537,16 +681,13 @@ mod tests {
         let (_, seen) = office(&app, "GET", "?closed=1", &shop.org, "").await;
         assert!(seen["orders"].as_array().unwrap().iter().filter(|o| o["number"] != 1).all(|o| o["phone"] == "9876543210"), "a younger one keeps its name");
         let old = seen["orders"].as_array().unwrap().iter().find(|o| o["number"] == 1).unwrap();
-        assert!(old["name"].is_null() && old["phone"].is_null() && old["note"].is_null() && old["lines"][0]["name"] == "Rice");
+        assert!(old["name"].is_null() && old["phone"].is_null() && old["note"].is_null() && old["lines"][0]["name"] == "<Rice>");
 
         // Opened and closed by the shop, with a note in its history.
         assert_eq!(office(&app, "POST", "/open", &shop.org, "{\"open\":true}").await.1["open"], true);
         assert_eq!(office(&app, "POST", "/open", &shop.org, "{\"open\":false}").await.1["open"], false);
         assert_eq!(db.query_one("SELECT count(*) FROM core.audit_log WHERE org_id = $1::text::uuid", &[&shop.org]).await.unwrap().get::<_, i64>(0), 5);
 
-        for of in ["sites.shop_order_line", "sites.shop_order", "catalogue.variant", "catalogue.product"] {
-            db.execute(&format!("DELETE FROM {of} WHERE org_id = $1::text::uuid"), &[&shop.org]).await.unwrap();
-        }
         gone(&db, &shop).await;
         gone(&db, &other).await;
     }

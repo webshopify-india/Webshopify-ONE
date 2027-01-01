@@ -18,7 +18,6 @@ import { ReportsModule } from './reports/reports.module';
 import { SalesModule } from './sales/sales.module';
 import { CustomersModule } from './customers/customers.module';
 import { SettingsModule } from './settings/settings.module';
-import { SitesModule } from './sites/sites.module';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { TerminalsModule } from './terminals/terminals.module';
 import { UsersModule } from './users/users.module';
@@ -47,7 +46,6 @@ import { UsersModule } from './users/users.module';
     LedgerModule,
     DashboardModule,
     ExportsModule,
-    SitesModule,
   ],
 })
 export class AppModule {}

@@ -2,8 +2,7 @@
 #
 #   <public host>/api/...   -> api  (NestJS)
 #   <public host>/...       -> web  (Angular server: entry site and application)
-#   <shop>.<sites zone>/    -> api  (the page of that shop's website)
-#   <shop>.<sites zone>/<language>/report -> engine (a visitor reports it, ADR-053)
+#   <shop>.<sites zone>/    -> engine (that shop's website, ADR-056)
 #
 # Requests arrive from Cloudflare through the main website's tunnel, or from this
 # server itself on the loopback port. Values written ${WSO_...} are filled in when
@@ -64,7 +63,7 @@ server {
 }
 
 # Shop websites (ADR-049): one host for each shop, on a zone of their own and never under the
-# application's host (ADR-011). The API answers them, told by the host which shop is meant.
+# application's host (ADR-011). The engine answers them, told by the host which shop is meant.
 # Until a zone is set (OD-011) the name is sites.invalid, which no visitor can ask for.
 server {
     listen 80;
@@ -85,12 +84,11 @@ server {
     gzip_types text/plain text/css application/xml;
 
     resolver 127.0.0.11 valid=10s ipv6=off;
-    set $wso_api http://wso-api:3000;
     set $wso_engine http://wso-engine:3000;
     set $wso_upstream_host $host;
     limit_req zone=wso_site burst=40 nodelay;
 
-    # The other headers, the content policy among them, come with the page from the API.
+    # The other headers, the content policy among them, come with the page from the engine.
     add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
 
     error_page 429 = @busy;
@@ -123,8 +121,6 @@ server {
         include /etc/nginx/snippets/wso-proxy.conf;
         proxy_pass $wso_engine;
     }
-    # An item with its pictures (ADR-054).
-    location ~ "^/(ta|en)/item/[0-9a-f]{32}$" { include /etc/nginx/snippets/wso-proxy.conf; proxy_pass $wso_engine; }
     location ~ "^/(ta|en)/report(/sent)?$" {
         client_max_body_size 16k;
         limit_req zone=wso_report burst=4 nodelay;
@@ -133,15 +129,11 @@ server {
         proxy_pass $wso_engine;
     }
 
-    # Each address a site has is named here. Nothing else of the API can be reached through a shop's host.
-    location = / { set $wso_page root; include /etc/nginx/snippets/wso-proxy.conf; proxy_pass $wso_api/api/v1/site-page/$wso_page; }
-    location = /ta { set $wso_page ta; include /etc/nginx/snippets/wso-proxy.conf; proxy_pass $wso_api/api/v1/site-page/$wso_page; }
-    location = /en { set $wso_page en; include /etc/nginx/snippets/wso-proxy.conf; proxy_pass $wso_api/api/v1/site-page/$wso_page; }
-    location = /robots.txt { set $wso_page robots.txt; include /etc/nginx/snippets/wso-proxy.conf; proxy_pass $wso_api/api/v1/site-page/$wso_page; }
-    # Many at once when a page opens, and small.
-    location ~ "^/p/([0-9a-f]{32}-[sl])\.webp$" { set $wso_page $1; limit_req zone=wso_picture burst=400 nodelay; include /etc/nginx/snippets/wso-proxy.conf; proxy_pass $wso_api/api/v1/site-page/p/$wso_page; }
-    location = /sitemap.xml { set $wso_page sitemap.xml; include /etc/nginx/snippets/wso-proxy.conf; proxy_pass $wso_api/api/v1/site-page/$wso_page; }
-    location / { set $wso_page none; include /etc/nginx/snippets/wso-proxy.conf; proxy_pass $wso_api/api/v1/site-page/$wso_page; }
+    # Pictures: many at once when a page opens, and small.
+    location ^~ /p/ { limit_req zone=wso_picture burst=400 nodelay; include /etc/nginx/snippets/wso-proxy.conf; proxy_pass $wso_engine; }
+    # Everything else of a shop's host. The engine knows its own addresses, and by the host which shop is meant; of the
+    # application nothing can be reached here.
+    location / { include /etc/nginx/snippets/wso-proxy.conf; proxy_pass $wso_engine; }
 }
 
 server {
@@ -192,15 +184,8 @@ server {
         add_header Cache-Control "no-store" always;
         proxy_pass $wso_api;
     }
-    # What the engine answers in the API's place (ADR-052): the pictures of an item, and the orders of the website.
-    location ^~ /api/v1/site/gallery/ {
-        limit_req zone=wso_api burst=120 nodelay;
-        include /etc/nginx/snippets/wso-proxy.conf;
-        proxy_hide_header Cache-Control;
-        add_header Cache-Control "no-store" always;
-        proxy_pass $wso_engine;
-    }
-    location ^~ /api/v1/site/orders {
+    # What the engine answers in the API's place: everything about the shop's website (ADR-056). Pictures are sent here.
+    location ^~ /api/v1/site {
         limit_req zone=wso_api burst=120 nodelay;
         include /etc/nginx/snippets/wso-proxy.conf;
         proxy_hide_header Cache-Control;
