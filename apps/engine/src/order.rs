@@ -3,9 +3,9 @@
 use crate::order_page::{self, Person, Priced, Standing, problem};
 use crate::page::{self, Lang};
 use crate::web::{Parts, away, html};
-use crate::{Failed, db, text};
+use crate::{Failed, db, site, text};
 use axum::extract::{Form, Path, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -26,10 +26,6 @@ fn missing() -> Response {
     html(StatusCode::NOT_FOUND, page::missing())
 }
 
-fn host(headers: &HeaderMap) -> HeaderValue {
-    headers.get(header::HOST).cloned().unwrap_or(HeaderValue::from_static(""))
-}
-
 /// The form with everything that can be ordered.
 pub async fn choose(State(parts): State<Parts>, Path(lang): Path<String>, headers: HeaderMap) -> Response {
     again(&parts, &lang, &headers, &HashMap::new(), "").await
@@ -37,7 +33,7 @@ pub async fn choose(State(parts): State<Parts>, Path(lang): Path<String>, header
 
 async fn again(parts: &Parts, code: &str, headers: &HeaderMap, wanted: &HashMap<String, String>, wrong: &str) -> Response {
     let Some(lang) = Lang::of(code) else { return missing() };
-    match parts.api.goods(&host(headers), code).await {
+    match site::can_order(parts, headers, lang).await {
         Ok(Some(goods)) => html(if wrong.is_empty() { StatusCode::OK } else { StatusCode::BAD_REQUEST }, order_page::choose(&goods, lang, wanted, problem(lang, wrong))),
         Ok(None) => missing(),
         Err(why) => away(why),
@@ -54,12 +50,12 @@ pub async fn take(State(parts): State<Parts>, Path(code): Path<String>, headers:
         return again(&parts, &code, &headers, &wanted, "").await;
     }
     let lines: Vec<(String, String)> = wanted.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-    let priced = match parts.api.price(&host(&headers), &code, &lines).await {
+    let priced = match site::price(&parts, &headers, lang, &lines).await {
         Ok(Some(p)) => p,
         Ok(None) => return missing(),
         Err(why) => return away(why),
     };
-    if let Some(wrong) = &priced.problem {
+    if let Some(wrong) = priced.problem {
         return again(&parts, &code, &headers, &wanted, wrong).await;
     }
     if step != "send" {
@@ -105,7 +101,7 @@ enum Kept {
 #[allow(clippy::too_many_arguments)]
 async fn keep(parts: &Parts, headers: &HeaderMap, lang: Lang, once: &str, priced: &Priced, name: &str, phone: &str, note: &str) -> Result<Kept, Failed> {
     let mut client = parts.pool.get().await?;
-    let Some(site) = site(parts, headers, &mut client).await? else { return Ok(Kept::NoShop) };
+    let Some(site) = shop(parts, headers, &mut client).await? else { return Ok(Kept::NoShop) };
     let tx = db::begin(&mut client, &site.org, "").await?;
     tx.execute("SELECT pg_advisory_xact_lock(hashtextextended('site-order:' || $1, 0))", &[&site.org]).await?;
     let token = hash(once);
@@ -136,7 +132,7 @@ async fn keep(parts: &Parts, headers: &HeaderMap, lang: Lang, once: &str, priced
     Ok(Kept::Yes)
 }
 
-async fn site(parts: &Parts, headers: &HeaderMap, client: &mut deadpool_postgres::Object) -> Result<Option<db::Site>, Failed> {
+async fn shop(parts: &Parts, headers: &HeaderMap, client: &mut deadpool_postgres::Object) -> Result<Option<db::Site>, Failed> {
     let name = headers.get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
     let Some(slug) = text::slug_of_host(name, parts.zone.as_deref()) else { return Ok(None) };
     Ok(db::site(client, &slug).await?)
@@ -147,7 +143,7 @@ pub async fn standing(State(parts): State<Parts>, Path((code, token)): Path<(Str
     let (Some(lang), true) = (Lang::of(&code), is_token(&token)) else { return missing() };
     let asked = async {
         let mut client = parts.pool.get().await?;
-        let Some(site) = site(&parts, &headers, &mut client).await? else { return Ok(None) };
+        let Some(site) = shop(&parts, &headers, &mut client).await? else { return Ok(None) };
         let tx = db::begin(&mut client, &site.org, "").await?;
         let Some(o) = tx.query_opt("SELECT o.id::text, o.number, o.status, o.total::text, (s.published->>'showPrices')::boolean FROM sites.shop_order o JOIN sites.site s ON s.org_id = o.org_id WHERE o.token_hash = $1", &[&hash(&token)]).await? else { return Ok(None) };
         let (ta, prices) = (lang == Lang::Ta, o.get::<_, Option<bool>>(4).unwrap_or(false));
@@ -170,7 +166,7 @@ pub async fn cancel(State(parts): State<Parts>, Path((code, token)): Path<(Strin
     }
     let done = async {
         let mut client = parts.pool.get().await?;
-        let Some(site) = site(&parts, &headers, &mut client).await? else { return Ok(false) };
+        let Some(site) = shop(&parts, &headers, &mut client).await? else { return Ok(false) };
         let tx = db::begin(&mut client, &site.org, "").await?;
         tx.execute("UPDATE sites.shop_order SET status = 'cancelled', changed_at = now(), closed_at = now() WHERE token_hash = $1 AND status = 'new'", &[&hash(&token)]).await?;
         tx.commit().await?;

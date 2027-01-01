@@ -4,6 +4,14 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2027-01-01 — The websites of shops in Rust (WSO-080)
+
+- **The first piece that existed has moved**: pages, pictures, and what the owner does with them. The TypeScript is deleted.
+- **Compared before it was deleted**: the same answers to the same questions, byte for byte.
+- Twice as fast with 500 items, and a fraction of the memory.
+- Found on the way: with the gateway leading a whole shop's host to the engine, the application's API would have answered there too. Closed, with a test and baseline SB-47.
+- ADR-056. No migration. Pull request #96 was merged on the owner's word.
+
 ## 2027-01-01 — Orders on a shop's website (WSO-079)
 
 - **A visitor orders without an account**, fetches and pays at the shop. The shop takes the order on a page of its own; the visitor sees how it stands. The third feature in Rust (ADR-055).

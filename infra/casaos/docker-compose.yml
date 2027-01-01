@@ -188,7 +188,6 @@ services:
       SIGNUP_MODE: ${WSO_SIGNUP_MODE:-open}
       # No plan can be bought until the payment partner is chosen (OD-009).
       PAYMENT_PROVIDER: none
-      SITES_ZONE: ${WSO_SITES_ZONE:-sites.invalid}
       LOG_LEVEL: ${WSO_LOG_LEVEL:-info}
     expose:
       - '3000'

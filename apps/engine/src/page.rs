@@ -119,36 +119,34 @@ pub fn form(site: &Site, lang: Lang, filled: &Filled) -> String {
     shell(lang, title, &body)
 }
 
-/// What the API says of an item (`SiteItemPage` in the contracts).
-#[derive(serde::Deserialize)]
+/// An item for a page of its own, in the words of one language. Nothing in it a visitor may not know.
 pub struct Item {
-    lang: String,
-    shop: String,
-    name: String,
-    price: Option<String>,
-    mrp: Option<String>,
-    taxes: Option<String>,
-    ask: Option<Ask>,
-    back: String,
-    pictures: Vec<Picture>,
+    pub lang: Lang,
+    pub shop: String,
+    pub name: String,
+    pub price: Option<String>,
+    pub mrp: Option<String>,
+    pub taxes: Option<String>,
+    pub ask: Option<Ask>,
+    pub back: String,
+    pub pictures: Vec<Picture>,
 }
 
-#[derive(serde::Deserialize)]
-struct Ask {
-    href: String,
-    label: String,
+/// To ask about it by WhatsApp.
+pub struct Ask {
+    pub href: String,
+    pub label: String,
 }
 
-#[derive(serde::Deserialize)]
-struct Picture {
-    small: String,
-    large: Option<String>,
-    width: u32,
-    height: u32,
+pub struct Picture {
+    pub small: String,
+    pub large: Option<String>,
+    pub width: i32,
+    pub height: i32,
 }
 
 pub fn item(i: &Item) -> String {
-    let lang = Lang::of(&i.lang).unwrap_or(Lang::En);
+    let lang = i.lang;
     let pictures: String = i
         .pictures
         .iter()

@@ -946,9 +946,7 @@ for (const lang of LANGS) {
           site.on('console', (m) => void (m.type() === 'error' && blocked.push(m.text())));
           let led = '';
           await site.route(`https://${slug}.sites.test/**`, async (route) => {
-            const path = new URL(route.request().url()).pathname.slice(1).replace(/\.webp$/, '') || 'root';
-            // As the gateway does: an item's own page is the engine's.
-            const answer = await page.request.fetch(/^(ta|en)\/(item|order)/.test(path) ? `http://127.0.0.1:3090/${path}` : `http://127.0.0.1:3077/api/v1/site-page/${path}`, { method: route.request().method(), data: route.request().postDataBuffer() ?? undefined, maxRedirects: 0, headers: { host: `${slug}.sites.test`, ...(route.request().method() === 'POST' ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) } });
+            const answer = await page.request.fetch(`http://127.0.0.1:3090${new URL(route.request().url()).pathname}`, { method: route.request().method(), data: route.request().postDataBuffer() ?? undefined, maxRedirects: 0, headers: { host: `${slug}.sites.test`, ...(route.request().method() === 'POST' ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) } });
             // A browser asks for where it is led to without coming through here again: the scenario goes there itself.
             led = answer.headers()['location'] ?? '';
             if (answer.status() === 303) return route.fulfill({ status: 204 });

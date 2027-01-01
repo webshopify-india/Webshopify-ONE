@@ -1,4 +1,4 @@
-//! The server side of new features (ADR-052): a visitor reports a shop's website (ADR-053); the pictures of an item, and its
+//! The server side of new features, and of what has moved here from the API (ADR-052, ADR-056): a shop's website; a visitor reports a shop's website (ADR-053); the pictures of an item, and its
 //! own page (ADR-054); orders on the website (ADR-055).
 //!
 //! `engine`                              serves, on PORT
@@ -12,13 +12,17 @@
 
 mod api;
 mod db;
+mod details;
 mod gallery;
+mod kept_off;
 mod operator;
 mod order;
 mod order_page;
 mod orders;
 mod page;
 mod pictures;
+mod site;
+mod site_page;
 mod text;
 mod web;
 

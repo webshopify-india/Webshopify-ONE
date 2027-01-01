@@ -7,4 +7,3 @@ export * from './lib/barcode/symbol';
 export * from './lib/barcode/label-code';
 export * from './lib/barcode/qr';
 export * from './lib/pack-label';
-export * from './lib/site-goods';

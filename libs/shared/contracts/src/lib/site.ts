@@ -1,4 +1,4 @@
-/** The shop's own website (ADR-049). Every word on it was written by the shop; texts are plain, never markup. */
+/** The shop's own website, answered by the engine in Rust (ADR-049, ADR-056); the same numbers and names stand there. Every word on it was written by the shop; texts are plain, never markup. */
 export interface SiteDetails {
   /** The language the site opens in; the other one is a link away. */
   lang: 'ta' | 'en';
@@ -71,40 +71,6 @@ export interface SiteGallery {
   pictures: Array<{ key: string; /** Very small, as an address that carries it. */ picture: string }>;
 }
 
-/** One item on a page of its own, in the words of one language. Asked for by the engine; nothing in it a visitor may not know. */
-export interface SiteItemPage {
-  lang: 'ta' | 'en';
-  shop: string;
-  name: string;
-  /** "₹62.50 / Kilogram"; null where the shop shows no prices. */
-  price: string | null;
-  mrp: string | null;
-  taxes: string | null;
-  /** To ask about this item by WhatsApp. */
-  ask: { href: string; label: string } | null;
-  /** Where the list is. */
-  back: string;
-  pictures: Array<{ small: string; large: string | null; width: number; height: number }>;
-}
-
-/** What can be ordered, in the words of one language. Asked for by the engine (ADR-055). */
-export interface SiteGoods {
-  shop: string;
-  back: string;
-  items: Array<{ id: string; name: string; group: string; /** As on the list; null where the shop shows no prices. */ price: string | null; unit: string; /** "1", or "0.05" for what is weighed. */ step: string }>;
-}
-
-export type SitePriceProblem = 'EMPTY' | 'QTY' | 'MANY' | 'GONE';
-/** Quantities made into an order: priced by the same arithmetic as a bill. */
-export interface SitePriced {
-  shop: string;
-  back: string;
-  problem: SitePriceProblem | null;
-  lines: Array<{ id: string; name: string; nameTa: string | null; unit: string; unitTa: string | null; qty: string; price: string; total: string; /** For the shopper, in their language. */ shown: { name: string; qty: string; total: string | null } }>;
-  total: string;
-  shownTotal: string | null;
-}
-
 export type SiteOrderStatus = 'new' | 'accepted' | 'ready' | 'done' | 'declined' | 'cancelled';
 /** An order for the shop's own people, from the engine. */
 export interface SiteOrder {
@@ -124,12 +90,7 @@ export interface SiteOrders {
   open: boolean;
   orders: SiteOrder[];
 }
-/** Different items in one order. */
-export const SITE_ORDER_LINES_MAX = 50;
-
 /** Pictures of one item. */
 export const SITE_ITEM_PICTURES_MAX = 5;
 /** Items with a picture, in one shop. */
 export const SITE_PICTURES_MAX = 300;
-/** What is sent of a picture; the browser makes a photo smaller before. */
-export const SITE_PICTURE_BYTES_MAX = 2 * 1024 * 1024;

@@ -8,7 +8,7 @@ Status: Accepted by the owner (OD-036, 2027-01-01); how it is done is proposed h
 
 ## Decision
 
-1. **What a new feature does on the server is written in Rust.** What exists stays in TypeScript until there is a reason of its own to touch it; repairs are made where the fault is.
+1. **What a new feature does on the server is written in Rust.** What exists is moved piece by piece in an agreed order (ADR-056); until its turn it stays in TypeScript, and repairs are made where the fault is.
 2. **Three things stay as they are**, as Rust would mean a second copy or no gain:
    - screens in the browser and at the counter: Angular;
    - the arithmetic of bills, GST and stock, which counter, cloud and browser share: one library, in TypeScript;

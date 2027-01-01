@@ -34,7 +34,7 @@ export default defineConfig({
       url: `http://127.0.0.1:${apiPort}/api/v1/health`,
       reuseExistingServer: true,
       cwd: workspaceRoot,
-      env: { PORT: String(apiPort), PAYMENT_PROVIDER: 'test', SITES_ZONE: 'sites.test' },
+      env: { PORT: String(apiPort), PAYMENT_PROVIDER: 'test' },
       timeout: 60_000,
     },
     {

@@ -125,8 +125,23 @@ async function goBack(reason) {
   process.exit(1);
 }
 
+/** Docker looks at the database every ten seconds: for a moment after a pause or a start it still counts as unhealthy, and nothing would start beside it. */
+async function databaseReady() {
+  const ask = () => spawnSync('docker', ['inspect', '-f', '{{.State.Health.Status}}', `${settings.WSO_APP_ID || 'webshopify-one'}-postgres-1`], { encoding: 'utf8' });
+  for (const end = Date.now() + 90_000; ; await new Promise((r) => setTimeout(r, 2000))) {
+    const seen = ask();
+    // Not there yet: this release brings it.
+    if (seen.status !== 0 || seen.stdout.trim() === 'healthy') return true;
+    if (Date.now() > end) return false;
+  }
+}
+
 // Built first: a build that fails leaves the tile and its settings file as they were.
 if (!flag('no-build') && docker([...compose, 'build'], { env: { ...process.env, WSO_VERSION: version } }).status !== 0) process.exit(1);
+if (!(await databaseReady())) {
+  console.error('The database of this tile is not healthy. Nothing was changed: look at it first.');
+  process.exit(1);
+}
 setVersion(version);
 console.log(`Tile "${settings.WSO_APP_ID}" -> version ${version}\n`);
 if (docker([...compose, 'up', '-d', '--remove-orphans']).status !== 0) {

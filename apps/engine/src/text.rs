@@ -60,6 +60,15 @@ pub fn rupees(amount: &str) -> String {
     out
 }
 
+pub fn rupees_of(paise: i64) -> String {
+    rupees(&money(paise))
+}
+
+/// Paise as the database writes an amount.
+pub fn money(paise: i64) -> String {
+    format!("{}.{:02}", paise / 100, paise % 100)
+}
+
 pub fn escaped(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {

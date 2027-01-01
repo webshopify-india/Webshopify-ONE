@@ -4,55 +4,50 @@ use crate::page::{Lang, shell, shell_with};
 use crate::text::escaped;
 use std::collections::HashMap;
 
-/// `SiteGoods` in the contracts.
-#[derive(serde::Deserialize)]
+/// What can be ordered, in the words of one language.
 pub struct Goods {
-    shop: String,
-    back: String,
-    items: Vec<Good>,
+    pub shop: String,
+    pub back: String,
+    pub items: Vec<Good>,
 }
 
-#[derive(serde::Deserialize)]
-struct Good {
-    id: String,
-    name: String,
-    group: String,
-    price: Option<String>,
-    unit: String,
-    step: String,
+pub struct Good {
+    pub id: String,
+    pub name: String,
+    pub group: String,
+    /// As on the list; none where the shop shows no prices.
+    pub price: Option<String>,
+    pub unit: String,
+    /// "1", or "0.05" for what is weighed.
+    pub step: &'static str,
 }
 
-/// `SitePriced` in the contracts.
-#[derive(serde::Deserialize)]
+/// Quantities made into an order.
 pub struct Priced {
-    shop: String,
-    pub problem: Option<String>,
+    pub shop: String,
+    pub problem: Option<&'static str>,
     pub lines: Vec<Line>,
     pub total: String,
-    #[serde(rename = "shownTotal")]
-    shown_total: Option<String>,
+    pub shown_total: Option<String>,
 }
 
-#[derive(serde::Deserialize)]
 pub struct Line {
     pub id: String,
     pub name: String,
-    #[serde(rename = "nameTa")]
     pub name_ta: Option<String>,
     pub unit: String,
-    #[serde(rename = "unitTa")]
     pub unit_ta: Option<String>,
     pub qty: String,
     pub price: String,
     pub total: String,
-    shown: Shown,
+    /// For the shopper, in their language.
+    pub shown: Shown,
 }
 
-#[derive(serde::Deserialize)]
-struct Shown {
-    name: String,
-    qty: String,
-    total: Option<String>,
+pub struct Shown {
+    pub name: String,
+    pub qty: String,
+    pub total: Option<String>,
 }
 
 #[derive(Default)]
@@ -104,7 +99,7 @@ pub fn choose(goods: &Goods, lang: Lang, wanted: &HashMap<String, String>, wrong
                         "<div class=\"g\"><label class=\"n\" for=\"q{id}\">{}<small>{}</small></label><input class=\"t\" id=\"q{id}\" name=\"q.{id}\" type=\"number\" inputmode=\"decimal\" min=\"0\" max=\"999\" step=\"{}\" value=\"{}\"></div>\n",
                         escaped(&i.name),
                         escaped(detail),
-                        escaped(&i.step),
+                        i.step,
                         escaped(wanted.get(&i.id).map_or("", String::as_str)),
                         id = escaped(&i.id),
                     )
