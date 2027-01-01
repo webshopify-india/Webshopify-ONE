@@ -75,3 +75,23 @@ pub async fn report(client: &mut Object, site: &Site, slug: &str, lang: &str, re
     tx.commit().await?;
     Ok(true)
 }
+
+/// Something read by whoever the API says is asking: `$asked` is that question, and `away` of the calling module what is said
+/// when something does not answer. What is read, is read as that shop, and nothing is written.
+macro_rules! reading {
+    ($parts:ident, $asked:expr, |$who:ident, $tx:ident| $work:block) => {{
+        let $who = match $asked.await {
+            Ok(Ok(who)) => who,
+            Ok(Err(no)) => return (no.status, [(axum::http::header::CONTENT_TYPE, "application/json; charset=utf-8")], no.body).into_response(),
+            Err(why) => return away(why),
+        };
+        let work = async {
+            let mut client = $parts.pool.get().await?;
+            let $tx = crate::db::begin_as(&mut client, &$who.org, $who.user.as_deref().unwrap_or("")).await?;
+            let answer: Response = $work;
+            Ok::<_, Failed>(answer)
+        };
+        work.await.unwrap_or_else(away)
+    }};
+}
+pub(crate) use reading;

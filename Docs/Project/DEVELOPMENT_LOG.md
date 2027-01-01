@@ -1,8 +1,16 @@
 # Development Log
 
-Status: Living record · Owner: Founder · Last updated: 2026-12-31
+Status: Living record · Owner: Founder · Last updated: 2027-01-02
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
+
+## 2027-01-02 — A shop's stock is read in Rust (WSO-082)
+
+- **On-hand, what is low, what is below zero, the ledger, batches and expiry are read from the engine**, under the addresses they had. Entries, counts and transfers stay with the API for now.
+- **The API still says at which branch somebody works**; the engine shows those and no others.
+- **Measuring found a fault before anybody met it**: in a shop with 5,000 items, a search at one branch took 7.6 seconds. Now 69 milliseconds.
+- Long lists are faster than before, short questions are as fast as they were.
+- ADR-058, SB-49. No migration. Pull request #98 was merged on the owner's word, who asked again to spare the server.
 
 ## 2027-01-01 — A shop's items are read in Rust (WSO-081)
 

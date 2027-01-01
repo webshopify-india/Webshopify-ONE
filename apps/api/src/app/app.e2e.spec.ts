@@ -29,7 +29,7 @@ import { fastifyOptions, installRequestHooks } from './observability/fastify-set
 const hasDb = Boolean(process.env['DATABASE_URL']);
 
 /** What the gateway leads to the engine (ADR-057): the suite asks the engine for it too, built beside the API. */
-const READ_BY_ENGINE = /^\/catalogue\/(units|tax-classes|categories|products(\/[^/?]+)?)(\?|$)/;
+const READ_BY_ENGINE = /^\/(catalogue\/(units|tax-classes|categories|products(\/[^/?]+)?)|inventory\/(levels|low-stock|exceptions|movements|batches|expiry))(\?|$)/;
 
 /** The files of a zip, by its own list at the end. */
 function unzipped(file: Buffer): Record<string, string> {
@@ -2658,7 +2658,7 @@ describe.skipIf(!hasDb)('API end to end', () => {
     const countId = count.json['id'] as string;
     expect((await call('PUT', `/inventory/counts/${countId}/lines`, { variantId: milkVariant, batchId, countedQty: 6 }, auth)).status).toBe(200);
 
-    // Every GET road of the two controllers and of the engine's catalogue, read from their source: a new one has to be given its address here.
+    // Every GET road of the two controllers and of the engine's catalogue and stock, read from their source: a new one has to be given its address here.
     const address: Record<string, string> = {
       units: '', 'tax-classes': '', categories: '', products: '?q=Milk', 'barcode-scheme': '', 'barcode-scheme/reading': '?code=8901030895494', scan: '?code=8901030895494', 'products/:id': milkId,
       levels: `?branchId=${main}`, movements: `?variantId=${milkVariant}&branchId=${main}`, batches: `?variantId=${milkVariant}&branchId=${main}`, expiry: `?branchId=${main}`,
@@ -2672,11 +2672,11 @@ describe.skipIf(!hasDb)('API end to end', () => {
         return `/${name}/${road.includes(':id') ? road.replace(':id', address[road]) : road + address[road]}`;
       }),
     );
-    const engineRoads = [...readFileSync(resolve(__dirname, '../../../engine/src/web.rs'), 'utf8').split('#[cfg(test)]')[0].matchAll(/\.route\("\/api\/v1\/catalogue\/([^"]+)", get\(/g)].map(([, road]) => road.replace('{id}', ':id'));
-    expect(engineRoads).toHaveLength(5);
-    for (const road of engineRoads) {
-      expect(Object.keys(address), `an address for GET catalogue/${road} of the engine`).toContain(road);
-      const asked = `/catalogue/${road.includes(':id') ? road.replace(':id', address[road]) : road + address[road]}`;
+    const engineRoads = [...readFileSync(resolve(__dirname, '../../../engine/src/web.rs'), 'utf8').split('#[cfg(test)]')[0].matchAll(/\.route\("\/api\/v1\/(catalogue|inventory)\/([^"]+)", get\(/g)].map(([, of, road]) => [of, road.replace('{id}', ':id')]);
+    expect(engineRoads).toHaveLength(11);
+    for (const [of, road] of engineRoads) {
+      expect(Object.keys(address), `an address for GET ${of}/${road} of the engine`).toContain(road);
+      const asked = `/${of}/${road.includes(':id') ? road.replace(':id', address[road]) : road + address[road]}`;
       expect(READ_BY_ENGINE.test(asked), asked).toBe(true);
       roads.push(asked);
     }
@@ -3771,6 +3771,11 @@ describe.skipIf(!hasDb)('API end to end', () => {
     expect((await call('GET', '/may?also=catalogue.cost.view', undefined, auth)).json).toEqual({ orgId, userId: expect.any(String), also: true });
     expect((await call('GET', '/may?also=catalogue.cost.view', undefined, {})).status).toBe(401);
     expect((await call('GET', '/may?also=x', undefined, auth)).status).toBe(400);
+    // For what is kept by branch: which ones the caller may be shown, and a setting (ADR-058).
+    const branchId = ((await call('GET', '/branches', undefined, auth)).json['branches'] as Json[])[0]['id'] as string;
+    expect((await call('GET', '/may?at=&setting=inventory.expiry_alert_days', undefined, auth)).json).toMatchObject({ branches: null, setting: 30 });
+    expect((await call('GET', `/may?at=${branchId}`, undefined, auth)).json['branches']).toEqual([branchId]);
+    expect([(await call('GET', '/may?at=x', undefined, auth)).status, (await call('GET', '/may?setting=x', undefined, auth)).json['code'], (await call('GET', '/may?at=', undefined, {})).status]).toEqual([400, 'UNKNOWN_SETTING', 401]);
     expect((await call('POST', '/may', undefined, auth)).status).toBe(400);
     expect((await ask('POST', 'sites.site.manage', auth)).status).toBe(200);
     expect((await ask('GET', 'sites.site.manage', {})).status).toBe(401);
