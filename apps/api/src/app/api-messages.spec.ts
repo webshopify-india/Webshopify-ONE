@@ -82,6 +82,12 @@ function read() {
   // The engine is written in Rust (ADR-056): there an error at a field is `wrong("field", "message")`, or the message from `format!`.
   const engine = 'apps/engine/src/details.rs';
   for (const [, text] of readFileSync(path.join(root, engine), 'utf8').matchAll(/\bwrong\((?:"[^"]*"|format!\("[^"]*"\)|field), (?:format!\()?"([^"]*)"/g)) said.set((text as string).replace(/\{[^}]*\}/g, '7'), engine);
+  // Items and stock (ADR-058, ADR-059): `fail("field", "message")`, `invalid("field", "message")`, or a fault with its `message:`.
+  for (const name of ['rows', 'goods', 'stock']) {
+    const file = `apps/engine/src/${name}.rs`;
+    const text = readFileSync(path.join(root, file), 'utf8').split('#[cfg(test)]')[0];
+    for (const [, sentence] of text.matchAll(/(?:\b(?:fail|invalid)\((?:"[^"]*"|field), &?|\bfield: "[^"]*", message: )(?:format!\()?"([^"]+)"/g)) said.set((sentence as string).replace(/\{[^}]*\}/g, '7'), file);
+  }
   return { said, unread };
 }
 
@@ -99,7 +105,6 @@ describe('what the API says at a field', () => {
   it('is written where this can read it, but for the places that only pass a sentence on', () => {
     const passing = unread.map((u) => u.replace(/:\d+$/, '')).sort();
     expect(passing, unread.join(', ')).toEqual([
-      'apps/api/src/app/catalogue/catalogue.service.ts',
       'apps/api/src/app/inventory/inventory.service.ts',
       // `fail` itself, both ways it writes an error down, and the two amounts whose sentence `optionalMoney` words.
       ...Array(4).fill('libs/domain/catalogue/src/lib/import.ts'),

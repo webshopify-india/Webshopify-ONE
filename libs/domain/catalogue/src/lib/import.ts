@@ -1,9 +1,9 @@
 import { isValidHsn } from '@webshopify-one/tax';
 
 /**
- * Validation of catalogue import rows (F-INV-009, AC-INV-008). Pure: the API
- * supplies the known unit and tax-class codes; the browser can run the same
- * checks for a preview. Field names are the sample file's columns; common
+ * Validation of catalogue import rows (F-INV-009, AC-INV-008), for the preview
+ * in the browser. What is written is checked by the engine, by the same rules
+ * in `apps/engine/src/rows.rs` (ADR-059): both are held to `import.cases.json`. Field names are the sample file's columns; common
  * aliases (English and Tamil headings) are mapped to them.
  */
 export const IMPORT_COLUMNS = [

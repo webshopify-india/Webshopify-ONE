@@ -1,7 +1,7 @@
 /**
  * Days without a line, then a line that drops messages and answers, against the real API (Technology-Benchmark-Plan B8 and
  * B10, AC-SYNC-001): the counter's own store and sender on one side, the cloud's database on the other, compared bill by bill.
- *   WSO_API=http://127.0.0.1:3078 DATABASE_OWNER_URL=… TSX_TSCONFIG_PATH=tsconfig.base.json node --import tsx apps/pos-desktop/e2e/replay.ts [--bills=2100]
+ *   WSO_API=http://127.0.0.1:3078 WSO_ENGINE=http://127.0.0.1:3091 DATABASE_OWNER_URL=… TSX_TSCONFIG_PATH=tsconfig.base.json node --import tsx apps/pos-desktop/e2e/replay.ts [--bills=2100]
  */
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
@@ -12,6 +12,8 @@ import { TEST_SHOP, seeded } from '@webshopify-one/pos/testing';
 import { cloudAt, register } from '../counter/cloud';
 
 const api = process.env['WSO_API'] as string;
+/** What writes the items (ADR-059). */
+const engine = process.env['WSO_ENGINE'] as string;
 const bills = Number(process.argv.find((a) => a.startsWith('--bills='))?.slice(8) ?? 2_100);
 const random = seeded(27);
 const upTo = (n: number) => Math.floor(random() * n);
@@ -19,7 +21,7 @@ mkdirSync('tmp', { recursive: true });
 const dir = mkdtempSync(path.join('tmp', 'pos-replay-'));
 
 const call = async (method: string, url: string, body?: object, token?: string) => {
-  const answer = await fetch(`${api}/api/v1${url}`, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const answer = await fetch(`${url === '/catalogue/products' ? engine : api}/api/v1${url}`, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
   const json = (await answer.json()) as Record<string, never>;
   if (!answer.ok) throw new Error(`${method} ${url}: ${JSON.stringify(json)}`);
   return json;

@@ -4,6 +4,15 @@ Status: Living record · Owner: Founder · Last updated: 2027-01-02
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2027-01-02 — A shop's items are written in Rust (WSO-083)
+
+- **Groups, items one by one and files of items are written by the engine.** The same writes were sent to both: the same answers, and the same in the database.
+- **The order of moving is changed on the owner's word**: writing stock moves last, with purchases and bills, because they share one piece of code.
+- A SKU that is taken is now said in words, in both languages; before it was a failure of the server.
+- The rules for a row of a file stand in the browser and in the engine, held together by one list of cases.
+- The check that every error exists in Tamil now reads the engine's files too. It had not since stock moved (WSO-082); nothing was missing.
+- ADR-059, SB-50. No migration. Pull request #99 was merged and released on the owner's word (`99b0761`).
+
 ## 2027-01-02 — A shop's stock is read in Rust (WSO-082)
 
 - **On-hand, what is low, what is below zero, the ledger, batches and expiry are read from the engine**, under the addresses they had. Entries, counts and transfers stay with the API for now.

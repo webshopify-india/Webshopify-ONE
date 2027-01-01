@@ -87,6 +87,12 @@ impl Api {
         Ok(if answer.status == StatusCode::OK { Ok(serde_json::from_slice(&answer.body)?) } else { Err(answer) })
     }
 
+    /// The same, and whether they may do `also`, on which the answer depends.
+    pub async fn may_also(&self, method: Method, permission: &str, also: &str, from: &HeaderMap) -> Result<Result<Who, Answer>, Failed> {
+        let answer = self.ask(method, &format!("/may?do={permission}&also={also}"), &passed(from), Body::empty()).await?;
+        Ok(if answer.status == StatusCode::OK { Ok(serde_json::from_slice(&answer.body)?) } else { Err(answer) })
+    }
+
     /// Who sent these headers, a person or a counter, in which shop; and whether they may do `also`. Every member may read.
     pub async fn member(&self, also: &str, from: &HeaderMap) -> Result<Result<Who, Answer>, Failed> {
         let answer = self.ask(Method::GET, &format!("/may?also={also}"), &passed(from), Body::empty()).await?;
