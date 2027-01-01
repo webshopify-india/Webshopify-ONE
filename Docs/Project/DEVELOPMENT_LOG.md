@@ -4,6 +4,12 @@ Status: Living record · Owner: Founder · Last updated: 2026-12-31
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2027-01-01 — A faster import, and a decision for Rust (WSO-076)
+
+- **An import of 2,000 items takes about a second**, a tenth of before. The rows are gone through in memory and written together; what comes out is the same.
+- **The owner decided: new features are built in Rust** (OD-036). How, and what stays: ADR-052.
+- Pull request #92 was merged and released on the owner's word (`d6921aa`). No migration here.
+
 ## 2027-01-01 — Pictures, and Rust where it helps (WSO-075)
 
 - **The owner asked what could be written in Rust.** Measured first (`Docs/Research/Rust-Assessment.md`): pictures gain, the API and the counter do not.

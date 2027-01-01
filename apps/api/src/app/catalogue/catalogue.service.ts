@@ -24,7 +24,7 @@ import { and, asc, eq, exists, ilike, inArray, isNull, or, sql, type SQL } from 
 import { randomInt } from 'node:crypto';
 import { PermissionsService } from '../auth/permissions.service';
 import { DB } from '../db/db.module';
-import { AuditService } from '../platform/audit.service';
+import { AuditService, type AuditEntry } from '../platform/audit.service';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MANAGE = 'catalogue.product.manage';
@@ -57,6 +57,28 @@ export interface ImportReport {
   created: number;
   updated: number;
 }
+
+/** An item while a file is gone through: as the database has it, then as the rows leave it. */
+interface ImportItem {
+  productId: string;
+  variantId: string;
+  isNew: boolean;
+  sku: string;
+  name: string;
+  nameTa: string | null;
+  categoryId: string | null;
+  hsnCode: string | null;
+  taxClassId: string;
+  unitId: string;
+  isLoose: boolean;
+  trackBatches: boolean;
+  mrp: number | null;
+  sellingPrice: number;
+  costPrice: number | null;
+  reorderLevel: number | null;
+  barcodes: Set<string>;
+}
+type KnownItem = Omit<ImportItem, 'isNew' | 'mrp' | 'sellingPrice' | 'costPrice' | 'reorderLevel' | 'barcodes'> & { mrp: string | null; sellingPrice: string; costPrice: string | null; reorderLevel: string | null; barcodes: string[] };
 
 const num = (v: string | null | undefined): number | null => (v === null || v === undefined ? null : Number(v));
 const money = (v: number | undefined): string | null => (v === undefined ? null : v.toFixed(2));
@@ -300,42 +322,7 @@ export class CatalogueService {
       const report: ImportReport = { mode, total: rowsIn.length, valid: valid.length, errors, created: 0, updated: 0 };
       if (mode === 'validate' || errors.length) return report;
 
-      for (const row of valid) {
-        const existing = await this.findExisting(tx, ctx.orgId, row);
-        if (existing) {
-          const before = await this.getProductIn(tx, ctx.orgId, existing.productId);
-          // Looked at once more on the item as it now is: an earlier row of the same file may have lowered its MRP. Nothing of the file is kept.
-          const mrp = row.mrp ?? before.variant.mrp;
-          if (mrp !== null && aboveMrp(row.sellingPrice, mrp)) throw new BadRequestException({ message: 'Validation failed', errors: [this.aboveMrpOf(row.row, mrp)] });
-          const categoryId = row.category ? await this.categoryId(tx, ctx, row.category) : before.categoryId;
-          await tx
-            .update(product)
-            .set({ name: row.name, nameTa: row.nameTa ?? before.nameTa, categoryId, hsnCode: row.hsnCode ?? before.hsnCode, taxClassId: refs.taxClassIds.get(row.taxClassCode) as string, baseUnitId: refs.unitIds.get(row.unitCode) as string, isLoose: row.isLoose, trackBatches: row.trackBatches ?? before.trackBatches, updatedAt: new Date() })
-            .where(eq(product.id, existing.productId));
-          await tx
-            .update(variant)
-            .set({ mrp: row.mrp === undefined ? money(before.variant.mrp ?? undefined) : money(row.mrp), sellingPrice: money(row.sellingPrice) as string, costPrice: row.costPrice === undefined ? money(before.variant.costPrice ?? undefined) : money(row.costPrice), reorderLevel: row.reorderLevel === undefined ? qty(before.variant.reorderLevel ?? undefined) : qty(row.reorderLevel), updatedAt: new Date() })
-            .where(eq(variant.id, existing.variantId));
-          if (row.barcode && !before.barcodes.includes(row.barcode)) {
-            await tx.update(barcode).set({ isPrimary: false }).where(eq(barcode.variantId, existing.variantId));
-            await tx.insert(barcode).values({ orgId: ctx.orgId, variantId: existing.variantId, code: row.barcode, kind: barcodeKind(row.barcode), isPrimary: true });
-          }
-          if (before.variant.sellingPrice !== row.sellingPrice || (row.mrp !== undefined && before.variant.mrp !== row.mrp)) {
-            await this.audit.record(tx, ctx, {
-              entity: 'variant',
-              entityId: existing.variantId,
-              action: 'price',
-              reason: 'import',
-              before: { sellingPrice: before.variant.sellingPrice, mrp: before.variant.mrp },
-              after: { sellingPrice: row.sellingPrice, mrp: row.mrp ?? before.variant.mrp },
-            });
-          }
-          report.updated++;
-        } else {
-          await this.insertProduct(tx, ctx, row, refs);
-          report.created++;
-        }
-      }
+      Object.assign(report, await this.writeRows(tx, ctx, valid, refs));
       await this.audit.record(tx, ctx, { entity: 'catalogue', entityId: ctx.orgId, action: 'import', after: { total: report.total, created: report.created, updated: report.updated } });
       return report;
     });
@@ -464,20 +451,91 @@ export class CatalogueService {
     return { row, field: 'selling_price', message: `Above the item's MRP of ${mrp.toFixed(2)}`, code: 'ABOVE_MRP' };
   }
 
-  private async findExisting(tx: Tx, orgId: string, row: ImportRow): Promise<{ productId: string; variantId: string } | undefined> {
-    if (row.sku) {
-      const [v] = await tx.select({ productId: variant.productId, variantId: variant.id }).from(variant).where(and(eq(variant.orgId, orgId), isNull(variant.deletedAt), sql`upper(${variant.sku}) = ${row.sku.toUpperCase()}`));
-      if (v) return v;
+  /**
+   * Writes the rows of a file. They are gone through one after another in memory, as a later row may change what an earlier
+   * one made; the database is asked once before and told once after, so that a file of 2,000 rows is no 20,000 questions.
+   */
+  private async writeRows(tx: Tx, ctx: TenantContext, rows: ImportRow[], refs: { unitIds: Map<string, string>; taxClassIds: Map<string, string> }): Promise<{ created: number; updated: number }> {
+    const { orgId } = ctx;
+    const skus = rows.flatMap((r) => (r.sku ? [r.sku.toUpperCase()] : []));
+    const codes = rows.flatMap((r) => (r.barcode ? [r.barcode] : []));
+    const { rows: known } = await tx.execute<KnownItem>(sql`
+      SELECT p.id AS "productId", v.id AS "variantId", v.sku, p.name, p.name_ta AS "nameTa", p.category_id AS "categoryId", p.hsn_code AS "hsnCode", p.tax_class_id AS "taxClassId", p.base_unit_id AS "unitId", p.is_loose AS "isLoose", p.track_batches AS "trackBatches",
+        v.mrp, v.selling_price AS "sellingPrice", v.cost_price AS "costPrice", v.reorder_level AS "reorderLevel", ARRAY(SELECT b.code FROM catalogue.barcode b WHERE b.variant_id = v.id) AS barcodes
+      FROM catalogue.variant v JOIN catalogue.product p ON p.id = v.product_id
+      WHERE v.org_id = ${orgId} AND v.deleted_at IS NULL
+        AND (upper(v.sku) IN (SELECT jsonb_array_elements_text(${JSON.stringify(skus)}::jsonb)) OR v.id IN (SELECT b.variant_id FROM catalogue.barcode b WHERE b.org_id = ${orgId} AND b.code IN (SELECT jsonb_array_elements_text(${JSON.stringify(codes)}::jsonb))))
+      ORDER BY v.id`);
+    const bySku = new Map<string, ImportItem>();
+    const byCode = new Map<string, ImportItem>();
+    for (const k of known) {
+      const item: ImportItem = { ...k, mrp: num(k.mrp), sellingPrice: Number(k.sellingPrice), costPrice: num(k.costPrice), reorderLevel: num(k.reorderLevel), barcodes: new Set(k.barcodes), isNew: false };
+      if (!bySku.has(k.sku.toUpperCase())) bySku.set(k.sku.toUpperCase(), item);
+      for (const code of k.barcodes) byCode.set(code, item);
     }
-    if (row.barcode) {
-      const [b] = await tx
-        .select({ productId: variant.productId, variantId: variant.id })
-        .from(barcode)
-        .innerJoin(variant, eq(variant.id, barcode.variantId))
-        .where(and(eq(barcode.orgId, orgId), eq(barcode.code, row.barcode), isNull(variant.deletedAt)));
-      if (b) return b;
+    const categories = new Map((await tx.select({ id: category.id, name: category.name }).from(category).where(eq(category.orgId, orgId))).map((c) => [c.name, c.id]));
+    const missing = [...new Set(rows.flatMap((r) => (r.category && !categories.has(r.category) ? [r.category] : [])))];
+    if (missing.length) for (const c of await tx.insert(category).values(missing.map((name) => ({ orgId, name }))).returning({ id: category.id, name: category.name })) categories.set(c.name, c.id);
+    const ids = (await tx.execute<{ id: string }>(sql`SELECT uuidv7() AS id FROM generate_series(1, ${rows.length * 2})`)).rows.map((r) => r.id);
+    const free = await this.freeSkus(tx, orgId, rows.filter((r) => !r.sku).length);
+
+    const touched = new Set<ImportItem>();
+    const added = new Map<string, { variantId: string; code: string; kind: string }>();
+    const prices: AuditEntry[] = [];
+    let created = 0;
+    let updated = 0;
+    let next = 0;
+    for (const row of rows) {
+      const found = (row.sku ? bySku.get(row.sku.toUpperCase()) : undefined) ?? (row.barcode ? byCode.get(row.barcode) : undefined);
+      // Looked at once more on the item as it now is: an earlier row of the same file may have lowered its MRP. Nothing of the file is kept.
+      const mrp = row.mrp ?? found?.mrp ?? null;
+      if (found && mrp !== null && aboveMrp(row.sellingPrice, mrp)) throw new BadRequestException({ message: 'Validation failed', errors: [this.aboveMrpOf(row.row, mrp)] });
+      const item: ImportItem = found ?? {
+        productId: ids[next++], variantId: ids[next++], sku: row.sku ?? (free.pop() as string), isNew: true,
+        name: '', nameTa: null, categoryId: null, hsnCode: null, taxClassId: '', unitId: '', isLoose: false, trackBatches: false, mrp: null, sellingPrice: 0, costPrice: null, reorderLevel: null, barcodes: new Set(),
+      };
+      if (found) {
+        updated++;
+        if (found.sellingPrice !== row.sellingPrice || (row.mrp !== undefined && found.mrp !== row.mrp)) {
+          prices.push({ entity: 'variant', entityId: found.variantId, action: 'price', reason: 'import', before: { sellingPrice: found.sellingPrice, mrp: found.mrp }, after: { sellingPrice: row.sellingPrice, mrp } });
+        }
+      } else created++;
+      // What a row does not say stays as it is.
+      Object.assign(item, {
+        name: row.name, nameTa: row.nameTa ?? item.nameTa, categoryId: row.category ? categories.get(row.category) : item.categoryId, hsnCode: row.hsnCode ?? item.hsnCode,
+        taxClassId: refs.taxClassIds.get(row.taxClassCode), unitId: refs.unitIds.get(row.unitCode), isLoose: row.isLoose, trackBatches: row.trackBatches ?? item.trackBatches,
+        mrp, sellingPrice: row.sellingPrice, costPrice: row.costPrice ?? item.costPrice, reorderLevel: row.reorderLevel ?? item.reorderLevel,
+      });
+      if (row.barcode && !item.barcodes.has(row.barcode)) {
+        item.barcodes.add(row.barcode);
+        // The last one named is the one on the label.
+        added.delete(item.variantId + row.barcode);
+        added.set(item.variantId + row.barcode, { variantId: item.variantId, code: row.barcode, kind: barcodeKind(row.barcode) });
+        byCode.set(row.barcode, item);
+      }
+      bySku.set(item.sku.toUpperCase(), item);
+      touched.add(item);
     }
-    return undefined;
+
+    const all = [...touched].map((i) => ({ ...i, barcodes: undefined, mrp: money(i.mrp ?? undefined), sellingPrice: money(i.sellingPrice), costPrice: money(i.costPrice ?? undefined), reorderLevel: qty(i.reorderLevel ?? undefined) }));
+    const table = (of: typeof all) => sql`jsonb_to_recordset(${JSON.stringify(of)}::jsonb) AS x("productId" uuid, "variantId" uuid, sku text, name text, "nameTa" text, "categoryId" uuid, "hsnCode" text, "taxClassId" uuid, "unitId" uuid, "isLoose" boolean, "trackBatches" boolean, mrp numeric, "sellingPrice" numeric, "costPrice" numeric, "reorderLevel" numeric)`;
+    const [fresh, old] = [all.filter((i) => i.isNew), all.filter((i) => !i.isNew)];
+    if (fresh.length) {
+      await tx.execute(sql`INSERT INTO catalogue.product (id, org_id, category_id, name, name_ta, tax_class_id, hsn_code, base_unit_id, is_loose, track_batches) SELECT x."productId", ${orgId}::uuid, x."categoryId", x.name, x."nameTa", x."taxClassId", x."hsnCode", x."unitId", x."isLoose", x."trackBatches" FROM ${table(fresh)}`);
+      await tx.execute(sql`INSERT INTO catalogue.variant (id, org_id, product_id, sku, mrp, selling_price, cost_price, reorder_level) SELECT x."variantId", ${orgId}::uuid, x."productId", x.sku, x.mrp, x."sellingPrice", x."costPrice", x."reorderLevel" FROM ${table(fresh)}`);
+    }
+    if (old.length) {
+      await tx.execute(sql`UPDATE catalogue.product p SET name = x.name, name_ta = x."nameTa", category_id = x."categoryId", hsn_code = x."hsnCode", tax_class_id = x."taxClassId", base_unit_id = x."unitId", is_loose = x."isLoose", track_batches = x."trackBatches", updated_at = now() FROM ${table(old)} WHERE p.org_id = ${orgId} AND p.id = x."productId"`);
+      await tx.execute(sql`UPDATE catalogue.variant v SET mrp = x.mrp, selling_price = x."sellingPrice", cost_price = x."costPrice", reorder_level = x."reorderLevel", updated_at = now() FROM ${table(old)} WHERE v.org_id = ${orgId} AND v.id = x."variantId"`);
+    }
+    if (added.size) {
+      const last = new Map([...added.values()].map((c) => [c.variantId, c.code]));
+      const list = [...added.values()].map((c) => ({ ...c, first: last.get(c.variantId) === c.code }));
+      await tx.execute(sql`UPDATE catalogue.barcode SET is_primary = false WHERE org_id = ${orgId} AND is_primary AND variant_id IN (SELECT jsonb_array_elements_text(${JSON.stringify([...last.keys()])}::jsonb)::uuid)`);
+      await tx.execute(sql`INSERT INTO catalogue.barcode (org_id, variant_id, code, kind, is_primary) SELECT ${orgId}::uuid, x."variantId", x.code, x.kind::catalogue.barcode_kind, x.first FROM jsonb_to_recordset(${JSON.stringify(list)}::jsonb) AS x("variantId" uuid, code text, kind text, first boolean)`);
+    }
+    await this.audit.recordAll(tx, ctx, prices);
+    return { created, updated };
   }
 
   private async insertProduct(tx: Tx, ctx: TenantContext, row: ImportRow, refs: { unitIds: Map<string, string>; taxClassIds: Map<string, string> }): Promise<{ productId: string; variantId: string; sku: string }> {
@@ -496,7 +554,7 @@ export class CatalogueService {
         trackBatches: row.trackBatches ?? false,
       })
       .returning({ id: product.id });
-    const sku = row.sku ?? (await this.freeSku(tx, ctx.orgId));
+    const sku = row.sku ?? (await this.freeSkus(tx, ctx.orgId, 1))[0];
     const [v] = await tx
       .insert(variant)
       .values({ orgId: ctx.orgId, productId: p.id, sku, mrp: money(row.mrp), sellingPrice: money(row.sellingPrice) as string, costPrice: money(row.costPrice), reorderLevel: qty(row.reorderLevel) })
@@ -505,15 +563,17 @@ export class CatalogueService {
     return { productId: p.id, variantId: v.id, sku };
   }
 
-  /** A readable generated SKU (I + 7 unambiguous characters) that no live variant uses. */
-  private async freeSku(tx: Tx, orgId: string): Promise<string> {
+  /** Readable generated SKUs (I + 7 unambiguous characters) that no live variant uses. */
+  private async freeSkus(tx: Tx, orgId: string, count: number): Promise<string[]> {
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    for (let attempt = 0; attempt < 8; attempt++) {
-      const sku = 'I' + Array.from({ length: 7 }, () => alphabet[randomInt(alphabet.length)]).join('');
-      const [hit] = await tx.select({ id: variant.id }).from(variant).where(and(eq(variant.orgId, orgId), eq(variant.sku, sku), isNull(variant.deletedAt)));
-      if (!hit) return sku;
+    const free = new Set<string>();
+    for (let attempt = 0; attempt < 8 && free.size < count; attempt++) {
+      const made = Array.from({ length: count - free.size }, () => 'I' + Array.from({ length: 7 }, () => alphabet[randomInt(alphabet.length)]).join(''));
+      const { rows: used } = await tx.execute<{ sku: string }>(sql`SELECT sku FROM catalogue.variant WHERE org_id = ${orgId} AND deleted_at IS NULL AND sku IN (SELECT jsonb_array_elements_text(${JSON.stringify(made)}::jsonb))`);
+      for (const sku of made) if (!used.some((u) => u.sku === sku)) free.add(sku);
     }
-    throw new ConflictException('Could not allocate a SKU; retry');
+    if (free.size < count) throw new ConflictException('Could not allocate a SKU; retry');
+    return [...free];
   }
 
   private diff(before: ProductView, after: ProductView): { before: Record<string, unknown>; after: Record<string, unknown> } {

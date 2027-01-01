@@ -18,16 +18,25 @@ export interface AuditEntry {
 @Injectable()
 export class AuditService {
   async record(tx: Tx, ctx: TenantContext, entry: AuditEntry): Promise<void> {
-    await tx.insert(auditLog).values({
-      orgId: ctx.orgId,
-      actorUserId: ctx.userId,
-      terminalId: ctx.terminalId,
-      entity: entry.entity,
-      entityId: entry.entityId,
-      action: entry.action,
-      reason: entry.reason,
-      before: entry.before,
-      after: entry.after,
-    });
+    await this.recordAll(tx, ctx, [entry]);
+  }
+
+  /** Many at once, as an import makes them. */
+  async recordAll(tx: Tx, ctx: TenantContext, entries: readonly AuditEntry[]): Promise<void> {
+    for (let at = 0; at < entries.length; at += 1000) {
+      await tx.insert(auditLog).values(
+        entries.slice(at, at + 1000).map((entry) => ({
+          orgId: ctx.orgId,
+          actorUserId: ctx.userId,
+          terminalId: ctx.terminalId,
+          entity: entry.entity,
+          entityId: entry.entityId,
+          action: entry.action,
+          reason: entry.reason,
+          before: entry.before,
+          after: entry.after,
+        })),
+      );
+    }
   }
 }
