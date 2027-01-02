@@ -1,5 +1,6 @@
 //! The shop's side of its website's orders (ADR-055): read, take, say when it is ready, and finish.
 
+use crate::details::Details;
 use crate::gallery::{gone, is_uuid, refused, who};
 use crate::web::Parts;
 use crate::{Failed, api, db};
@@ -15,13 +16,14 @@ fn away(why: Failed) -> Response {
     crate::gallery::away_as(why, "orders", "ORDERS_AWAY", "Orders cannot be read right now")
 }
 
-/// Who ordered is forgotten 30 days after it is over, in every shop (migration 0035). Once an hour; what fails is tried again.
+/// Who ordered is forgotten 30 days after it is over, and a complaint 180 days after its answer, in every shop (migrations
+/// 0035 and 0036). Once an hour; what fails is tried again.
 pub async fn forget(pool: deadpool_postgres::Pool) {
     loop {
-        let asked = async { Ok::<i64, Failed>(pool.get().await?.query_one("SELECT sites.forget_shoppers()", &[]).await?.get(0)) };
+        let asked = async { Ok::<i64, Failed>(pool.get().await?.query_one("SELECT sites.forget_shoppers() + sites.forget_complaints()", &[]).await?.get(0)) };
         match asked.await {
             Ok(0) => {}
-            Ok(n) => crate::web::log(serde_json::json!({ "event": "shoppers-forgotten", "orders": n })),
+            Ok(n) => crate::web::log(serde_json::json!({ "event": "shoppers-forgotten", "records": n })),
             Err(why) => crate::web::log(serde_json::json!({ "level": "error", "message": "shoppers could not be forgotten", "why": why.to_string() })),
         }
         tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
@@ -52,7 +54,10 @@ pub async fn list(State(parts): State<Parts>, RawQuery(query): RawQuery, headers
 async fn read(parts: &Parts, who: &api::Who, closed: bool) -> Result<Response, Failed> {
     let mut client = parts.pool.get().await?;
     let tx = db::begin_as(&mut client, &who.org, who.user.as_deref().unwrap_or("")).await?;
-    let open = tx.query_opt("SELECT orders_open FROM sites.site", &[]).await?.is_some_and(|r| r.get(0));
+    let site = tx.query_opt("SELECT orders_open, published::text FROM sites.site", &[]).await?;
+    let open = site.as_ref().is_some_and(|r| r.get(0));
+    // What the published site does not say yet and has to before it takes orders (ADR-061); none where nothing is published.
+    let owed = site.as_ref().and_then(|r| r.get::<_, Option<&str>>(1)).map(serde_json::from_str::<Details>).transpose()?.map(|d| d.owed());
     let orders = tx
         .query(
             "SELECT jsonb_build_object('id', o.id, 'number', o.number, 'status', o.status, 'name', o.name, 'phone', o.phone, 'note', o.note, 'total', o.total, 'createdAt', to_char(o.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'),
@@ -65,7 +70,7 @@ async fn read(parts: &Parts, who: &api::Who, closed: bool) -> Result<Response, F
         .map(|r| serde_json::from_str::<serde_json::Value>(r.get(0)))
         .collect::<Result<Vec<_>, _>>()?;
     tx.commit().await?;
-    Ok(Json(serde_json::json!({ "open": open, "orders": orders })).into_response())
+    Ok(Json(serde_json::json!({ "open": open, "owed": owed, "orders": orders })).into_response())
 }
 
 pub async fn change(State(parts): State<Parts>, Path((id, status)): Path<(String, String)>, headers: HeaderMap) -> Response {
@@ -104,6 +109,15 @@ pub async fn open(State(parts): State<Parts>, headers: HeaderMap, body: Json<Ope
     let work = async {
         let mut client = parts.pool.get().await?;
         let tx = db::begin_as(&mut client, &who.org, who.user.as_deref().unwrap_or("")).await?;
+        // Opened only with all of it said, and published: a shopper has to be able to read it.
+        let published: Option<String> = tx.query_opt("SELECT published::text FROM sites.site FOR UPDATE", &[]).await?.and_then(|r| r.get(0));
+        let owed = match published.as_deref().map(serde_json::from_str::<Details>).transpose()? {
+            Some(site) => !site.owed().is_empty(),
+            None => true,
+        };
+        if body.open && owed {
+            return Ok(refused(StatusCode::CONFLICT, "SITE_ABOUT_MISSING", "Write about the shop and publish it first"));
+        }
         let Some(site) = tx.query_opt("UPDATE sites.site SET orders_open = $1 RETURNING id::text", &[&body.open]).await? else { return Ok(refused(StatusCode::CONFLICT, "SITE_NOT_READY", "Save the website first")) };
         let did = if body.open { "orders_opened" } else { "orders_closed" };
         tx.execute("INSERT INTO core.audit_log (org_id, actor_user_id, entity, entity_id, action) VALUES ($1::text::uuid, $2::text::uuid, 'site', $3, $4)", &[&who.org, &who.user, &site.get::<_, String>(0), &did]).await?;

@@ -1,7 +1,7 @@
 //! What is asked from outside, through the gateway.
 
 use crate::page::{self, Filled, Lang, POLICY, REASONS, Wrong};
-use crate::{Failed, api, catalogue, db, gallery, goods, gst_report, order, orders, pictures, reports, site, stock, text};
+use crate::{Failed, about, api, catalogue, db, gallery, goods, gst_report, order, orders, pictures, reports, site, stock, text};
 use axum::extract::{DefaultBodyLimit, Form, Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
@@ -38,6 +38,12 @@ pub fn router(parts: Parts) -> Router {
         // Five hundred items with their quantities.
         .route("/{lang}/order", get(order::choose).post(order::take).layer(DefaultBodyLimit::max(64 * 1024)))
         .route("/{lang}/order/{token}", get(order::standing).post(order::cancel))
+        .route("/{lang}/about", get(about::show))
+        .route("/{lang}/complaint", get(about::ask).post(about::take))
+        .route("/{lang}/complaint/{token}", get(about::standing))
+        .route("/api/v1/site/complaints", get(about::list))
+        .route("/api/v1/site/complaints/{id}/seen", post(about::seen))
+        .route("/api/v1/site/complaints/{id}/answer", post(about::answer))
         .route("/api/v1/site/orders", get(orders::list))
         .route("/api/v1/site/orders/open", post(orders::open))
         .route("/api/v1/site/orders/{id}/{status}", post(orders::change))
@@ -95,12 +101,14 @@ async fn fenced(State(parts): State<Parts>, request: Request, next: Next) -> Res
     next.run(request).await
 }
 
-/// The address of an order is the shopper's secret: it stands in no log.
+/// The address of an order or a complaint is the secret of whoever sent it: it stands in no log.
 fn quiet(path: &str) -> String {
-    match path.split_once("/order/") {
-        Some((before, _)) if !before.starts_with("/api") => format!("{before}/order/…"),
-        _ => path.to_owned(),
+    for of in ["/order/", "/complaint/"] {
+        if let Some((before, _)) = path.split_once(of).filter(|(before, _)| !before.starts_with("/api")) {
+            return format!("{before}{of}…");
+        }
     }
+    path.to_owned()
 }
 
 /// Around every answer: a limit in time, the headers that hold for all, and a line in the log.
@@ -259,7 +267,7 @@ mod tests {
         let org: String = db.query_one("INSERT INTO core.organisation (legal_name, trade_name) VALUES ($1, $1) RETURNING id::text", &[&name]).await.unwrap().get(0);
         let slug = format!("engine-{}", &org.replace('-', "")[12..32]);
         let day = serde_json::json!({ "open": "06:00", "close": "22:00" });
-        let draft = serde_json::json!({ "lang": "en", "name": name, "nameTa": "<b>முருகன்</b>", "phone": "0452 234 5678", "whatsapp": "9876543210", "hours": [day, day, day, day, day, day, null], "showPrices": true }).to_string();
+        let draft = serde_json::json!({ "lang": "en", "name": name, "nameTa": "<b>முருகன்</b>", "phone": "0452 234 5678", "whatsapp": "9876543210", "hours": [day, day, day, day, day, day, null], "showPrices": true, "address": "1, Main Road", "legalName": "Legal <i>", "email": "shop@example.in", "fssai": "10012345678901", "officerName": "Anbu", "officerRole": "Owner", "officerPhone": "9876500000", "returns": "Within 3 days." }).to_string();
         account(db, &org, "demo", 3).await;
         db.execute("INSERT INTO sites.site (org_id, draft, published, published_at) VALUES ($1::text::uuid, $2::text::jsonb, CASE WHEN $3 THEN $2::text::jsonb END, CASE WHEN $3 THEN now() END)", &[&org, &draft, &published]).await.unwrap();
         db.execute("INSERT INTO sites.address (slug, org_id) VALUES ($1, $2::text::uuid)", &[&slug, &org]).await.unwrap();
@@ -273,7 +281,7 @@ mod tests {
     }
 
     async fn gone(db: &Client, shop: &Shop) {
-        for of in ["inventory.stock_movement", "inventory.batch_stock", "inventory.stock_snapshot", "inventory.batch", "inventory.location", "core.branch", "sites.shop_order_line", "sites.shop_order", "sites.picture", "catalogue.barcode", "catalogue.variant", "catalogue.product", "catalogue.category", "core.subscription", "sites.report", "sites.address", "sites.site", "core.audit_log"] {
+        for of in ["inventory.stock_movement", "inventory.batch_stock", "inventory.stock_snapshot", "inventory.batch", "inventory.location", "core.branch", "sites.complaint", "sites.shop_order_line", "sites.shop_order", "sites.picture", "catalogue.barcode", "catalogue.variant", "catalogue.product", "catalogue.category", "core.subscription", "sites.report", "sites.address", "sites.site", "core.audit_log"] {
             db.execute(&format!("DELETE FROM {of} WHERE org_id = $1::text::uuid"), &[&shop.org]).await.unwrap();
         }
         db.execute("DELETE FROM core.organisation WHERE id = $1::text::uuid", &[&shop.org]).await.unwrap();
@@ -509,9 +517,9 @@ mod tests {
             assert_eq!(send(method, &format!("{path}?branchId=00000000-0000-4000-8000-000000000000"), me, all).await.1["code"], "BRANCH_NOT_ALLOWED", "{path}");
         }
         // Each part of the first page only to who may see it.
-        let parts_of = |page: &serde_json::Value| ["sales", "stock", "kadan", "orders"].map(|part| !page[part].is_null());
-        assert_eq!(parts_of(&send("GET", "dashboard", me, all).await.1), [true; 4]);
-        assert_eq!(parts_of(&send("GET", "dashboard", me, &[]).await.1), [false; 4]);
+        let parts_of = |page: &serde_json::Value| ["sales", "stock", "kadan", "orders", "complaints"].map(|part| !page[part].is_null());
+        assert_eq!(parts_of(&send("GET", "dashboard", me, all).await.1), [true; 5]);
+        assert_eq!(parts_of(&send("GET", "dashboard", me, &[]).await.1), [false; 5]);
         // What was cancelled is listed and not counted; another shop and another branch have none of it.
         let book = async |org, with| send("GET", "ledger/day-book", org, with).await.1;
         let mine = book(me, &[]).await;
@@ -526,6 +534,98 @@ mod tests {
         let taken: i64 = db.query_one("SELECT count(id) FROM core.audit_log WHERE org_id = $1::text::uuid AND action = 'exported'", &[&shop.org]).await.unwrap().get(0);
         assert_eq!(taken, 3);
         db.execute("DELETE FROM ledger.expense WHERE org_id = $1::text::uuid", &[&shop.org]).await.unwrap();
+        gone(&db, &shop).await;
+        gone(&db, &other).await;
+    }
+
+    #[tokio::test]
+    async fn a_shop_that_takes_orders_says_who_it_is_and_hears_complaints() {
+        let Some(db) = owner().await else { return };
+        let (shop, other) = (made(&db, "About One", true).await, made(&db, "About Two", true).await);
+        let app = router(parts(&api_of(other.org.clone()).await));
+        let (host, elsewhere) = (format!("{}.sites.test", shop.slug), format!("{}.sites.test", other.slug));
+        let rice = product(&db, &shop.org, "Rice").await;
+        db.execute("UPDATE catalogue.product SET online_visible = true WHERE id = $1::text::uuid", &[&rice]).await.unwrap();
+
+        // What the owner wrote stays words, and is a link away from the site and from the order.
+        let (status, _, page) = ask(&app, "GET", &host, "/en/about", "").await;
+        assert!(status == 200 && !page.contains("<i>") && !page.contains("<script"));
+        for told in ["Legal &#60;i&#62;", "1, Main Road", "mailto:shop@example.in", "10012345678901", "Anbu, Owner", "tel:9876500000", "Within 3 days.", "/en/complaint"] {
+            assert!(page.contains(told), "{told}");
+        }
+        assert_eq!(office(&app, "POST", "/open", &shop.org, r#"{"open":true}"#).await.1["open"], true);
+        assert!(ask(&app, "GET", &host, "/", "").await.2.contains("href=\"/en/about\""));
+        assert!(ask(&app, "GET", &host, "/en/order", "").await.2.contains("href=\"/en/about\""));
+
+        // With one of these gone no order is taken, whatever was opened before; and it cannot be opened again.
+        for field in ["legalName", "address", "phone", "email", "officerName", "officerRole", "officerPhone", "returns"] {
+            db.execute("UPDATE sites.site SET published = published - $2::text WHERE org_id = $1::text::uuid", &[&shop.org, &field]).await.unwrap();
+            assert_eq!(ask(&app, "GET", &host, "/en/order", "").await.0, 404, "{field}");
+            assert_eq!(office(&app, "GET", "", &shop.org, "").await.1["owed"], serde_json::json!([field]));
+            assert_eq!(office(&app, "POST", "/open", &shop.org, r#"{"open":true}"#).await.1["code"], "SITE_ABOUT_MISSING", "{field}");
+            db.execute("UPDATE sites.site SET published = draft WHERE org_id = $1::text::uuid", &[&shop.org]).await.unwrap();
+        }
+        assert_eq!(office(&app, "GET", "", &shop.org, "").await.1["owed"], serde_json::json!([]));
+
+        // A complaint: what is missing is asked for, with what was written.
+        let (status, _, page) = ask(&app, "GET", &host, "/en/complaint", "").await;
+        assert_eq!(status, 200);
+        let once = page.split("name=\"once\" value=\"").nth(1).unwrap()[..32].to_owned();
+        let send = |more: &str| format!("once={once}&{more}");
+        for (more, says) in [("message=&name=S&phone=9876543210", "Write what has happened"), ("message=Bad&order=x&name=S&phone=9876543210", "The number of the order"), ("message=Bad&name=&phone=9876543210", "Write your name"), ("message=Bad&name=S&phone=1", "ten digits")] {
+            let (status, _, page) = ask(&app, "POST", &host, "/en/complaint", &send(more)).await;
+            assert!(status == 400 && page.contains(says) && page.contains(&once), "{more}");
+        }
+        let kept = async || db.query_one("SELECT count(*) FROM sites.complaint WHERE org_id = $1::text::uuid", &[&shop.org]).await.unwrap().get::<_, i64>(0);
+        assert_eq!(ask(&app, "POST", &host, "/en/complaint", &send("message=Bad&name=S&phone=9876543210&website=x")).await.0, 303);
+        assert_eq!(kept().await, 0);
+        let whole = send("message=Rice+%3Cb%3E%0Awas+wet&order=7&name=Selvi&phone=98765+43210");
+        let (a, b) = tokio::join!(ask(&app, "POST", &host, "/en/complaint", &whole), ask(&app, "POST", &host, "/en/complaint", &whole));
+        assert_eq!((a.0, b.0, kept().await), (303, 303, 1));
+        let at = a.1["location"].to_str().unwrap().to_owned();
+        // Its number and a copy of it, for whoever has the address; not who wrote it, and not at another shop's.
+        let (_, _, page) = ask(&app, "GET", &host, &at, "").await;
+        assert!(page.contains("Complaint 1") && page.contains("Rice &#60;b&#62;\nwas wet") && page.contains("Order 7") && page.contains("Sent"));
+        assert!(!page.contains("Selvi") && !page.contains("98765"));
+        assert_eq!(ask(&app, "GET", &elsewhere, &at, "").await.0, 404);
+
+        // The shop's side.
+        let desk = async |method: &str, path: &str, org: &str, body: &str| {
+            let request = Request::builder().method(method).uri(format!("/api/v1/site/complaints{path}")).header("host", "one.webshopify.in").header("x-org-id", org).header("content-type", "application/json");
+            let (head, body) = app.clone().oneshot(request.body(Body::from(body.to_owned())).unwrap()).await.unwrap().into_parts();
+            (head.status.as_u16(), serde_json::from_slice::<serde_json::Value>(&body.collect().await.unwrap().to_bytes()).unwrap_or_default())
+        };
+        let (_, all) = desk("GET", "", &shop.org, "").await;
+        let c = &all["complaints"][0];
+        assert_eq!((c["name"].as_str(), c["order"].as_i64(), c["late"].as_bool(), c["seenAt"].is_null()), (Some("Selvi"), Some(7), Some(false), true));
+        let id = c["id"].as_str().unwrap().to_owned();
+        assert_eq!(desk("GET", "", &other.org, "").await.1["complaints"].as_array().unwrap().len(), 0);
+        assert_eq!(desk("POST", &format!("/{id}/seen"), &other.org, "").await.1["code"], "ACCOUNT_READ_ONLY");
+        db.execute("UPDATE sites.complaint SET created_at = now() - interval '49 hours' WHERE org_id = $1::text::uuid", &[&shop.org]).await.unwrap();
+        assert_eq!(desk("GET", "", &shop.org, "").await.1["complaints"][0]["late"], true);
+        assert_eq!(desk("POST", &format!("/{id}/seen"), &shop.org, "").await.1["complaints"][0]["late"], false);
+        assert!(ask(&app, "GET", &host, &at, "").await.2.contains("Seen by the shop"));
+        assert_eq!(desk("POST", &format!("/{id}/answer"), &shop.org, r#"{"answer":" "}"#).await.0, 400);
+        assert_eq!(desk("POST", &format!("/{id}/answer"), &shop.org, r#"{"answer":"New rice is waiting for you."}"#).await.1["complaints"].as_array().unwrap().len(), 0);
+        assert_eq!(desk("POST", &format!("/{id}/answer"), &shop.org, r#"{"answer":"Again"}"#).await.1["code"], "COMPLAINT_ANSWERED");
+        assert!(ask(&app, "GET", &host, &at, "").await.2.contains("New rice is waiting for you."));
+
+        // Forgotten 180 days after the answer, and not before.
+        let named = async || db.query_one("SELECT name IS NOT NULL AND message IS NOT NULL FROM sites.complaint WHERE org_id = $1::text::uuid", &[&shop.org]).await.unwrap().get::<_, bool>(0);
+        for (days, still) in [("179", true), ("181", false)] {
+            db.execute("UPDATE sites.complaint SET closed_at = now() - make_interval(days => $2::text::int) WHERE org_id = $1::text::uuid", &[&shop.org, &days]).await.unwrap();
+            db.query_one("SELECT sites.forget_complaints()", &[]).await.unwrap();
+            assert_eq!(named().await, still, "{days}");
+        }
+        // Three open ones from one number, and no more.
+        for n in 0..4 {
+            let (_, _, page) = ask(&app, "GET", &host, "/en/complaint", "").await;
+            let once = &page.split("name=\"once\" value=\"").nth(1).unwrap()[..32];
+            assert_eq!(ask(&app, "POST", &host, "/en/complaint", &format!("once={once}&message=Bad&name=S&phone=9876543210")).await.0, if n < 3 { 303 } else { 400 }, "{n}");
+        }
+        // Who has named nobody to hear complaints, takes none.
+        db.execute("UPDATE sites.site SET published = published - 'officerName' WHERE org_id = $1::text::uuid", &[&shop.org]).await.unwrap();
+        assert_eq!((ask(&app, "GET", &host, "/en/complaint", "").await.0, ask(&app, "GET", &host, "/en/about", "").await.0), (404, 200));
         gone(&db, &shop).await;
         gone(&db, &other).await;
     }
@@ -985,6 +1085,7 @@ mod tests {
     #[test]
     fn writes_no_address_of_an_order_into_the_log() {
         assert_eq!(quiet("/ta/order/0123456789abcdef0123456789abcdef"), "/ta/order/…");
+        assert_eq!(quiet("/en/complaint/0123456789abcdef0123456789abcdef"), "/en/complaint/…");
         assert_eq!(quiet("/ta/order"), "/ta/order");
         assert_eq!(quiet("/api/v1/site/orders/x/done"), "/api/v1/site/orders/x/done");
     }

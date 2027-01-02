@@ -138,6 +138,7 @@ Every factual claim in the 29 December 2026 research export, and every new fact 
 | RC-115 | What a website that takes orders has to show under the E-Commerce Rules | CONFIRMED from the text; whether they apply to orders fetched and paid at the shop is NOT SETTLED | G.S.R. 462(E) of 2020 and G.S.R. 789(E) of 9 September 2026, in force since 1 January 2027, read 2027-01-02 (`Raw/A9`): legal name, addresses, contact, grievance officer, copy of a complaint, returns, best before, prior price, yearly self-audit on dark patterns |
 | RC-116 | Packed goods offered online | CONFIRMED from a consolidation; for whom is NOT SETTLED | Packaged Commodities Rules 2011, rule 6(10): all declarations but the month of making. Rule 2(be) names companies only as e-commerce entities. Read 2027-01-02 (`Raw/A9`) |
 | RC-117 | Food offered online | CONFIRMED for platforms | FSSAI advisory of 3 December 2024, read 2027-01-02 (`Raw/A9`): licence number shown, 30% or 45 days of shelf life at delivery. For a shop's own website: UNVERIFIED |
+| RC-118 | The number of the National Consumer Helpline | CONFIRMED | 1915, in 17 languages, Tamil among them: consumeraffairs.gov.in and pib.gov.in, by a search on 2027-01-02. Shown to whoever complains (ADR-061) |
 
 ## E. Internal and brand claims
 

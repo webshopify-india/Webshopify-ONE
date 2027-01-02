@@ -47,6 +47,8 @@ const TAMIL: Record<string, string> = {
   'Small Latin letters, digits and single hyphens, 3 to 40 in all': 'சிறிய ஆங்கில எழுத்துகள், எண்கள், ஒற்றை இணைப்புக்குறி (-); மொத்தம் 3 முதல் 40 வரை.',
   'This address is kept for the platform': 'இந்த முகவரியை எடுக்க முடியாது. வேறொன்றைத் தேர்ந்தெடுங்கள்.',
   'A phone number, in digits': 'தொலைபேசி எண்ணை இலக்கங்களில் எழுதுங்கள்.',
+  'An e-mail address': 'மின்னஞ்சல் முகவரியைச் சரியாக எழுதுங்கள்.',
+  '1 to 1000 characters': '1 முதல் 1000 எழுத்துகள் வரை.',
   'Seven days, Monday first': 'ஏழு நாட்களின் நேரமும் வேண்டும்.',
   'Opening before closing, both on the same day': 'திறக்கும் நேரம் மூடும் நேரத்துக்கு முன் இருக்க வேண்டும்; இரண்டும் அதே நாளில்.',
   // ---- money and quantity

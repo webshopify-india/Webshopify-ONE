@@ -339,7 +339,16 @@ if (flag('sign-in')) {
       const own = await request(`/ta/item/${key}`, host);
       check('a picture of an item is kept by the engine, and the item has a page of its own', laid.status === 200 && own.status === 200 && own.text.includes(`/p/${key}-l.webp`) && own.text.includes('Tile item'), `${laid.status} ${key} ${own.status}`);
       // An order through the gateway: chosen, looked at, sent, and seen by the shop (ADR-055).
-      await request('/api/v1/site/orders/open', { ...shop, method: 'POST', body: { open: true } });
+      // Orders only with all said that the law asks of such a site, and published (ADR-061).
+      const early = await request('/api/v1/site/orders/open', { ...shop, method: 'POST', body: { open: true } });
+      const stood = json(await request('/api/v1/site', shop));
+      await request('/api/v1/site', { ...shop, method: 'PUT', body: { slug: stood?.slug, details: { ...stood?.details, address: '1 Main Road', phone: '9876543210', legalName: 'Tile', email: 'tile@example.in', officerName: 'Tile', officerRole: 'Owner', officerPhone: '9876543210', returns: 'Within 3 days.' } } });
+      await request('/api/v1/site/publish', { ...shop, method: 'POST' });
+      const opened = await request('/api/v1/site/orders/open', { ...shop, method: 'POST', body: { open: true } });
+      const complaining = await request('/ta/complaint', host);
+      const said = await request('/ta/complaint', { ...host, method: 'POST', form: `once=${/name="once" value="([0-9a-f]{32})"/.exec(complaining.text)?.[1]}&message=tile&name=Tile&phone=9876543210` });
+      const complaints = json(await request('/api/v1/site/complaints', shop));
+      check('a site says who sells before it takes orders, and a complaint reaches the shop', early.status === 409 && opened.status === 200 && said.status === 303 && complaints?.complaints?.[0]?.message === 'tile', `${early.status} ${opened.status} ${complaining.status} ${said.status}`);
       const choosing = await request('/ta/order', host);
       const line = /name="(q\.[0-9a-f-]{36})"/.exec(choosing.text)?.[1];
       const looked = await request('/ta/order', { ...host, method: 'POST', form: `step=look&${line}=2` });

@@ -17,6 +17,20 @@ export interface SiteDetails {
   hoursNote: string | null;
   hoursNoteTa: string | null;
   showPrices: boolean;
+  // What the law asks of a website that takes orders (ADR-061).
+  legalName: string | null;
+  email: string | null;
+  /** Addresses of the other branches, as lines. */
+  branches: string | null;
+  /** Fourteen digits. */
+  fssai: string | null;
+  /** Who hears complaints. */
+  officerName: string | null;
+  officerRole: string | null;
+  officerPhone: string | null;
+  /** Returns, refunds, exchange. */
+  returns: string | null;
+  returnsTa: string | null;
 }
 
 export interface SiteHours {
@@ -88,7 +102,31 @@ export interface SiteOrder {
 export interface SiteOrders {
   /** Whether the website takes orders now. */
   open: boolean;
+  /** Fields of `SiteDetails` the published site still lacks before it may take orders; null: nothing is published. */
+  owed: string[] | null;
   orders: SiteOrder[];
+}
+/** A complaint from the website, for the shop (ADR-061). */
+export interface SiteComplaint {
+  id: string;
+  number: number;
+  /** The number of the order it is about, as it was written. */
+  order: number | null;
+  /** Null once they are no longer needed. */
+  name: string | null;
+  phone: string | null;
+  message: string | null;
+  answer: string | null;
+  createdAt: string;
+  seenAt: string | null;
+  closedAt: string | null;
+  /** To be looked at, and to be answered, by then. */
+  seeBy: string;
+  answerBy: string;
+  late: boolean;
+}
+export interface SiteComplaints {
+  complaints: SiteComplaint[];
 }
 /** Pictures of one item. */
 export const SITE_ITEM_PICTURES_MAX = 5;

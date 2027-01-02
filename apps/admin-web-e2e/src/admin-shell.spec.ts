@@ -860,6 +860,10 @@ for (const lang of LANGS) {
         await expect(page.getByRole('alert')).toContainText(t('website.whatsapp'));
         await expect(page.getByLabel(t('website.whatsapp'), { exact: true })).toHaveAttribute('aria-invalid', 'true');
         await page.getByLabel(t('website.whatsapp'), { exact: true }).fill('98765 43210');
+        // What the law asks of a site that takes orders, all but one of it (ADR-061).
+        for (const [field, text] of [['legalName', 'Murugan & Sons'], ['email', 'shop@example.in'], ['fssai', '10012345678901'], ['officerName', 'அன்பு'], ['officerRole', 'Owner'], ['officerPhone', '98765 00000'], ['returnsTa', '3 நாட்களுக்குள், பில்லுடன்.']] as const) {
+          if (field !== 'email') await page.getByLabel(t(`website.${field}`), { exact: true }).fill(text);
+        }
         const sunday = page.getByRole('group', { name: t('website.day6') });
         await sunday.getByRole('checkbox').uncheck();
         await expect(sunday.getByLabel(t('website.from'))).toHaveCount(0);
@@ -984,6 +988,16 @@ for (const lang of LANGS) {
           const side = page.getByRole('navigation');
           await side.getByRole('link', { name: t('nav.orders'), exact: true }).click();
           await expect(page.getByTestId('orders-open')).toHaveText(t('orders.isShut'));
+          // Not before the published site says all the law asks for: what is missing is named.
+          await expect(page.getByTestId('orders-owed')).toContainText(t('website.email'));
+          await expect(page.getByRole('button', { name: t('orders.open'), exact: true })).toBeDisabled();
+          await page.screenshot({ path: test.info().outputPath(`71-orders-owed-${lang}.png`), fullPage: true });
+          await page.getByTestId('orders-owed').getByRole('link').click();
+          await page.getByLabel(t('website.email'), { exact: true }).fill('shop@example.in');
+          await page.getByRole('button', { name: t('website.save'), exact: true }).click();
+          await page.getByRole('button', { name: t('website.publishAgain'), exact: true }).click();
+          await expect(page.getByTestId('site-state')).toHaveText(t('website.state.live'));
+          await side.getByRole('link', { name: t('nav.orders'), exact: true }).click();
           await page.getByRole('button', { name: t('orders.open'), exact: true }).click();
           await expect(page.getByTestId('orders-open')).toHaveText(t('orders.isOpen'));
           await site.goto(`https://${slug}.sites.test/`);
@@ -1014,6 +1028,38 @@ for (const lang of LANGS) {
           await site.screenshot({ path: test.info().outputPath(`69c-order-stands-${lang}.png`), fullPage: true });
           await order.getByRole('button', { name: t('orders.do.done'), exact: true }).click();
           await expect(order).toHaveCount(0);
+
+          // A complaint: written on the site, seen and answered by the shop, read where it was written (ADR-061).
+          await site.goto(`https://${slug}.sites.test/${lang}/about`);
+          await expect(site.getByText('Murugan & Sons')).toBeVisible();
+          await expectNoSidewaysScroll(site);
+          await site.screenshot({ path: test.info().outputPath(`72-about-${lang}.png`), fullPage: true });
+          await site.locator('a.b').click();
+          await site.locator('#message').fill('அரிசி ஈரமாக இருந்தது.');
+          await site.locator('#order').fill('1');
+          await site.locator('#name').fill('செல்வி');
+          await site.locator('#phone').fill('98765 43210');
+          await expectNoSidewaysScroll(site);
+          await site.screenshot({ path: test.info().outputPath(`72b-complaint-${lang}.png`), fullPage: true });
+          await site.locator('form button').click();
+          await expect.poll(() => led).toMatch(/^\/(ta|en)\/complaint\/[0-9a-f]{32}$/);
+          const told = `https://${slug}.sites.test${led}`;
+          await site.goto(told);
+          await expect(site.getByText('அரிசி ஈரமாக இருந்தது.')).toBeVisible();
+          await side.getByRole('link', { name: t('nav.dashboard'), exact: true }).click();
+          await expect(page.getByTestId('complaints-open')).toHaveText('1');
+          await side.getByRole('link', { name: t('nav.complaints'), exact: true }).click();
+          const complaint = page.getByTestId('complaint');
+          await expect(complaint).toContainText('செல்வி');
+          await complaint.getByRole('button', { name: t('complaints.markSeen'), exact: true }).click();
+          await expect(complaint.getByText(t('complaints.isSeen'), { exact: true })).toBeVisible();
+          await page.screenshot({ path: test.info().outputPath(`73-complaints-${lang}.png`), fullPage: true });
+          await complaint.getByLabel(t('complaints.yourAnswer'), { exact: true }).fill('புதிய அரிசி தருகிறோம்.');
+          await complaint.getByRole('button', { name: t('complaints.send'), exact: true }).click();
+          await expect(complaint).toHaveCount(0);
+          await site.goto(told);
+          await expect(site.getByText('புதிய அரிசி தருகிறோம்.')).toBeVisible();
+          await site.screenshot({ path: test.info().outputPath(`72c-complaint-answered-${lang}.png`), fullPage: true });
           await page.goto('/app/website');
 
           // Taken down by the platform: the owner reads why.

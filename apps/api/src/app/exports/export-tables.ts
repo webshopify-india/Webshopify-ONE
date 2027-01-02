@@ -61,6 +61,7 @@ export const EXPORTED: readonly ExportTable[] = [
   { name: 'sites.address' },
   { name: 'sites.shop_order', omit: ['token_hash'] },
   { name: 'sites.shop_order_line' },
+  { name: 'sites.complaint', omit: ['token_hash'] },
   // The pictures themselves go along as files, named by this id.
   { name: 'sites.picture', omit: ['tiny', 'small', 'large'] },
 ];

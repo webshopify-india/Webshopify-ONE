@@ -21,6 +21,36 @@ pub struct Details {
     pub hours_note: Option<String>,
     pub hours_note_ta: Option<String>,
     pub show_prices: bool,
+    // What the law asks of a website that takes orders (ADR-061). Sites from before do not have it.
+    pub legal_name: Option<String>,
+    pub email: Option<String>,
+    /// Addresses of the other branches.
+    pub branches: Option<String>,
+    pub fssai: Option<String>,
+    pub officer_name: Option<String>,
+    pub officer_role: Option<String>,
+    pub officer_phone: Option<String>,
+    pub returns: Option<String>,
+    pub returns_ta: Option<String>,
+}
+
+impl Details {
+    /// What is still to be written before the website may take orders.
+    pub fn owed(&self) -> Vec<&'static str> {
+        [
+            ("legalName", self.legal_name.is_some()),
+            ("address", self.address.is_some() || self.address_ta.is_some()),
+            ("phone", self.phone.is_some()),
+            ("email", self.email.is_some()),
+            ("officerName", self.officer_name.is_some()),
+            ("officerRole", self.officer_role.is_some()),
+            ("officerPhone", self.officer_phone.is_some()),
+            ("returns", self.returns.is_some() || self.returns_ta.is_some()),
+        ]
+        .into_iter()
+        .filter_map(|(field, there)| (!there).then_some(field))
+        .collect()
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -93,6 +123,11 @@ fn is_phone(p: &str) -> bool {
     (6..=20).contains(&b.len()) && (b[0].is_ascii_digit() || b[0] == b'+') && b[b.len() - 1].is_ascii_digit() && b[1..].iter().all(|c| c.is_ascii_digit() || matches!(c, b' ' | b'-'))
 }
 
+fn is_email(e: &str) -> bool {
+    let plain = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b".!#$%&'*+/=?^_`{|}~-".contains(&b)) && !s.starts_with('.') && !s.ends_with('.') && !s.contains("..");
+    e.split_once('@').is_some_and(|(who, at)| plain(who) && at.contains('.') && at.split('.').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')))
+}
+
 fn is_clock(t: &str) -> bool {
     let b = t.as_bytes();
     b.len() == 5 && b[2] == b':' && [0, 1, 3, 4].iter().all(|i| b[*i].is_ascii_digit()) && &t[..2] < "24" && b[3] < b'6'
@@ -121,6 +156,18 @@ pub fn parse(body: Option<&Value>) -> (Details, Vec<Wrong>) {
     let whatsapp = sent.as_deref().and_then(mobile);
     if sent.is_some() && whatsapp.is_none() {
         errors.push(wrong("whatsapp", "A mobile number of ten digits"));
+    }
+    let officer_phone = text(&mut errors, "officerPhone", 20, false);
+    if officer_phone.as_deref().is_some_and(|p| !is_phone(p)) {
+        errors.push(wrong("officerPhone", "A phone number, in digits"));
+    }
+    let email = text(&mut errors, "email", 120, false);
+    if email.as_deref().is_some_and(|e| !is_email(e)) {
+        errors.push(wrong("email", "An e-mail address"));
+    }
+    let fssai = text(&mut errors, "fssai", 20, false).map(|f| f.replace(' ', ""));
+    if fssai.as_deref().is_some_and(|f| f.len() != 14 || !f.bytes().all(|b| b.is_ascii_digit())) {
+        errors.push(wrong("fssai", "Fourteen digits, as printed on the licence or registration"));
     }
     let mut hours = Vec::new();
     match get("hours").and_then(Value::as_array).filter(|d| d.len() == 7) {
@@ -158,6 +205,15 @@ pub fn parse(body: Option<&Value>) -> (Details, Vec<Wrong>) {
         hours_note: text(&mut errors, "hoursNote", 160, false),
         hours_note_ta: text(&mut errors, "hoursNoteTa", 160, false),
         show_prices: show_prices.unwrap_or(false),
+        legal_name: text(&mut errors, "legalName", 120, false),
+        email,
+        branches: text(&mut errors, "branches", 1000, true),
+        fssai,
+        officer_name: text(&mut errors, "officerName", 80, false),
+        officer_role: text(&mut errors, "officerRole", 80, false),
+        officer_phone,
+        returns: text(&mut errors, "returns", 600, true),
+        returns_ta: text(&mut errors, "returnsTa", 600, true),
     };
     (value, errors)
 }

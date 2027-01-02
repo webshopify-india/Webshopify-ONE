@@ -5,7 +5,7 @@ import { ApiError, ApiService } from '../../core/api.service';
 import { I18nService } from '../../core/i18n.service';
 import { smaller } from './photo';
 
-type TextField = 'name' | 'nameTa' | 'about' | 'aboutTa' | 'address' | 'addressTa' | 'phone' | 'whatsapp' | 'hoursNote' | 'hoursNoteTa';
+type TextField = 'name' | 'nameTa' | 'about' | 'aboutTa' | 'address' | 'addressTa' | 'phone' | 'whatsapp' | 'hoursNote' | 'hoursNoteTa' | 'legalName' | 'email' | 'branches' | 'fssai' | 'officerName' | 'officerRole' | 'officerPhone' | 'returns' | 'returnsTa';
 
 /** The shop's own website (ADR-049): what it says, which items stand on it, how it looks, and whether it is out. */
 @Component({
@@ -68,6 +68,16 @@ type TextField = 'name' | 'nameTa' | 'about' | 'aboutTa' | 'address' | 'addressT
                 <div class="ws-field"><label class="ws-label" [attr.for]="'w-' + x.field">{{ t(x.label) }}</label><textarea class="ws-input" rows="3" maxlength="300" [id]="'w-' + x.field" [attr.lang]="x.lang" [value]="f[x.field] ?? ''" (input)="set(x.field, value($event))" [attr.aria-invalid]="bad(x.field)"></textarea></div>
               }
             </div>
+            <h2>{{ t('website.about') }}</h2>
+            <p class="ws-help">{{ t('website.aboutHelp') }}</p>
+            <div class="pairs">
+              @for (x of seller; track x.field) {
+                <div class="ws-field"><label class="ws-label" [attr.for]="'w-' + x.field">{{ t('website.' + x.field) }}</label>
+                  @if (x.lines) { <textarea class="ws-input" rows="4" [id]="'w-' + x.field" [attr.lang]="x.lang" [attr.maxlength]="x.max" [value]="f[x.field] ?? ''" (input)="set(x.field, value($event))" [attr.aria-invalid]="bad(x.field)"></textarea> }
+                  @else { <input class="ws-input" [type]="x.type" [id]="'w-' + x.field" [attr.maxlength]="x.max" [value]="f[x.field] ?? ''" (input)="set(x.field, value($event))" [attr.aria-invalid]="bad(x.field)" /> }</div>
+              }
+            </div>
+            <p class="ws-help">{{ t('website.returnsHelp') }}</p>
             <h2>{{ t('website.hours') }}</h2>
             <div class="days">
               @for (h of f.hours; track $index; let i = $index) {
@@ -214,6 +224,18 @@ export class WebsitePage implements OnInit {
     { field: 'about', label: 'website.aboutEn', lang: 'en', max: 600, lines: true },
   ] as const;
   protected readonly places = [{ field: 'addressTa', label: 'website.placeTa', lang: 'ta' }, { field: 'address', label: 'website.placeEn', lang: 'en' }] as const;
+  /** What the law asks of a website that takes orders (ADR-061). */
+  protected readonly seller = [
+    { field: 'legalName', type: 'text', lang: null, max: 120, lines: false },
+    { field: 'email', type: 'email', lang: null, max: 120, lines: false },
+    { field: 'fssai', type: 'text', lang: null, max: 20, lines: false },
+    { field: 'officerName', type: 'text', lang: null, max: 80, lines: false },
+    { field: 'officerRole', type: 'text', lang: null, max: 80, lines: false },
+    { field: 'officerPhone', type: 'tel', lang: null, max: 20, lines: false },
+    { field: 'branches', type: 'text', lang: null, max: 1000, lines: true },
+    { field: 'returnsTa', type: 'text', lang: 'ta', max: 600, lines: true },
+    { field: 'returns', type: 'text', lang: 'en', max: 600, lines: true },
+  ] as const;
   protected readonly notes = [{ field: 'hoursNoteTa', label: 'website.hoursNoteTa', lang: 'ta' }, { field: 'hoursNote', label: 'website.hoursNote', lang: 'en' }] as const;
 
   protected readonly view = signal<SiteView | null>(null);

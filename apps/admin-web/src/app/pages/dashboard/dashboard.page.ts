@@ -60,6 +60,13 @@ const AGAIN_MS = 60_000;
             <span class="stat__note">{{ t('dashboard.ordersTaken', { count: o.taken }) }} · <a routerLink="/app/orders">{{ t('nav.orders') }}</a></span>
           </article>
         }
+        @if (figures()?.complaints; as n) {
+          <article class="ws-card stat">
+            <span class="stat__label">{{ t('nav.complaints') }}</span>
+            <span class="stat__value num" data-testid="complaints-open">{{ n }}</span>
+            <span class="stat__note">{{ t('dashboard.complaints') }} · <a routerLink="/app/complaints">{{ t('nav.complaints') }}</a></span>
+          </article>
+        }
       </section>
 
       <p class="ws-help" role="status" data-testid="as-of">@if (figures(); as f) { {{ t(stale() ? 'dashboard.stale' : 'dashboard.asOf', { time: time(f.at) }) }} } @else { {{ t(stale() ? 'dashboard.failed' : 'common.loading') }} }</p>
