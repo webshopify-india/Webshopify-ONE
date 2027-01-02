@@ -4,6 +4,12 @@ Status: Living record · Owner: Founder · Last updated: 2027-01-02
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2027-01-02 — One function for stock, in the database (WSO-085, step 1 of 7)
+
+- **Whatever writes stock writes it through the same function**, so that the parts that use it can move to Rust one by one.
+- **Found on the way**: the database itself did not ask whether a place belonged to the shop. Nobody could use it from outside; now it asks.
+- Built and proven, and not merged: it touches how every bill changes stock, and the owner decides. ADR-062, SB-53, migration 0037.
+
 ## 2027-01-02 — A shop says who it is before it takes orders (WSO-086)
 
 - **A page "About this shop"**, and complaints with a number, a copy and an answer. Orders are taken only while all of it stands on the published site.
