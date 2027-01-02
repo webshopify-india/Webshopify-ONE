@@ -4,6 +4,12 @@ Status: Living record · Owner: Founder · Last updated: 2027-01-02
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2027-01-02 — A shop says who it is before it takes orders (WSO-086)
+
+- **A page "About this shop"**, and complaints with a number, a copy and an answer. Orders are taken only while all of it stands on the published site.
+- Built in Rust, on the owner's word. What a lawyer has to say may change it.
+- ADR-061, SB-52, migration 0036. Pull request #102, documents only, was merged on the owner's word.
+
 ## 2027-01-02 — What the law asks of orders, and how the last step to Rust could go
 
 - **New rules on e-commerce are in force since 1 January 2027.** What a website that takes orders has to show is written down in `Docs/Research/Raw/A9-orders-on-a-shops-website.md`; our order page lacks much of it (ISS-090). Two questions are for a lawyer. Until then no shop opens orders to the public; none can, without a domain.
