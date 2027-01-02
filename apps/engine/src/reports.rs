@@ -89,6 +89,10 @@ impl Month {
     pub fn before(self) -> Self {
         if self.month == 1 { Self { year: self.year - 1, month: 12 } } else { Self { month: self.month - 1, ..self } }
     }
+    pub fn after(self, months: u32) -> Self {
+        let n = self.month - 1 + months;
+        Self { year: self.year + (n / 12) as i32, month: n % 12 + 1 }
+    }
     pub fn first(self) -> String {
         format!("{self}-01")
     }
@@ -699,7 +703,7 @@ mod tests {
     fn months_and_days_are_those_of_the_calendar() {
         let m = |s| Month::read(s).unwrap();
         assert_eq!([m("2027-02").last(), m("2028-02").last(), m("2026-12").last(), m("2027-04").first()], ["2027-02-28", "2028-02-29", "2026-12-31", "2027-04-01"]);
-        assert_eq!([m("2027-01").before(), m("2026-12").before()], [m("2026-12"), m("2026-11")]);
+        assert_eq!([m("2027-01").before(), m("2026-12").before(), m("2026-10").after(3), m("2027-03").after(0)], [m("2026-12"), m("2026-11"), m("2027-01"), m("2027-03")]);
         for wrong in ["2027-13", "2027-00", "1999-01", "2027-1", "27-01", "2027-01-01", "", "20a7-01", "+027-01"] {
             assert_eq!(Month::read(wrong), None, "{wrong}");
         }

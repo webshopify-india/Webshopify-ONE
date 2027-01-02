@@ -4,6 +4,14 @@ Status: Living record · Owner: Founder · Last updated: 2027-01-02
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2027-01-02 — Reports are made in Rust (WSO-084)
+
+- **The first page, the day book, profit and loss, and GST, with their Excel files, come from the engine.** The TypeScript for them is gone.
+- **Comparing found a fault of ours**: bills from before a shop had its GSTIN were missing from the sales register. Corrected before it was merged.
+- **Measuring found another**: the fence between shops costs time for each row unless the shop is also said as a fixed value.
+- GST is faster than before; the others take as long as they did.
+- ADR-060, SB-51. No migration. The owner asked for everything pending to be done overnight and released; pull request #100 was merged on that word.
+
 ## 2027-01-02 — A shop's items are written in Rust (WSO-083)
 
 - **Groups, items one by one and files of items are written by the engine.** The same writes were sent to both: the same answers, and the same in the database.

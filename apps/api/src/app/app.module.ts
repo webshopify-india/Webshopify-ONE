@@ -13,7 +13,6 @@ import { OrganisationsModule } from './organisations/organisations.module';
 import { PlatformModule } from './platform/platform.module';
 import { ExportsModule } from './exports/exports.module';
 import { LedgerModule } from './ledger/ledger.module';
-import { ReportsModule } from './reports/reports.module';
 import { SalesModule } from './sales/sales.module';
 import { CustomersModule } from './customers/customers.module';
 import { SettingsModule } from './settings/settings.module';
@@ -41,7 +40,6 @@ import { UsersModule } from './users/users.module';
     InventoryModule,
     PurchasesModule,
     SalesModule,
-    ReportsModule,
     LedgerModule,
     ExportsModule,
   ],

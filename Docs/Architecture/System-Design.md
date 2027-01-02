@@ -66,7 +66,7 @@ One sentence per box:
 | Application | Where the owner, manager and accountant work: dashboard, counters, people, products, stock, subscription | Built for these areas (WSO-022 to WSO-026); billing, customers and reports follow |
 | API | Every rule and every piece of data goes through it | Built for the areas above |
 | Windows billing counter | Bills at the shop, with or without internet | Planned (M07); its registration and cashier PIN are built |
-| Engine | In Rust: the websites of shops with their pictures, orders and reports, and what their owners do with them; a shop's groups and items; and reading its units, tax classes and stock. It asks the API who somebody is, where they work and what things come to | Built (WSO-077 to WSO-083; ADR-052 to ADR-059) |
+| Engine | In Rust: the websites of shops with their pictures, orders and reports, and what their owners do with them; a shop's groups and items; reading its units, tax classes and stock; and all reports with their files. It asks the API who somebody is, where they work and what things come to | Built (WSO-077 to WSO-084; ADR-052 to ADR-060) |
 | Picture program | Makes the sizes of a picture for a shop's website; a small program in Rust beside the engine | Built (WSO-075, ADR-051) |
 | Shop websites | Each shop's own site and online store | First page built (WSO-073, ADR-049), waiting for its domain (OD-011); the rest planned (M08, M09) |
 | Worker | Background work: reports, notifications, exports | Planned; a placeholder exists |

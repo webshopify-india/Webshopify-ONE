@@ -42,8 +42,8 @@ map "$request_method $uri" $wso_moved {
     "~^POST /api/v1/catalogue/(categories|products|products/import)$" http://wso-engine:3000;
     "~^PATCH /api/v1/catalogue/products/[^/]+$" http://wso-engine:3000;
     "~^(GET|HEAD) /api/v1/inventory/(levels|low-stock|exceptions|movements|batches|expiry)$" http://wso-engine:3000;
-    "~^(GET|HEAD) /api/v1/(dashboard|ledger/(day-book|profit))$" http://wso-engine:3000;
-    "~^POST /api/v1/ledger/(day-book|profit)/excel$" http://wso-engine:3000;
+    "~^(GET|HEAD) /api/v1/(dashboard|ledger/(day-book|profit)|reports/gst)$" http://wso-engine:3000;
+    "~^POST /api/v1/(ledger/(day-book|profit)|reports/gst)/excel$" http://wso-engine:3000;
 }
 
 # Floods are slowed here before they reach the API. Per visitor address.

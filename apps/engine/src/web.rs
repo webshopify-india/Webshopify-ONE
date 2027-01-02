@@ -1,7 +1,7 @@
 //! What is asked from outside, through the gateway.
 
 use crate::page::{self, Filled, Lang, POLICY, REASONS, Wrong};
-use crate::{Failed, api, catalogue, db, gallery, goods, order, orders, pictures, reports, site, stock, text};
+use crate::{Failed, api, catalogue, db, gallery, goods, gst_report, order, orders, pictures, reports, site, stock, text};
 use axum::extract::{DefaultBodyLimit, Form, Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
@@ -61,6 +61,8 @@ pub fn router(parts: Parts) -> Router {
         .route("/api/v1/ledger/day-book/excel", post(reports::day_book_file))
         .route("/api/v1/ledger/profit", get(reports::profit))
         .route("/api/v1/ledger/profit/excel", post(reports::profit_file))
+        .route("/api/v1/reports/gst", get(gst_report::show))
+        .route("/api/v1/reports/gst/excel", post(gst_report::take))
         .route("/api/v1/inventory/levels", get(stock::levels))
         .route("/api/v1/inventory/low-stock", get(stock::low))
         .route("/api/v1/inventory/exceptions", get(stock::below_zero))
@@ -495,10 +497,14 @@ mod tests {
             (head.status.as_u16(), serde_json::from_slice::<serde_json::Value>(&body.collect().await.unwrap().to_bytes()).unwrap_or_default())
         };
         let (me, all, nowhere) = (Some(&*shop.org), &[("authorization", "Bearer sees all")][..], &[("cookie", "nowhere")][..]);
-        for (method, path) in [("GET", "dashboard"), ("GET", "ledger/day-book"), ("GET", "ledger/profit"), ("POST", "ledger/profit/excel"), ("POST", "ledger/day-book/excel")] {
+        for (method, path) in [("GET", "dashboard"), ("GET", "ledger/day-book"), ("GET", "ledger/profit"), ("POST", "ledger/profit/excel"), ("POST", "ledger/day-book/excel"), ("GET", "reports/gst"), ("POST", "reports/gst/excel")] {
             assert_eq!(send(method, path, None, all).await.0, 401, "{path}");
             // A shop that has run out may still read, and take its figures with it: the stand-in refuses it only what changes something.
             assert_eq!(send(method, path, me, all).await.0, 200, "{path}");
+            if path.starts_with("reports") {
+                assert_eq!(send(method, &format!("{path}?month=2099-01"), me, all).await.0, 400, "{path}");
+                continue; // Of the whole shop, or of all branches somebody works at.
+            }
             assert_eq!(send(method, &format!("{path}?branchId=x"), me, all).await.0, 400, "{path}");
             assert_eq!(send(method, &format!("{path}?branchId=00000000-0000-4000-8000-000000000000"), me, all).await.1["code"], "BRANCH_NOT_ALLOWED", "{path}");
         }
@@ -518,7 +524,7 @@ mod tests {
         assert_eq!(send("GET", "ledger/day-book?day=2099-01-01", me, &[]).await.0, 400);
         assert_eq!(send("GET", "ledger/profit?month=2026-13", me, &[]).await.0, 400);
         let taken: i64 = db.query_one("SELECT count(id) FROM core.audit_log WHERE org_id = $1::text::uuid AND action = 'exported'", &[&shop.org]).await.unwrap().get(0);
-        assert_eq!(taken, 2);
+        assert_eq!(taken, 3);
         db.execute("DELETE FROM ledger.expense WHERE org_id = $1::text::uuid", &[&shop.org]).await.unwrap();
         gone(&db, &shop).await;
         gone(&db, &other).await;

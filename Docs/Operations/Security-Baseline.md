@@ -116,6 +116,7 @@ SB-28 looks for known shapes. It is a net, not a proof: a secret of an unknown s
 | SB-48 | The engine shows a shop's items to its own members and counters only, and what an item cost only to those the API names (OD-034) | The engine's tests (another shop's item is not there; a cost is null for who may not see it); the API suite asks every address of the engine's catalogue as each role and as a counter; `smoke` asks the tile |
 | SB-49 | The engine shows stock only of the branches the API names for the caller, and an answer without them counts as a fault (ADR-019, ADR-058) | The engine's tests (somebody who works nowhere sees nothing; a branch that is refused stays refused; stock at cost is null for who may not see it); the API suite asks as people of one branch and as a counter; `smoke` asks the tile |
 | SB-50 | The engine writes a shop's items only for those the API lets, never for a shop that has run out, and never another shop's; of a file all is written or nothing (ADR-059) | The engine's tests (nobody, a read-only shop, another shop's item, a file with one wrong row); the API suite writes its items through the engine; `smoke` writes one in the tile |
+| SB-51 | The engine tells reports only to those the API lets, each part of the first page by its own permission, and only of the branches somebody works at; who takes a file is written down (ADR-060) | The engine's tests (nobody, another shop, somebody who works nowhere, a part without its permission); the API suite asks as each role; `smoke` asks the tile |
 
 ## 8. Backups
 

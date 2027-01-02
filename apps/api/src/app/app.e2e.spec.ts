@@ -29,9 +29,9 @@ import { fastifyOptions, installRequestHooks } from './observability/fastify-set
 const hasDb = Boolean(process.env['DATABASE_URL']);
 
 /** What the gateway leads to the engine (ADR-057): the suite asks the engine for it too, built beside the API. */
-const READ_BY_ENGINE = /^\/(catalogue\/(units|tax-classes|categories|products(\/[^/?]+)?)|inventory\/(levels|low-stock|exceptions|movements|batches|expiry)|dashboard|ledger\/(day-book|profit))(\?|$)/;
+const READ_BY_ENGINE = /^\/(catalogue\/(units|tax-classes|categories|products(\/[^/?]+)?)|inventory\/(levels|low-stock|exceptions|movements|batches|expiry)|dashboard|ledger\/(day-book|profit)|reports\/gst)(\?|$)/;
 
-const WRITTEN_BY_ENGINE = /^(POST \/(catalogue\/(categories|products|products\/import)|ledger\/(day-book|profit)\/excel)|PATCH \/catalogue\/products\/[^/?]+)(\?|$)/;
+const WRITTEN_BY_ENGINE = /^(POST \/(catalogue\/(categories|products|products\/import)|(ledger\/(day-book|profit)|reports\/gst)\/excel)|PATCH \/catalogue\/products\/[^/?]+)(\?|$)/;
 
 /** The files of a zip, by its own list at the end. */
 function unzipped(file: Buffer): Record<string, string> {
@@ -3794,8 +3794,8 @@ describe.skipIf(!hasDb)('API end to end', () => {
       expect((await ask('GET', 'sites.site.manage', auth)).status).toBe(403);
       expect((await call('GET', '/may?also=catalogue.cost.view', undefined, auth)).json['also']).toBe(false);
       // All of `do` are asked for, and `can` leaves out what they may not.
-      expect((await call('GET', '/may?do=sales.bill.view,catalogue.cost.view', undefined, auth)).status).toBe(403);
-      expect((await call('GET', '/may?can=ledger.export,sales.bill.view', undefined, auth)).json['can']).toEqual(['sales.bill.view']);
+      expect((await call('GET', '/may?do=inventory.stock.view,catalogue.cost.view', undefined, auth)).status).toBe(403);
+      expect((await call('GET', '/may?can=ledger.export,inventory.stock.view', undefined, auth)).json['can']).toEqual(['inventory.stock.view']);
     } finally {
       await owner.end();
     }

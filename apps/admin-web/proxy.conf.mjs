@@ -5,9 +5,9 @@
  */
 const API = 'http://127.0.0.1:3077';
 const ENGINE = 'http://127.0.0.1:3090';
-const READ = /^\/api\/v1\/(catalogue\/(units|tax-classes|categories|products(\/[^/?]+)?)|inventory\/(levels|low-stock|exceptions|movements|batches|expiry)|dashboard|ledger\/(day-book|profit))(\?|$)/;
+const READ = /^\/api\/v1\/(catalogue\/(units|tax-classes|categories|products(\/[^/?]+)?)|inventory\/(levels|low-stock|exceptions|movements|batches|expiry)|dashboard|ledger\/(day-book|profit)|reports\/gst)(\?|$)/;
 
-const WRITE = /^(POST \/api\/v1\/(catalogue\/(categories|products|products\/import)|ledger\/(day-book|profit)\/excel)|PATCH \/api\/v1\/catalogue\/products\/[^/?]+)(\?|$)/;
+const WRITE = /^(POST \/api\/v1\/(catalogue\/(categories|products|products\/import)|(ledger\/(day-book|profit)|reports\/gst)\/excel)|PATCH \/api\/v1\/catalogue\/products\/[^/?]+)(\?|$)/;
 
 export default {
   '/api/v1/site': { target: ENGINE, secure: false, changeOrigin: false },

@@ -16,6 +16,8 @@ mod db;
 mod details;
 mod gallery;
 mod goods;
+mod gst;
+mod gst_report;
 mod kept_off;
 mod operator;
 mod order;

@@ -328,6 +328,9 @@ if (flag('sign-in')) {
       const entered = await request('/api/v1/inventory/adjustments', { ...shop, method: 'POST', body: { branchId, variantId, reason: 'opening', quantity: 7 } });
       const [levels, ledger, noStock] = await Promise.all([request(`/api/v1/inventory/levels?branchId=${branchId}`, shop), request(`/api/v1/inventory/movements?variantId=${variantId}`, shop), request('/api/v1/inventory/levels')]);
       check('stock is entered through the API and read by the engine, and by nobody who is not signed in', entered.status === 201 && json(levels)?.find?.((l) => l.variantId === variantId)?.onHand === 7 && json(ledger)?.[0]?.qtyText === '+7' && noStock.status === 401, `${entered.status} ${levels.status} ${ledger.status} ${noStock.status}`);
+      // Reports and the files made of them come from the engine too (ADR-060).
+      const [page, gst, book, stranger] = await Promise.all([request('/api/v1/dashboard', shop), request('/api/v1/reports/gst', shop), request('/api/v1/ledger/day-book/excel', { ...shop, method: 'POST', body: {} }), request('/api/v1/dashboard')]);
+      check('reports are read by the engine, and a file is made of one', Array.isArray(json(page)?.stock?.items) && json(gst)?.tables?.length === 5 && Buffer.from(json(book)?.base64 ?? '', 'base64').subarray(0, 2).toString() === 'PK' && stranger.status === 401, `${page.status} ${gst.status} ${book.status} ${stranger.status}`);
       await request('/api/v1/site/items', { ...shop, method: 'PUT', body: { shown: true, all: true } });
       const unknown = await request(`/api/v1/site/gallery/${item?.id}`);
       check('the engine asks the API who somebody is, and refuses a stranger', unknown.status === 401, `${unknown.status} ${unknown.text.slice(0, 120)}`);
