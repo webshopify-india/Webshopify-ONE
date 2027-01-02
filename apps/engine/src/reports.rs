@@ -134,7 +134,7 @@ fn title(s: &str) -> String {
 // ---- the first page ------------------------------------------------------------------------------
 
 const SHOWN: usize = 5;
-const CAN: &str = "can=sales.bill.view,inventory.stock.view,crm.customer.view,sites.order.manage";
+const CAN: &str = "can=sales.bill.view,inventory.stock.view,crm.customer.view,sites.order.manage,sites.site.manage";
 
 /// One question for the whole first page: a phone on a slow line asks once, and is sent sums and five names, not lists
 /// (ADR-048). Of each part only who may see it is told.
@@ -149,7 +149,7 @@ pub async fn dashboard(State(parts): State<Parts>, headers: HeaderMap, Query(que
         let (day, _) = today(&tx).await?;
         let ids = &scope(&who);
         let r = tx.query_one(&format!("SELECT to_char(now() AT TIME ZONE 'UTC', {AT}), EXISTS (SELECT 1 FROM sales.bill WHERE {SHOP})"), &[ids]).await?;
-        let mut page = json!({ "day": day, "at": r.get::<_, &str>(0), "started": r.get::<_, bool>(1), "sales": null, "stock": null, "kadan": null, "orders": null });
+        let mut page = json!({ "day": day, "at": r.get::<_, &str>(0), "started": r.get::<_, bool>(1), "sales": null, "stock": null, "kadan": null, "orders": null, "complaints": null });
         if may("sales.bill.view") {
             page["sales"] = sales(&tx, ids, &day).await?;
         }
@@ -163,6 +163,11 @@ pub async fn dashboard(State(parts): State<Parts>, headers: HeaderMap, Query(que
         if may("sites.order.manage") {
             let r = tx.query_one(&format!("SELECT count(*) FILTER (WHERE status = 'new'), count(*) FILTER (WHERE status <> 'new') FROM sites.shop_order WHERE {SHOP} AND closed_at IS NULL"), &[ids]).await?;
             page["orders"] = json!({ "waiting": r.get::<_, i64>(0), "taken": r.get::<_, i64>(1) });
+        }
+        // A complaint has to be looked at within 48 hours (ADR-061).
+        if may("sites.site.manage") {
+            let r = tx.query_one(&format!("SELECT count(*) FROM sites.complaint WHERE {SHOP} AND closed_at IS NULL"), &[ids]).await?;
+            page["complaints"] = r.get::<_, i64>(0).into();
         }
         Json(page).into_response()
     })

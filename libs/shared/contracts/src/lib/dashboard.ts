@@ -13,6 +13,8 @@ export interface Dashboard {
   kadan: { customers: number; amount: number } | null;
   /** Orders of the website that wait for the shop's answer, and those taken and not yet fetched. */
   orders: { waiting: number; taken: number } | null;
+  /** Complaints from the website that are not answered. */
+  complaints: number | null;
 }
 
 export interface DashboardSales {

@@ -10,6 +10,7 @@
 //!
 //! The last four need DATABASE_OWNER_URL and are for the people who run the platform, not for the service.
 
+mod about;
 mod api;
 mod catalogue;
 mod db;

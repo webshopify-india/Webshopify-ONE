@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, DOCUMENT, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import type { SiteOrder, SiteOrderStatus, SiteOrders } from '@webshopify-one/contracts';
 import { formatInr } from '@webshopify-one/i18n';
+import { RouterLink } from '@angular/router';
 import { ApiError, ApiService } from '../../core/api.service';
 import { I18nService } from '../../core/i18n.service';
 import { SessionStore } from '../../core/session.store';
@@ -14,6 +15,7 @@ const NEXT: Record<SiteOrderStatus, readonly SiteOrderStatus[]> = { new: ['accep
 @Component({
   selector: 'ws-orders-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [RouterLink],
   template: `
     <div class="ws-page">
       <header>
@@ -26,7 +28,9 @@ const NEXT: Record<SiteOrderStatus, readonly SiteOrderStatus[]> = { new: ['accep
           <p data-testid="orders-open"><strong>{{ t(d.open ? 'orders.isOpen' : 'orders.isShut') }}</strong></p>
           @if (manages()) {
             <p class="ws-help">{{ t('orders.openHelp') }}</p>
-            <div><button type="button" class="ws-btn" [class.ws-btn--primary]="!d.open" [class.ws-btn--secondary]="d.open" [disabled]="busy()" (click)="setOpen(!d.open)">{{ t(d.open ? 'orders.shut' : 'orders.open') }}</button></div>
+            @if (d.owed === null) { <p data-testid="orders-owed">{{ t('orders.publishFirst') }} <a routerLink="/app/website">{{ t('nav.website') }}</a></p> }
+            @else if (d.owed.length) { <p data-testid="orders-owed">{{ t('orders.owed', { what: owed(d.owed) }) }} <a routerLink="/app/website">{{ t('nav.website') }}</a></p> }
+            <div><button type="button" class="ws-btn" [class.ws-btn--primary]="!d.open" [class.ws-btn--secondary]="d.open" [disabled]="busy() || (!d.open && d.owed?.length !== 0)" (click)="setOpen(!d.open)">{{ t(d.open ? 'orders.shut' : 'orders.open') }}</button></div>
           }
         </section>
         <div class="ws-row" role="group" [attr.aria-label]="t('orders.which')">
@@ -82,6 +86,7 @@ export class OrdersPage implements OnInit {
   protected ta = () => this.i18n.lang() === 'ta';
   protected time = (at: string) => when.format(new Date(at));
   protected next = (o: SiteOrder) => NEXT[o.status];
+  protected owed = (fields: readonly string[]) => fields.map((f) => this.t(f === 'address' ? 'website.placeEn' : `website.${f}`)).join(', ');
   protected manages = () => ['owner', 'manager'].includes(this.session.selected()?.role ?? '');
 
   ngOnInit(): void {
@@ -135,6 +140,7 @@ export class OrdersPage implements OnInit {
     if (!(error instanceof ApiError)) return this.t('errors.generic');
     if (error.code === 'ACCOUNT_READ_ONLY') return this.t('account.readOnlyAction');
     if (error.code === 'ORDER_MOVED_ON') return this.t('orders.movedOn');
+    if (error.code === 'SITE_ABOUT_MISSING') return this.t('orders.publishFirst');
     if (error.code === 'SITE_NOT_READY') return this.t('website.error.SITE_NOT_READY');
     return this.t(error.status === 0 ? 'errors.network' : 'errors.generic');
   }

@@ -75,6 +75,11 @@ pub fn problem(lang: Lang, code: &str) -> &'static str {
     }
 }
 
+/// Who sells and what can be brought back, before anything is sent (ADR-061).
+fn about(lang: Lang) -> String {
+    format!("<p class=\"h\"><a href=\"/{}/about\">{}</a></p>", lang.code(), lang.say("கடையைப் பற்றி: விற்பவர், திருப்பிக் கொடுப்பது, புகார்கள்", "About this shop: who sells, returns, complaints"))
+}
+
 /// Everything that can be ordered, with what was written before.
 pub fn choose(goods: &Goods, lang: Lang, wanted: &HashMap<String, String>, wrong: &str) -> String {
     let title = lang.say("ஆர்டர் செய்ய", "Order");
@@ -109,12 +114,13 @@ pub fn choose(goods: &Goods, lang: Lang, wanted: &HashMap<String, String>, wrong
         })
         .collect();
     let intro = lang.say("அளவை எழுதுங்கள். கடையில் வந்து வாங்கி, அங்கேயே பணம் கொடுக்கலாம். வீட்டுக்கு அனுப்புவது இல்லை.", "Write how much you want. You fetch it at the shop and pay there. There is no delivery.");
+    let about = about(lang);
     let form = if list.is_empty() {
         format!("<p>{}</p>", lang.say("இப்போது எதுவும் இல்லை.", "There is nothing to order right now."))
     } else {
         format!("<form method=\"post\" action=\"/{}/order\">\n{list}<div class=\"go\"><button name=\"step\" value=\"look\">{}</button></div>\n</form>", lang.code(), lang.say("தொடர்க", "Continue"))
     };
-    shell(lang, &format!("{title} – {}", goods.shop), &format!("<p><a href=\"{}\">← {}</a></p>\n<h1>{title}</h1>\n<p>{intro}</p>\n{}{form}", escaped(&goods.back), escaped(&goods.shop), alert(wrong)))
+    shell(lang, &format!("{title} – {}", goods.shop), &format!("<p><a href=\"{}\">← {}</a></p>\n<h1>{title}</h1>\n<p>{intro}</p>\n{}{form}\n{about}", escaped(&goods.back), escaped(&goods.shop), alert(wrong)))
 }
 
 fn lines_of<'a>(lines: impl Iterator<Item = (&'a str, &'a str, Option<&'a str>)>) -> String {
@@ -141,7 +147,7 @@ pub fn look(priced: &Priced, lang: Lang, once: &str, person: &Person, wrong: &st
             escaped(&priced.shop),
             alert(wrong),
             lines_of(priced.lines.iter().map(|l| (&*l.shown.name, &*l.shown.qty, l.shown.total.as_deref()))),
-            sum(lang, priced.shown_total.as_deref()),
+            sum(lang, priced.shown_total.as_deref()) + &about(lang),
             lang.code(),
             escaped(once),
             field("name", lang.say("உங்கள் பெயர்", "Your name"), "required maxlength=\"80\" autocomplete=\"name\"", person.name),

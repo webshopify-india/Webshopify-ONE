@@ -14,11 +14,11 @@ use std::collections::HashMap;
 const WAITING_MOST: i64 = 100;
 const OF_ONE_NUMBER: i64 = 3;
 
-fn hash(token: &str) -> String {
+pub fn hash(token: &str) -> String {
     Sha256::digest(token).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn is_token(t: &str) -> bool {
+pub fn is_token(t: &str) -> bool {
     t.len() == 32 && t.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
@@ -88,7 +88,7 @@ pub async fn take(State(parts): State<Parts>, Path(code): Path<String>, headers:
 }
 
 /// From the database, whose random numbers are made for secrets.
-async fn fresh(parts: &Parts) -> Result<String, Failed> {
+pub async fn fresh(parts: &Parts) -> Result<String, Failed> {
     Ok(parts.pool.get().await?.query_one("SELECT replace(gen_random_uuid()::text, '-', '')", &[]).await?.get(0))
 }
 

@@ -55,7 +55,7 @@ async fn slug(tx: &Transaction<'_>) -> Result<Option<String>, Failed> {
     Ok(tx.query_opt("SELECT slug FROM sites.address WHERE org_id = current_setting('app.org_id')::uuid", &[]).await?.map(|r| r.get(0)))
 }
 
-struct Account {
+pub struct Account {
     demo: bool,
     /// Its website may stand.
     open: bool,
@@ -82,7 +82,11 @@ async fn account(tx: &Transaction<'_>, org: &str) -> Result<Account, Failed> {
 async fn known(tx: &Transaction<'_>, org: &str) -> Result<Details, Failed> {
     let o = tx
         .query_one(
-            "SELECT o.trade_name, o.trade_name_ta, o.default_language, coalesce((SELECT b.address FROM core.branch b WHERE b.org_id = o.id AND b.status = 'open' ORDER BY b.created_at, b.id LIMIT 1), '{}'::jsonb)::text FROM core.organisation o WHERE o.id = $1::text::uuid",
+            "SELECT o.trade_name, o.trade_name_ta, o.default_language, coalesce((SELECT b.address FROM core.branch b WHERE b.org_id = o.id AND b.status = 'open' ORDER BY b.created_at, b.id LIMIT 1), '{}'::jsonb)::text, o.legal_name,
+                (SELECT string_agg(concat_ws(', ', b.name, nullif(b.address->>'line1', ''), nullif(b.address->>'line2', ''), nullif(b.address->>'city', ''), nullif(b.address->>'pincode', '')), E'\\n' ORDER BY b.created_at, b.id)
+                 FROM (SELECT * FROM core.branch WHERE org_id = o.id AND status = 'open' ORDER BY created_at, id OFFSET 1) b),
+                (SELECT b.fssai_number FROM core.branch b WHERE b.org_id = o.id AND b.status = 'open' ORDER BY b.created_at, b.id LIMIT 1)
+             FROM core.organisation o WHERE o.id = $1::text::uuid",
             &[&org],
         )
         .await?;
@@ -105,6 +109,15 @@ async fn known(tx: &Transaction<'_>, org: &str) -> Result<Details, Failed> {
         hours_note: None,
         hours_note_ta: None,
         show_prices: true,
+        legal_name: Some(shortened(o.get(4), 120)),
+        email: None,
+        branches: o.get::<_, Option<&str>>(5).map(|b| shortened(b, 1000)),
+        fssai: o.get(6),
+        officer_name: None,
+        officer_role: None,
+        officer_phone: None,
+        returns: None,
+        returns_ta: None,
     })
 }
 
@@ -173,16 +186,23 @@ async fn counts(tx: &Transaction<'_>) -> Result<Value, Failed> {
 
 // ---- a visitor --------------------------------------------------------------------------
 
-struct Visit {
-    org: String,
+pub struct Visit {
+    pub org: String,
     slug: String,
-    site: Details,
+    pub site: Details,
     account: Account,
     orders_open: bool,
 }
 
+impl Visit {
+    /// Opened by the shop, in an account that may still write, and with everything said that the law asks (ADR-061).
+    fn takes_orders(&self) -> bool {
+        self.orders_open && self.account.can_write && self.site.owed().is_empty()
+    }
+}
+
 /// The shop this host names, while its website stands.
-async fn visit(parts: &Parts, headers: &HeaderMap, client: &mut deadpool_postgres::Object) -> Result<Option<Visit>, Failed> {
+pub async fn visit(parts: &Parts, headers: &HeaderMap, client: &mut deadpool_postgres::Object) -> Result<Option<Visit>, Failed> {
     let host = headers.get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
     let Some(slug) = text::slug_of_host(host, parts.zone.as_deref()) else { return Ok(None) };
     let Some(org) = db::shop_at(client, &slug).await? else { return Ok(None) };
@@ -237,7 +257,7 @@ async fn page(State(parts): State<Parts>, headers: HeaderMap, asked: Option<Lang
         let (items, photo) = (shown(&tx, false).await?, photo(&tx, false).await?);
         tx.commit().await?;
         let origin = origin(&parts, &v);
-        let html = site_page(&Input { site: &v.site, items: &items, orders: v.orders_open && v.account.can_write, photo, lang: asked.unwrap_or(first), origin: Some(&origin), listed: !v.account.demo, today: site_page::day_in_india(SystemTime::now()) });
+        let html = site_page(&Input { site: &v.site, items: &items, orders: v.takes_orders(), photo, lang: asked.unwrap_or(first), origin: Some(&origin), listed: !v.account.demo, today: site_page::day_in_india(SystemTime::now()) });
         Ok::<_, Failed>(sent(StatusCode::OK, HTML, A_MINUTE, html))
     };
     work.await.unwrap_or_else(away)
@@ -326,10 +346,10 @@ pub async fn item(parts: &Parts, headers: &HeaderMap, lang: Lang, key: &str) -> 
 
 // ---- what an order needs ------------------------------------------------------------------
 
-/// The items, where orders are taken now: not where the shop has closed them, nor where its account has run out.
+/// The items, where orders are taken now.
 async fn orderable(parts: &Parts, headers: &HeaderMap) -> Result<Option<(Details, Vec<PageItem>)>, Failed> {
     let mut client = parts.pool.get().await?;
-    let Some(v) = visit(parts, headers, &mut client).await?.filter(|v| v.orders_open && v.account.can_write) else { return Ok(None) };
+    let Some(v) = visit(parts, headers, &mut client).await?.filter(Visit::takes_orders) else { return Ok(None) };
     let tx = db::begin(&mut client, &v.org, "").await?;
     let items = shown(&tx, false).await?;
     tx.commit().await?;

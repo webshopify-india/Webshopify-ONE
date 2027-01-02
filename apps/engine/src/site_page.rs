@@ -69,6 +69,7 @@ struct Words {
     taxes: &'static str,
     skip: &'static str,
     to_other: &'static str,
+    about: &'static str,
     report: &'static str,
     missing: &'static str,
     missing_text: &'static str,
@@ -90,6 +91,7 @@ const TA: Words = Words {
     taxes: "விலைகளில் எல்லா வரிகளும் அடங்கும்.",
     skip: "பொருட்களுக்குச் செல்ல",
     to_other: "English",
+    about: "கடையைப் பற்றி",
     report: "இந்த இணையதளத்தைப் பற்றிப் புகார்",
     missing: "இந்த முகவரியில் இணையதளம் இல்லை",
     missing_text: "முகவரியைச் சரிபார்க்கவும்.",
@@ -110,6 +112,7 @@ const EN: Words = Words {
     taxes: "Prices include all taxes.",
     skip: "Skip to the items",
     to_other: "தமிழ்",
+    about: "About this shop",
     report: "Report this website",
     missing: "There is no website at this address",
     missing_text: "Please check the address.",
@@ -410,7 +413,8 @@ pub fn site_page(input: &Input) -> String {
         body.push_str("</section>\n");
     }
     let report = if origin.is_some() { format!("/{}/report", lang.code()) } else { "#".into() };
-    body.push_str(&format!("</main>\n<footer class=\"in\"><a href=\"{report}\" rel=\"nofollow\">{}</a></footer>", w.report));
+    let about = if origin.is_some() { format!("/{}/about", lang.code()) } else { "#".into() };
+    body.push_str(&format!("</main>\n<footer class=\"in\"><a href=\"{about}\">{}</a> · <a href=\"{report}\" rel=\"nofollow\">{}</a></footer>", w.about, w.report));
     shell(lang, &head.join("\n"), &body)
 }
 

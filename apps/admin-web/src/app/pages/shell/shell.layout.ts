@@ -78,6 +78,9 @@ type NoticeTone = 'info' | 'warn' | 'stop';
           @if (takesOrders()) {
             <a routerLink="/app/orders" routerLinkActive="is-active">{{ t('nav.orders') }}</a>
           }
+          @if (managesPeople()) {
+            <a routerLink="/app/complaints" routerLinkActive="is-active">{{ t('nav.complaints') }}</a>
+          }
           <a routerLink="/app/labels" routerLinkActive="is-active">{{ t('nav.labels') }}</a>
           <a routerLink="/app/stock" routerLinkActive="is-active">{{ t('nav.stock') }}</a>
           <a routerLink="/app/expiry" routerLinkActive="is-active">{{ t('nav.expiry') }}</a>
