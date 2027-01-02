@@ -1,45 +1,13 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
-import { AllowWhenReadOnly } from '../subscriptions/allow-read-only.decorator';
+import { Body, Controller, HttpCode, Param, Post } from '@nestjs/common';
 import { requireTenant } from '../tenant/tenant-context';
 import { LedgerService } from './ledger.service';
-import { ProfitService } from './profit.service';
 
 type Fields = Record<string, unknown>;
 
+/** What is written by hand in the day book. The day book itself and profit and loss are read from the engine (ADR-060). */
 @Controller('ledger')
 export class LedgerController {
-  constructor(
-    private readonly ledger: LedgerService,
-    private readonly profits: ProfitService,
-  ) {}
-
-  /** Sales less cost, losses and expenses of a month. */
-  @Get('profit')
-  profit(@Query('month') month?: string, @Query('branchId') branchId?: string) {
-    return this.profits.report(requireTenant(), { month, branchId });
-  }
-
-  @AllowWhenReadOnly()
-  @Post('profit/excel')
-  @HttpCode(200)
-  async profitExcel(@Query('month') month?: string, @Query('branchId') branchId?: string) {
-    const { name, file } = await this.profits.workbook(requireTenant(), { month, branchId });
-    return { name, base64: file.toString('base64') };
-  }
-
-  @Get('day-book')
-  dayBook(@Query('day') day?: string, @Query('branchId') branchId?: string) {
-    return this.ledger.dayBook(requireTenant(), { day, branchId });
-  }
-
-  /** A month as an Excel file. A POST, as it is written down who took it; also in a read-only account. */
-  @AllowWhenReadOnly()
-  @Post('day-book/excel')
-  @HttpCode(200)
-  async excel(@Query('month') month?: string, @Query('branchId') branchId?: string) {
-    const { name, file } = await this.ledger.workbook(requireTenant(), { month, branchId });
-    return { name, base64: file.toString('base64') };
-  }
+  constructor(private readonly ledger: LedgerService) {}
 
   @Post('expenses')
   @HttpCode(201)

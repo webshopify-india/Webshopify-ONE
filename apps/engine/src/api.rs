@@ -32,6 +32,12 @@ pub struct Who {
     /// Where it was asked for a branch: the ones a list may show; none named means every one.
     #[serde(default)]
     pub branches: Option<Vec<String>>,
+    /// Whether they work at every branch, whichever one was named.
+    #[serde(default)]
+    pub everywhere: bool,
+    /// Which they may, of what was asked with `can`.
+    #[serde(default)]
+    pub can: Vec<String>,
     /// The value of the setting that was asked for.
     #[serde(default)]
     pub setting: serde_json::Value,
@@ -102,7 +108,13 @@ impl Api {
     /// The same for what is kept by branch (ADR-058): `branch` is the one named, or empty. Somebody who does not work there is
     /// refused by the API. `setting` is one of the shop's settings that the answer depends on, or empty.
     pub async fn member_at(&self, also: &str, branch: &str, setting: &str, from: &HeaderMap) -> Result<Result<Who, Answer>, Failed> {
-        let answer = self.ask(Method::GET, &format!("/may?also={also}&at={branch}{}{setting}", if setting.is_empty() { "" } else { "&setting=" }), &passed(from), Body::empty()).await?;
+        self.at(&format!("also={also}"), branch, setting, from).await
+    }
+
+    /// The same, for whatever `asked` names: `do=`, `also=` or `can=`, the last two with several permissions if need be. To
+    /// read; also in an account that has run out.
+    pub async fn at(&self, asked: &str, branch: &str, setting: &str, from: &HeaderMap) -> Result<Result<Who, Answer>, Failed> {
+        let answer = self.ask(Method::GET, &format!("/may?{asked}&at={branch}{}{setting}", if setting.is_empty() { "" } else { "&setting=" }), &passed(from), Body::empty()).await?;
         if answer.status != StatusCode::OK {
             return Ok(Err(answer));
         }

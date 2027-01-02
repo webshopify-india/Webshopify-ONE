@@ -1,7 +1,7 @@
 //! What is asked from outside, through the gateway.
 
 use crate::page::{self, Filled, Lang, POLICY, REASONS, Wrong};
-use crate::{Failed, api, catalogue, db, gallery, goods, order, orders, pictures, site, stock, text};
+use crate::{Failed, api, catalogue, db, gallery, goods, gst_report, order, orders, pictures, reports, site, stock, text};
 use axum::extract::{DefaultBodyLimit, Form, Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
@@ -56,6 +56,13 @@ pub fn router(parts: Parts) -> Router {
         .route("/api/v1/catalogue/products", get(catalogue::products).post(goods::add))
         .route("/api/v1/catalogue/products/import", post(goods::import).layer(DefaultBodyLimit::max(2 * 1024 * 1024)))
         .route("/api/v1/catalogue/products/{id}", get(catalogue::one).patch(goods::change))
+        .route("/api/v1/dashboard", get(reports::dashboard))
+        .route("/api/v1/ledger/day-book", get(reports::day_book))
+        .route("/api/v1/ledger/day-book/excel", post(reports::day_book_file))
+        .route("/api/v1/ledger/profit", get(reports::profit))
+        .route("/api/v1/ledger/profit/excel", post(reports::profit_file))
+        .route("/api/v1/reports/gst", get(gst_report::show))
+        .route("/api/v1/reports/gst/excel", post(gst_report::take))
         .route("/api/v1/inventory/levels", get(stock::levels))
         .route("/api/v1/inventory/low-stock", get(stock::low))
         .route("/api/v1/inventory/exceptions", get(stock::below_zero))
@@ -286,7 +293,7 @@ mod tests {
         async fn who(method: axum::http::Method, headers: HeaderMap, State(read_only): State<String>, axum::extract::RawQuery(q): axum::extract::RawQuery) -> Response {
             let Some(org) = headers.get("x-org-id").and_then(|v| v.to_str().ok()) else { return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ "message": "Sign in required" }))).into_response() };
             let q = q.unwrap_or_default();
-            assert!(matches!(&*q, "do=sites.site.manage" | "do=sites.order.manage" | "do=catalogue.product.manage&also=catalogue.cost.view" | "also=catalogue.cost.view") || q.starts_with("also=catalogue.cost.view&at="), "{q}");
+            assert!(matches!(&*q, "do=sites.site.manage" | "do=sites.order.manage" | "do=catalogue.product.manage&also=catalogue.cost.view" | "also=catalogue.cost.view") || q.starts_with("also=catalogue.cost.view&at=") || ["can=sales.bill.view,", "do=ledger."].iter().any(|of| q.starts_with(of)), "{q}");
             assert!(!headers.contains_key("content-type"), "only credentials are passed on");
             if method == "POST" && org == read_only {
                 return (StatusCode::FORBIDDEN, Json(serde_json::json!({ "code": "ACCOUNT_READ_ONLY" }))).into_response();
@@ -299,6 +306,10 @@ mod tests {
                 }
                 answer["branches"] = if headers.contains_key("cookie") { serde_json::json!([]) } else if at.is_empty() { serde_json::Value::Null } else { serde_json::json!([at]) };
                 answer["setting"] = 30.into();
+                answer["everywhere"] = (!headers.contains_key("cookie")).into();
+                if headers.get("authorization").is_some_and(|v| v == "Bearer sees all") {
+                    answer["can"] = q.trim_start_matches("can=").split('&').next().unwrap().split(',').collect::<Vec<_>>().into();
+                }
             }
             Json(answer).into_response()
         }
@@ -464,6 +475,57 @@ mod tests {
         let (status, group) = send("POST", "categories".into(), me, true, r#"{"name":" Snacks ","nameTa":"நொறுக்கு"}"#).await;
         assert_eq!((status, &group["name"], &group["nameTa"]), (201, &"Snacks".into(), &"நொறுக்கு".into()));
         assert_eq!(send("POST", "categories".into(), me, true, r#"{"name":"Snacks"}"#).await.1["code"], "ALREADY_EXISTS");
+        gone(&db, &shop).await;
+        gone(&db, &other).await;
+    }
+
+    #[tokio::test]
+    async fn reports_are_told_to_who_may_see_them_and_of_their_own_shop() {
+        let Some(db) = owner().await else { return };
+        let (shop, other) = (made(&db, "Reports One", false).await, made(&db, "Reports Two", false).await);
+        let branch: String = db.query_one("INSERT INTO core.branch (org_id, code, name, state_code, place_of_supply, invoice_prefix) VALUES ($1::text::uuid, 'AA', 'AA', '33', '33', 'AA') RETURNING id::text", &[&shop.org]).await.unwrap().get(0);
+        for (amount, cancelled) in [("40.10", false), ("9.90", false), ("500", true)] {
+            db.execute("INSERT INTO ledger.expense (org_id, id, branch_id, spent_on, category, amount, mode, cancelled_at, cancel_reason) VALUES ($1::text::uuid, uuidv7(), $2::text::uuid, (now() AT TIME ZONE 'Asia/Kolkata')::date, 'tea', $3::text::numeric, 'cash', CASE WHEN $4 THEN now() END, CASE WHEN $4 THEN 'Twice' END)", &[&shop.org, &branch, &amount, &cancelled]).await.unwrap();
+        }
+        let app = router(parts(&api_of(shop.org.clone()).await));
+        let send = async |method: &str, path: &str, org: Option<&str>, with: &[(&'static str, &'static str)]| {
+            let mut request = Request::builder().method(method).uri(format!("/api/v1/{path}")).header("host", "one.webshopify.in");
+            for (name, value) in org.map(|org| ("x-org-id", org)).into_iter().chain(with.iter().copied()) {
+                request = request.header(name, value);
+            }
+            let (head, body) = app.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap().into_parts();
+            (head.status.as_u16(), serde_json::from_slice::<serde_json::Value>(&body.collect().await.unwrap().to_bytes()).unwrap_or_default())
+        };
+        let (me, all, nowhere) = (Some(&*shop.org), &[("authorization", "Bearer sees all")][..], &[("cookie", "nowhere")][..]);
+        for (method, path) in [("GET", "dashboard"), ("GET", "ledger/day-book"), ("GET", "ledger/profit"), ("POST", "ledger/profit/excel"), ("POST", "ledger/day-book/excel"), ("GET", "reports/gst"), ("POST", "reports/gst/excel")] {
+            assert_eq!(send(method, path, None, all).await.0, 401, "{path}");
+            // A shop that has run out may still read, and take its figures with it: the stand-in refuses it only what changes something.
+            assert_eq!(send(method, path, me, all).await.0, 200, "{path}");
+            if path.starts_with("reports") {
+                assert_eq!(send(method, &format!("{path}?month=2099-01"), me, all).await.0, 400, "{path}");
+                continue; // Of the whole shop, or of all branches somebody works at.
+            }
+            assert_eq!(send(method, &format!("{path}?branchId=x"), me, all).await.0, 400, "{path}");
+            assert_eq!(send(method, &format!("{path}?branchId=00000000-0000-4000-8000-000000000000"), me, all).await.1["code"], "BRANCH_NOT_ALLOWED", "{path}");
+        }
+        // Each part of the first page only to who may see it.
+        let parts_of = |page: &serde_json::Value| ["sales", "stock", "kadan", "orders"].map(|part| !page[part].is_null());
+        assert_eq!(parts_of(&send("GET", "dashboard", me, all).await.1), [true; 4]);
+        assert_eq!(parts_of(&send("GET", "dashboard", me, &[]).await.1), [false; 4]);
+        // What was cancelled is listed and not counted; another shop and another branch have none of it.
+        let book = async |org, with| send("GET", "ledger/day-book", org, with).await.1;
+        let mine = book(me, &[]).await;
+        assert_eq!((mine["entries"].as_array().unwrap().len(), mine["byMode"][0]["out"].as_f64(), mine["month"][0]["amount"].as_f64()), (3, Some(50.0), Some(50.0)));
+        for (org, with) in [(Some(&*other.org), &[][..]), (me, nowhere)] {
+            let theirs = book(org, with).await;
+            assert_eq!((theirs["entries"].as_array().unwrap().len(), theirs["month"].as_array().unwrap().len()), (0, 0));
+        }
+        assert_eq!(send("GET", "ledger/profit", me, &[]).await.1["now"]["profit"].as_f64(), Some(-50.0));
+        assert_eq!(send("GET", "ledger/day-book?day=2099-01-01", me, &[]).await.0, 400);
+        assert_eq!(send("GET", "ledger/profit?month=2026-13", me, &[]).await.0, 400);
+        let taken: i64 = db.query_one("SELECT count(id) FROM core.audit_log WHERE org_id = $1::text::uuid AND action = 'exported'", &[&shop.org]).await.unwrap().get(0);
+        assert_eq!(taken, 3);
+        db.execute("DELETE FROM ledger.expense WHERE org_id = $1::text::uuid", &[&shop.org]).await.unwrap();
         gone(&db, &shop).await;
         gone(&db, &other).await;
     }

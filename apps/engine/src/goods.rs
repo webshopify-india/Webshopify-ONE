@@ -89,7 +89,7 @@ fn read<T: serde::de::DeserializeOwned + Default>(headers: &HeaderMap, body: &By
 }
 
 /// A note in the history of the shop, in the same transaction as what it tells of.
-async fn note(tx: &Transaction<'_>, who: &api::Who, entity: &str, id: &str, action: &str, before: Option<Value>, after: Value) -> Result<(), Failed> {
+pub async fn note(tx: &Transaction<'_>, who: &api::Who, entity: &str, id: &str, action: &str, before: Option<Value>, after: Value) -> Result<(), Failed> {
     tx.execute(
         "INSERT INTO core.audit_log (org_id, actor_user_id, entity, entity_id, action, before, after) VALUES ($1::text::uuid, $2::text::uuid, $3, $4, $5, $6::text::jsonb, $7::text::jsonb)",
         &[&who.org, &who.user, &entity, &id, &action, &before.map(|b| b.to_string()), &after.to_string()],
