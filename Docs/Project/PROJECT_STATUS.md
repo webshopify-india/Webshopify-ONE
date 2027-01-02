@@ -68,7 +68,7 @@ Status: Living record · Owner: Founder · Last updated: 2027-01-02
 
 ## Next steps
 
-Tasks in `TASKS.md` on 2027-01-02: 84 in all; 24 completed (confirmed by the owner on 2026-12-30), 47 delivered and waiting for the owner's review, 1 in progress, 1 ready, 7 blocked on a decision or on hardware, 4 in the backlog.
+Tasks in `TASKS.md` on 2027-01-02: 86 in all; 24 completed (confirmed by the owner on 2026-12-30), 47 delivered and waiting for the owner's review, 1 in progress, 1 ready, 7 blocked on a decision or on hardware, 6 in the backlog.
 
 **For the owner, first of all**
 
