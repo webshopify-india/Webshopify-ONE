@@ -118,6 +118,7 @@ SB-28 looks for known shapes. It is a net, not a proof: a secret of an unknown s
 | SB-50 | The engine writes a shop's items only for those the API lets, never for a shop that has run out, and never another shop's; of a file all is written or nothing (ADR-059) | The engine's tests (nobody, a read-only shop, another shop's item, a file with one wrong row); the API suite writes its items through the engine; `smoke` writes one in the tile |
 | SB-51 | The engine tells reports only to those the API lets, each part of the first page by its own permission, and only of the branches somebody works at; who takes a file is written down (ADR-060) | The engine's tests (nobody, another shop, somebody who works nowhere, a part without its permission); the API suite asks as each role; `smoke` asks the tile |
 | SB-52 | A complaint is read by the shop it was made to and by whoever has its secret address, which no log and no table has; who made it is deleted 180 days after the answer (ADR-061) | The engine's tests (another shop, a guessed address, the log, 179 and 181 days); row-level security as for every table of a shop; `smoke` sends one in the tile |
+| SB-53 | Stock is written only at a place and for an item of the shop it is written for, whichever program writes it (ADR-062) | The engine's tests call the functions as the application's role with a place, a branch and an item of another shop, and with no shop: refused |
 
 ## 8. Backups
 

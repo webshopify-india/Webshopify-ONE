@@ -1,8 +1,8 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { product, unit, variant } from '@webshopify-one/catalogue';
 import { withTenant, type DbHandle, type TenantContext, type Tx } from '@webshopify-one/core';
-import { MANUAL_REASONS, batch, batchStock, formatQty, hasAtMostDecimals, isCalendarDay, location, planAdjustment, stockMovement, stockSnapshot, todayInIndia, withoutBatch, type ManualReason } from '@webshopify-one/inventory';
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { MANUAL_REASONS, batch, batchStock, formatQty, hasAtMostDecimals, isCalendarDay, location, planAdjustment, stockMovement, todayInIndia, withoutBatch, type ManualReason } from '@webshopify-one/inventory';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { PermissionsService } from '../auth/permissions.service';
 import { BranchAccessService } from '../branches/branch-access.service';
 import { DB } from '../db/db.module';
@@ -202,51 +202,15 @@ export class InventoryService {
    * entries, purchases and their returns, later sales and transfers. The
    * on-hand is raised or lowered in one statement, so two changes to the same
    * item at the same moment cannot lose one another. A row that names a batch
-   * moves that batch's figure in the same way (ADR-017).
+   * moves that batch's figure in the same way (ADR-017). It is done by a function of
+   * the database, so that whatever writes stock next writes it alike (ADR-062).
    */
   async post(tx: Tx, ctx: TenantContext, m: StockPosting): Promise<{ movementId: string; onHand: number; batchOnHand: number | null }> {
-    const delta = Number(m.delta.toFixed(3));
-    const [movement] = await tx
-      .insert(stockMovement)
-      .values({
-        orgId: ctx.orgId,
-        branchId: m.branchId,
-        locationId: m.locationId,
-        variantId: m.variantId,
-        batchId: m.batchId ?? null,
-        qtyDelta: delta.toFixed(3),
-        unitId: m.unitId,
-        reason: m.reason,
-        refType: m.refType,
-        refId: m.refId ?? null,
-        note: m.note ?? null,
-        // Kept with the movement: what the goods had cost is asked for long after the cost price has changed (ADR-041).
-        costPrice: m.costPrice === null || m.costPrice === undefined ? sql`coalesce((SELECT cost_price FROM inventory.batch WHERE org_id = ${ctx.orgId} AND id = ${m.batchId ?? null}), (SELECT cost_price FROM catalogue.variant WHERE org_id = ${ctx.orgId} AND id = ${m.variantId}))` : m.costPrice.toFixed(4),
-        terminalId: ctx.terminalId,
-        createdBy: ctx.userId,
-      })
-      .returning({ id: stockMovement.id });
-    const [snapshot] = await tx
-      .insert(stockSnapshot)
-      .values({ orgId: ctx.orgId, locationId: m.locationId, variantId: m.variantId, qtyOnHand: delta.toFixed(3), asOf: new Date() })
-      .onConflictDoUpdate({
-        target: [stockSnapshot.orgId, stockSnapshot.locationId, stockSnapshot.variantId],
-        set: { qtyOnHand: sql`inventory.stock_snapshot.qty_on_hand + excluded.qty_on_hand`, asOf: new Date() },
-      })
-      .returning({ qty: stockSnapshot.qtyOnHand });
-    let batchOnHand: number | null = null;
-    if (m.batchId) {
-      const [figure] = await tx
-        .insert(batchStock)
-        .values({ orgId: ctx.orgId, locationId: m.locationId, variantId: m.variantId, batchId: m.batchId, qtyOnHand: delta.toFixed(3), asOf: new Date() })
-        .onConflictDoUpdate({
-          target: [batchStock.orgId, batchStock.locationId, batchStock.batchId],
-          set: { qtyOnHand: sql`inventory.batch_stock.qty_on_hand + excluded.qty_on_hand`, asOf: new Date() },
-        })
-        .returning({ qty: batchStock.qtyOnHand });
-      batchOnHand = Number(figure.qty);
-    }
-    return { movementId: movement.id, onHand: Number(snapshot.qty), batchOnHand };
+    const cost = m.costPrice === null || m.costPrice === undefined ? null : m.costPrice.toFixed(4);
+    const { rows: [r] } = await tx.execute<{ movement_id: string; on_hand: string; batch_on_hand: string | null }>(sql`
+      SELECT * FROM inventory.post(${m.branchId}::uuid, ${m.locationId}::uuid, ${m.variantId}::uuid, ${m.batchId ?? null}::uuid, ${m.delta.toFixed(3)}::numeric, ${m.unitId}::uuid, ${m.reason}::inventory.movement_reason,
+        ${m.refType}::text, ${m.refId ?? null}::uuid, ${m.note ?? null}::text, ${cost}::numeric, ${ctx.terminalId ?? null}::uuid, ${ctx.userId ?? null}::uuid)`);
+    return { movementId: r.movement_id, onHand: Number(r.on_hand), batchOnHand: r.batch_on_hand === null ? null : Number(r.batch_on_hand) };
   }
 
   /**
@@ -315,21 +279,10 @@ export class InventoryService {
    * the same order, so two entries that touch the same items wait for each
    * other instead of deadlocking.
    */
-  async lockItems(tx: Tx, orgId: string, locationId: string, variantIds: readonly string[]): Promise<Map<string, number>> {
-    const ids = [...new Set(variantIds)].sort();
-    if (ids.length === 0) return new Map();
-    // An item that never moved has no figure yet: give it a zero to hold on to.
-    await tx
-      .insert(stockSnapshot)
-      .values(ids.map((variantId) => ({ orgId, locationId, variantId, qtyOnHand: '0.000', asOf: new Date() })))
-      .onConflictDoNothing();
-    const rows = await tx
-      .select({ variantId: stockSnapshot.variantId, qty: stockSnapshot.qtyOnHand })
-      .from(stockSnapshot)
-      .where(and(eq(stockSnapshot.orgId, orgId), eq(stockSnapshot.locationId, locationId), inArray(stockSnapshot.variantId, ids)))
-      .orderBy(asc(stockSnapshot.variantId))
-      .for('update');
-    return new Map(rows.map((r) => [r.variantId, Number(r.qty)]));
+  async lockItems(tx: Tx, _orgId: string, locationId: string, variantIds: readonly string[]): Promise<Map<string, number>> {
+    if (variantIds.length === 0) return new Map();
+    const { rows } = await tx.execute<{ variant_id: string; qty: string }>(sql`SELECT * FROM inventory.hold(${locationId}::uuid, ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(variantIds)}::jsonb))::uuid[])`);
+    return new Map(rows.map((r) => [r.variant_id, Number(r.qty)]));
   }
 
   /**

@@ -630,6 +630,61 @@ mod tests {
         gone(&db, &other).await;
     }
 
+    /// The functions of the database by which stock is written (migration 0037, ADR-062), as the application's role.
+    #[tokio::test]
+    async fn stock_is_written_by_one_function_and_only_in_the_shop_it_is_for() {
+        let Some(db) = owner().await else { return };
+        let (shop, other) = (made(&db, "Post One", false).await, made(&db, "Post Two", false).await);
+        let id = async |of: &str, with: &[&(dyn tokio_postgres::types::ToSql + Sync)]| db.query_one(of, with).await.unwrap().get::<_, String>(0);
+        let mut places = vec![];
+        for s in [&shop, &other] {
+            let branch = id("INSERT INTO core.branch (org_id, code, name, state_code, place_of_supply, invoice_prefix) VALUES ($1::text::uuid, 'AA', 'AA', '33', '33', 'AA') RETURNING id::text", &[&s.org]).await;
+            let place = id("INSERT INTO inventory.location (org_id, branch_id, name, type, is_default) VALUES ($1::text::uuid, $2::text::uuid, 'Floor', 'floor', true) RETURNING id::text", &[&s.org, &branch]).await;
+            let item = id("SELECT id::text FROM catalogue.variant WHERE product_id = $1::text::uuid", &[&product(&db, &s.org, "Milk").await]).await;
+            places.push((branch, place, item));
+        }
+        let (ours, theirs) = (places[0].clone(), places[1].clone());
+        let batch = id("INSERT INTO inventory.batch (org_id, variant_id, batch_no, cost_price) VALUES ($1::text::uuid, $2::text::uuid, 'B1', 39.5) RETURNING id::text", &[&shop.org, &ours.2]).await;
+        let pool = db::pool(&std::env::var("DATABASE_URL").unwrap()).unwrap();
+        const POST: &str = "SELECT (p.on_hand * 1000)::int8, (p.batch_on_hand * 1000)::int8, p.movement_id::text
+            FROM inventory.post($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid, $5::text::numeric, (SELECT id FROM catalogue.unit WHERE code = 'KG' AND org_id IS NULL), 'adjustment', 'manual', NULL, NULL, $6::text::numeric, NULL, NULL) p";
+        let post = async |org: &str, at: (&str, &str, &str), batch: Option<&str>, delta: &str, cost: Option<&str>| {
+            let mut client = pool.get().await.unwrap();
+            let tx = db::begin(&mut client, org, "").await.unwrap();
+            let told = tx.query_one(POST, &[&at.0, &at.1, &at.2, &batch, &delta, &cost]).await.map_err(|e| e.as_db_error().map_or(String::new(), |e| e.message().to_owned()))?;
+            let cost = tx.query_one("SELECT (cost_price * 100)::int8 FROM inventory.stock_movement WHERE id = $1::text::uuid", &[&told.get::<_, String>(2)]).await.unwrap().get::<_, Option<i64>>(0);
+            tx.commit().await.unwrap();
+            Ok::<_, String>((told.get::<_, i64>(0), told.get::<_, Option<i64>>(1), cost))
+        };
+        let here = (&*ours.0, &*ours.1, &*ours.2);
+        // What it cost: as said, or the batch's, or the item's.
+        assert_eq!(post(&shop.org, here, None, "2.5", None).await, Ok((2_500, None, Some(4_137))));
+        assert_eq!(post(&shop.org, here, Some(&batch), "4", None).await, Ok((6_500, Some(4_000), Some(3_950))));
+        assert_eq!(post(&shop.org, here, Some(&batch), "-5.125", Some("40")).await, Ok((1_375, Some(-1_125), Some(4_000))));
+        // A place or an item of another shop, or a place of another branch; and nobody's shop.
+        for at in [(here.0, &*theirs.1, here.2), (&*theirs.0, &*theirs.1, here.2), (&*theirs.0, here.1, here.2)] {
+            assert_eq!(post(&shop.org, at, None, "1", None).await, Err("no such place at this branch of this shop".into()));
+        }
+        assert_eq!(post(&shop.org, (here.0, here.1, &theirs.2), None, "1", None).await, Err("no such item in this shop".into()));
+        assert_eq!(post("", here, None, "1", None).await, Err("no such place at this branch of this shop".into()));
+        // Held: one that never moved is given a zero, and nothing of another shop is.
+        let hold = async |items: Vec<&str>| {
+            let mut client = pool.get().await.unwrap();
+            let tx = db::begin(&mut client, &shop.org, "").await.unwrap();
+            tx.query("SELECT (qty * 1000)::int8 FROM inventory.hold($1::text::uuid, $2::text[]::uuid[])", &[&ours.1, &items]).await.map(|rows| rows.iter().map(|r| r.get::<_, i64>(0)).collect::<Vec<_>>()).map_err(|_| ())
+        };
+        let fresh = id("SELECT id::text FROM catalogue.variant WHERE product_id = $1::text::uuid", &[&product(&db, &shop.org, "Tea").await]).await;
+        let mut held = hold(vec![&ours.2, &fresh, &ours.2]).await.unwrap();
+        held.sort_unstable();
+        assert_eq!(held, [0, 1_375]);
+        assert_eq!(hold(vec![&ours.2, &theirs.2]).await, Err(()));
+        // The ledger and the figure agree, and the other shop has nothing.
+        let ledger = async |org: &str| db.query_one("SELECT count(*), coalesce(sum(qty_delta) * 1000, 0)::int8 FROM inventory.stock_movement WHERE org_id = $1::text::uuid", &[&org]).await.map(|r| (r.get::<_, i64>(0), r.get::<_, i64>(1))).unwrap();
+        assert_eq!((ledger(&shop.org).await, ledger(&other.org).await), ((3, 1_375), (0, 0)));
+        gone(&db, &shop).await;
+        gone(&db, &other).await;
+    }
+
     #[tokio::test]
     async fn a_member_reads_the_stock_of_their_own_branches_and_its_cost_only_where_they_may() {
         let Some(db) = owner().await else { return };
