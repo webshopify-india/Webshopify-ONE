@@ -4,6 +4,12 @@ Status: Living record · Owner: Founder · Last updated: 2027-01-02
 
 Entries are newest first. Record meaningful changes, decisions, deviations, blockers and risks; not file reads or reasoning.
 
+## 2027-01-02 — What the law asks of orders, and how the last step to Rust could go
+
+- **New rules on e-commerce are in force since 1 January 2027.** What a website that takes orders has to show is written down in `Docs/Research/Raw/A9-orders-on-a-shops-website.md`; our order page lacks much of it (ISS-090). Two questions are for a lawyer. Until then no shop opens orders to the public; none can, without a domain.
+- **A plan for moving stock, purchases and bills** is proposed in `Docs/Plan/Rust-Last-Step.md`, in steps that can each be taken back. Nothing of it is begun: here a bill could be lost, and the owner decides first.
+- New tasks in the backlog: WSO-085 and WSO-086.
+
 ## 2027-01-02 — Reports are made in Rust (WSO-084)
 
 - **The first page, the day book, profit and loss, and GST, with their Excel files, come from the engine.** The TypeScript for them is gone.
